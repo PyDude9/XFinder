@@ -50,6 +50,8 @@ final class NotchSurfaceModel {
     var tabCatalog: NotchTabCatalogState = NotchDestinationCatalog.defaultState
     /// XF-ISLAND-OPTION-A: ordered pinned toolbar destinations (mirrored from `notch.pinnedTools.v1`).
     var pinnedToolIDs: [NotchDestinationID] = []
+    /// User-configured cap for visible pinned icons on the wide Dynamic Island bar (`notch.maxPinnedSlots.v1`).
+    var maxPinnedSlots: Int = NotchToolsDirectoryRules.wideMaxPinnedSlots
     /// XF-ISLAND-C: live runtime readiness decoupled from user toggle preference.
     var destinationAvailability: NotchDestinationAvailability = .builtInOnly
     /// XF-ISLAND-C: true while showing the always-accessible Settings recovery card (all destinations hidden).
@@ -114,11 +116,12 @@ final class NotchSurfaceModel {
     var mirrorController: MirrorCaptureController?
     var isEditingTeleprompter = false
     var isEditingUtility = false
-    let emoji = NotchEmojiModel()
-    let links = NotchLinksModel()
-    let imageConvert = NotchImageConvertModel()
-    let todos = NotchTodosModel()
-    let shortcuts = AppleShortcutsStore(runner: AppleShortcutsProcessRunner())
+    /// On-demand extension models (created lazily only when that tab opens; released on disable or memory pressure).
+    var emoji: NotchEmojiModel? = nil
+    var links: NotchLinksModel? = nil
+    var imageConvert: NotchImageConvertModel? = nil
+    var todos: NotchTodosModel? = nil
+    var shortcuts: AppleShortcutsStore? = nil
     /// Phase 2 Weather: true only when an explicit WeatherProvider is registered on NotchSurfaceController.
     var weatherAvailable = false
     var weatherViewModel: WeatherViewModel? = nil
@@ -637,26 +640,36 @@ struct NotchSurfaceView: View {
                 case .scratchpad:
                     NotchScratchpadPage(onEditingChanged: NotchSurfaceController.shared.setUtilityEditing)
                 case .emoji:
-                    NotchEmojiPage(model: model.emoji, onSearchFocusChanged: NotchSurfaceController.shared.setUtilityEditing)
+                    if let emoji = model.emoji {
+                        NotchEmojiPage(model: emoji, onSearchFocusChanged: NotchSurfaceController.shared.setUtilityEditing)
+                    }
                 case .fileBrowser:
                     NotchFileBrowserPage()
                 case .links:
-                    NotchLinksPage(
-                        model: model.links,
-                        onOpenSettings: {
-                            NotchSurfaceController.shared.dismiss()
-                            AppState.shared.navigate(to: .finderSearch)
-                        },
-                        onSearchFocusChanged: NotchSurfaceController.shared.setUtilityEditing
-                    )
+                    if let links = model.links {
+                        NotchLinksPage(
+                            model: links,
+                            onOpenSettings: {
+                                NotchSurfaceController.shared.dismiss()
+                                AppState.shared.navigate(to: .finderSearch)
+                            },
+                            onSearchFocusChanged: NotchSurfaceController.shared.setUtilityEditing
+                        )
+                    }
                 case .imageConvert:
-                    NotchImageConvertPage(converter: model.imageConvert)
+                    if let converter = model.imageConvert {
+                        NotchImageConvertPage(converter: converter)
+                    }
                 case .sounds:
                     NotchSoundsPage()
                 case .todos:
-                    NotchTodosPage(model: model.todos)
+                    if let todos = model.todos {
+                        NotchTodosPage(model: todos)
+                    }
                 case .shortcuts:
-                    NotchShortcutsPage(store: model.shortcuts)
+                    if let shortcuts = model.shortcuts {
+                        NotchShortcutsPage(store: shortcuts)
+                    }
                 case .appUsage:
                     NotchAppUsagePage()
                 case .localChat:
@@ -939,7 +952,8 @@ struct NotchSurfaceView: View {
             isWide: isWide,
             catalog: model.tabCatalog,
             availability: model.destinationAvailability,
-            pinned: model.pinnedToolIDs
+            pinned: model.pinnedToolIDs,
+            wideLimit: model.maxPinnedSlots
         )
         let selected: NotchDestinationID? = if model.showingAllHiddenRecovery {
             nil
@@ -950,6 +964,15 @@ struct NotchSurfaceView: View {
         }
         let toolsActive = model.extraModule == .sections
         let settingsActive = model.extraModule == .settings
+        let compactIcons = plan.pinnedSlots.count > 9
+        let slotSpacing: CGFloat = compactIcons ? 2 : (isWide ? 4 : 2)
+        let slotWidth: CGFloat = compactIcons ? 25 : 27
+
+        let pinnedIconsStrip = HStack(spacing: slotSpacing) {
+            ForEach(plan.pinnedSlots) { destination in
+                ref29BottomDestinationButton(destination, isSelected: destination == selected, width: slotWidth)
+            }
+        }
 
         return VStack(spacing: 0) {
             Rectangle()
@@ -968,13 +991,19 @@ struct NotchSurfaceView: View {
                     .accessibilityLabel(L10n.t("Mở Cài đặt Dynamic Island"))
 
                     ref29BottomSettingsButton(isSelected: settingsActive)
+                        .fixedSize()
                 } else {
-                    HStack(spacing: isWide ? 4 : 2) {
-                        if plan.showOverview {
-                            ref29BottomOverviewButton(isSelected: selected == .home, showLabel: isWide)
-                        }
-                        ForEach(plan.pinnedSlots) { destination in
-                            ref29BottomDestinationButton(destination, isSelected: destination == selected)
+                    if plan.showOverview {
+                        ref29BottomOverviewButton(isSelected: selected == .home, showLabel: isWide)
+                            .fixedSize()
+                    }
+
+                    if !plan.pinnedSlots.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            pinnedIconsStrip
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                pinnedIconsStrip
+                            }
                         }
                     }
 
@@ -985,7 +1014,9 @@ struct NotchSurfaceView: View {
                         showLabel: isWide,
                         overflowCount: plan.overflowPinned.count
                     )
+                    .fixedSize()
                     ref29BottomSettingsButton(isSelected: settingsActive)
+                        .fixedSize()
                 }
             }
             .frame(height: 31)
@@ -1090,14 +1121,14 @@ struct NotchSurfaceView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func ref29BottomDestinationButton(_ destination: NotchDestinationID, isSelected: Bool) -> some View {
+    private func ref29BottomDestinationButton(_ destination: NotchDestinationID, isSelected: Bool, width: CGFloat = 27) -> some View {
         Button {
             NotchSurfaceController.shared.selectDestination(destination)
         } label: {
             Image(systemName: destination.symbol)
                 .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? accent : .white.opacity(0.65))
-                .frame(width: 27, height: 26)
+                .frame(width: width, height: 26)
                 .background {
                     if isSelected {
                         RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge)

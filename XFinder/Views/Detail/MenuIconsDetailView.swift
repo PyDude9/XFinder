@@ -23,9 +23,7 @@ struct MenuIconsDetailView: View {
                         isOn: $hideOwnIcon
                     )
                     .onChange(of: hideOwnIcon) { _, _ in
-                        if let delegate = NSApplication.shared.delegate as? AppDelegate {
-                            delegate.menubarController?.applyIconVisibility()
-                        }
+                        MenubarController.shared?.applyIconVisibility()
                     }
                     .settingsRow()
 

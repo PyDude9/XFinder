@@ -97,7 +97,6 @@ final class NotchSurfaceController {
             AppState.shared.navigate(to: .about)
             return true
         }
-        model.todos.onRequestPanelKey = { [weak self] in self?.ensurePanelKeyForKeyboard() }
         DropTrayStore.shared.onItemsChanged = { [weak self] count in
             self?.dispatch(.itemsChanged(count: count))
         }
@@ -162,7 +161,7 @@ final class NotchSurfaceController {
                                      allDestinationsHidden: visible.isEmpty,
                                      nowPlayingActive: NowPlayingMonitor.shared.hasTrack,
                                      activityHoldsHover: !(model.activity?.buttons.isEmpty ?? true),
-                                     composing: model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos.isComposing) || (model.extraModule == .imageConvert && (model.imageConvert.state.isRunning || model.imageConvert.isPickingFiles)),
+                                     composing: model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos?.isComposing == true) || (model.extraModule == .imageConvert && (model.imageConvert?.state.isRunning == true || model.imageConvert?.isPickingFiles == true)),
                                      dragging: (NSEvent.pressedMouseButtons & 1 == 1) || isDragOutActive || isDropTargeted || isDropImporting,
                                      pinned: model.isPinned,
                                      agentEdgeHover: agentEdgeHover, pointerOnAgentEdge: pointerOnAgentEdge,
@@ -199,6 +198,8 @@ final class NotchSurfaceController {
     private var tabCatalogRaw: String { UserDefaults.standard.string(forKey: "notch.tabCatalog.v1") ?? "" }
     /// XF-ISLAND-OPTION-A — the ONE reader of `notch.pinnedTools.v1` (separate from `notch.tabCatalog.v1`).
     private var pinnedToolsRaw: String? { UserDefaults.standard.string(forKey: NotchToolsDirectoryRules.pinnedStorageKey) }
+    /// User-configurable wide bar slot cap (`notch.maxPinnedSlots.v1`, clamped to 4…20, default 12).
+    private var maxPinnedSlotsRaw: Int? { UserDefaults.standard.object(forKey: NotchToolsDirectoryRules.maxPinnedSlotsStorageKey) as? Int }
     /// D1 #47 — the ONE reader of `notch.accent`.
     private var accentName: String { UserDefaults.standard.string(forKey: "notch.accent") ?? "system" }
     /// For the ⌘⇧V router: a hidden clipboard tab means the hotkey falls back to the floating shelf.
@@ -207,7 +208,9 @@ final class NotchSurfaceController {
     /// Live runtime readiness for every destination (decoupled from user enable/disable preference).
     var destinationAvailability: NotchDestinationAvailability {
         NotchDestinationAvailability(
-            nowPlayingReady: model.nowPlayingAvailability != .off,
+            nowPlayingReady: model.tabCatalog.isEnabled(.nowPlaying)
+                ? (model.nowPlayingAvailability != .off)
+                : NowPlayingMonitor.shared.enabled,
             agentsReady: model.agentsEnabled,
             calendarReady: model.calendarEnabled,
             weatherConfigured: isWeatherAvailable,
@@ -278,6 +281,13 @@ final class NotchSurfaceController {
         let serialized = NotchToolsDirectoryRules.serializePinned(ids)
         UserDefaults.standard.set(serialized, forKey: NotchToolsDirectoryRules.pinnedStorageKey)
         model.pinnedToolIDs = NotchToolsDirectoryRules.parsePinned(serialized) ?? []
+        render()
+    }
+
+    func setMaxPinnedSlots(_ count: Int) {
+        let clamped = NotchToolsDirectoryRules.clampedWidePinnedSlots(count)
+        UserDefaults.standard.set(clamped, forKey: NotchToolsDirectoryRules.maxPinnedSlotsStorageKey)
+        model.maxPinnedSlots = clamped
         render()
     }
 
@@ -360,11 +370,21 @@ final class NotchSurfaceController {
             }
             model.tabCatalog = catalog
             model.pages = catalog.enabledLegacyPages
+            model.maxPinnedSlots = NotchToolsDirectoryRules.clampedWidePinnedSlots(maxPinnedSlotsRaw)
             model.timerDraftMinutes = timerDraftMinutes          // P2: the Hẹn giờ page's idle minutes
             model.accent = NotchAccent.rgb(named: accentName).map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
-            NowPlayingMonitor.shared.applySettings()      // B6: its own switch, under the master
-            AgentSessionMonitor.shared.applySettings(underMaster: true)   // N3: its own switch, under the master
-            CalendarGlanceMonitor.shared.applySettings(underMaster: true)  // N4: same
+            // Gate background monitors on BOTH master switch and catalog tab enablement so disabled
+            // extensions consume zero child processes (NowPlaying perl helper ~18 MB), zero timers,
+            // and zero EventKit / FSEvent observers.
+            NowPlayingMonitor.shared.applySettings(underMaster: catalog.isEnabled(.nowPlaying))
+            AgentSessionMonitor.shared.applySettings(underMaster: catalog.isEnabled(.agents) || catalog.isEnabled(.aiUsage))
+            CalendarGlanceMonitor.shared.applySettings(underMaster: catalog.isEnabled(.calendar))
+            if catalog.isEnabled(.appUsage) {
+                LocalAppUsageTracker.shared.startIfEnabled()
+            } else {
+                LocalAppUsageTracker.shared.shutdown()
+            }
+            releaseDisabledTabModels(catalog: catalog)
             model.calendarEnabled = CalendarGlanceMonitor.shared.isEnabled
             calendarChanged()
             model.agentsEnabled = AgentSessionMonitor.shared.isEnabled
@@ -379,6 +399,7 @@ final class NotchSurfaceController {
             stop()
             AgentSessionMonitor.shared.applySettings(underMaster: false)
             CalendarGlanceMonitor.shared.applySettings(underMaster: false)
+            LocalAppUsageTracker.shared.shutdown()
         }
     }
 
@@ -466,10 +487,10 @@ final class NotchSurfaceController {
         NotchMessageModel.shared.handleTabDisabled()
         NotchFeedbackModel.shared.handleTabDisabled()
         NotchLocalChatModel.shared.handleTabDisabled()
-        model.todos.endTransientState()
-        model.shortcuts.onCloseOrTabSwitch()
+        model.todos?.endTransientState()
+        model.shortcuts?.onCloseOrTabSwitch()
         NotchCaptureHandoffCoordinator.shared.cancelInFlight()
-        model.imageConvert.handleSurfaceClosed()
+        model.imageConvert?.handleSurfaceClosed()
         NotchSoundsEngine.shared.stopAll()
         persistClockState()
         if model.extraModule == .scratchpad { NotchScratchpadStore.shared.flush() }
@@ -1048,6 +1069,108 @@ final class NotchSurfaceController {
         return vm
     }
 
+    @discardableResult
+    private func ensureEmojiModel() -> NotchEmojiModel {
+        if let existing = model.emoji { return existing }
+        let created = NotchEmojiModel()
+        model.emoji = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureLinksModel() -> NotchLinksModel {
+        if let existing = model.links { return existing }
+        let created = NotchLinksModel()
+        model.links = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureImageConvertModel() -> NotchImageConvertModel {
+        if let existing = model.imageConvert { return existing }
+        let created = NotchImageConvertModel()
+        model.imageConvert = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureTodosModel() -> NotchTodosModel {
+        if let existing = model.todos { return existing }
+        let created = NotchTodosModel()
+        created.onRequestPanelKey = { [weak self] in self?.ensurePanelKeyForKeyboard() }
+        model.todos = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureShortcutsStore() -> AppleShortcutsStore {
+        if let existing = model.shortcuts { return existing }
+        let created = AppleShortcutsStore(runner: AppleShortcutsProcessRunner())
+        model.shortcuts = created
+        return created
+    }
+
+    /// Drops on-demand models for tabs explicitly disabled in Settings so disabled extensions hold zero RAM.
+    private func releaseDisabledTabModels(catalog: NotchTabCatalogState) {
+        if !catalog.isEnabled(.emoji) { model.emoji = nil }
+        if !catalog.isEnabled(.links) { model.links = nil }
+        if !catalog.isEnabled(.todos) {
+            model.todos?.endTransientState()
+            model.todos = nil
+        }
+        if !catalog.isEnabled(.shortcuts) {
+            model.shortcuts?.onCloseOrTabSwitch()
+            model.shortcuts = nil
+        }
+        if !catalog.isEnabled(.imageConvert),
+           model.imageConvert?.state.isRunning != true,
+           model.imageConvert?.isPickingFiles != true {
+            model.imageConvert?.handleSurfaceClosed()
+            model.imageConvert = nil
+        }
+        if !catalog.isEnabled(.reminders), !wasRemindersOpen {
+            remindersViewModel?.close()
+            remindersViewModel = nil
+            model.remindersViewModel = nil
+        }
+        if !catalog.isEnabled(.websiteAnalytics), !wasWebsiteAnalyticsOpen {
+            websiteAnalyticsViewModel?.close()
+            websiteAnalyticsViewModel = nil
+            model.websiteAnalyticsViewModel = nil
+        }
+    }
+
+    /// Trims idle on-demand extension models under macOS memory pressure without touching active or running tabs.
+    func relieveInactiveModules(_ plan: PressureRules.Plan) {
+        let activeExtra = machine.state.isOpen ? machine.activeExtra : nil
+        if activeExtra != .emoji { model.emoji = nil }
+        if activeExtra != .links { model.links = nil }
+        if activeExtra != .shortcuts {
+            model.shortcuts?.onCloseOrTabSwitch()
+            model.shortcuts = nil
+        }
+        if activeExtra != .todos, model.todos?.isComposing != true {
+            model.todos?.endTransientState()
+            model.todos = nil
+        }
+        if activeExtra != .imageConvert,
+           model.imageConvert?.state.isRunning != true,
+           model.imageConvert?.isPickingFiles != true {
+            model.imageConvert?.handleSurfaceClosed()
+            model.imageConvert = nil
+        }
+        if activeExtra != .reminders, !wasRemindersOpen {
+            remindersViewModel?.close()
+            remindersViewModel = nil
+            model.remindersViewModel = nil
+        }
+        if activeExtra != .websiteAnalytics, !wasWebsiteAnalyticsOpen {
+            websiteAnalyticsViewModel?.close()
+            websiteAnalyticsViewModel = nil
+            model.websiteAnalyticsViewModel = nil
+        }
+    }
+
     func toggleSectionsGallery() {
         if machine.activeExtra == .sections {
             returnFromSectionsGallery()
@@ -1322,23 +1445,23 @@ final class NotchSurfaceController {
                     self.stocksViewModel?.closeSearch()
                     return nil
                 }
-                if self.model.extraModule == .emoji {
+                if self.model.extraModule == .emoji, let emoji = self.model.emoji {
                     if e.keyCode == 53 {
-                        if self.model.emoji.query.isEmpty {
+                        if emoji.query.isEmpty {
                             self.closeExtraModule()
                         } else {
-                            self.model.emoji.clearSearch()
+                            emoji.clearSearch()
                         }
                         return nil
                     }
                     if e.charactersIgnoringModifiers == "f", e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-                        self.model.emoji.focusSearchRequest += 1
+                        emoji.focusSearchRequest += 1
                         return nil
                     }
                 }
-                if self.model.extraModule == .todos, e.window === self.panel,
+                if self.model.extraModule == .todos, let todos = self.model.todos, e.window === self.panel,
                    e.modifierFlags.intersection([.option, .control]).isEmpty {
-                    let outcome = self.model.todos.handleKeyEvent(NotchTodoKeyEvent(
+                    let outcome = todos.handleKeyEvent(NotchTodoKeyEvent(
                         keyCode: e.keyCode,
                         command: e.modifierFlags.contains(.command),
                         shift: e.modifierFlags.contains(.shift)
@@ -1351,17 +1474,17 @@ final class NotchSurfaceController {
                         return nil
                     }
                 }
-                if self.model.extraModule == .links {
+                if self.model.extraModule == .links, let links = self.model.links {
                     if e.keyCode == 53 {
-                        if self.model.links.query.isEmpty {
+                        if links.query.isEmpty {
                             self.closeExtraModule()
                         } else {
-                            self.model.links.clearSearch()
+                            links.clearSearch()
                         }
                         return nil
                     }
                     if e.charactersIgnoringModifiers == "f", e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-                        self.model.links.focusSearchRequest += 1
+                        links.focusSearchRequest += 1
                         return nil
                     }
                 }
@@ -1665,8 +1788,16 @@ final class NotchSurfaceController {
     // MARK: Machine → screen
 
     private func dispatch(_ event: NotchSurfaceMachine.Event) {
-        if case .openExtra(.websiteAnalytics) = event {
-            _ = ensureWebsiteAnalyticsViewModel()
+        if case .openExtra(let extra) = event {
+            switch extra {
+            case .websiteAnalytics: _ = ensureWebsiteAnalyticsViewModel()
+            case .emoji: _ = ensureEmojiModel()
+            case .links: _ = ensureLinksModel()
+            case .imageConvert: _ = ensureImageConvertModel()
+            case .todos: _ = ensureTodosModel()
+            case .shortcuts: _ = ensureShortcutsStore()
+            default: break
+            }
         }
         let openStart = !loggedFirstIslandOpen ? ContinuousClock.now : nil
         let before = machine
@@ -1684,13 +1815,13 @@ final class NotchSurfaceController {
             NotchLocalChatModel.shared.handleTabDisabled()
         }
         if before.activeExtra == .todos, machine.activeExtra != .todos {
-            model.todos.endTransientState()
+            model.todos?.endTransientState()
         }
         if before.activeExtra == .shortcuts, machine.activeExtra != .shortcuts {
-            model.shortcuts.onCloseOrTabSwitch()
+            model.shortcuts?.onCloseOrTabSwitch()
         }
         if before.activeExtra == .imageConvert, machine.activeExtra != .imageConvert {
-            model.imageConvert.handleSurfaceClosed()
+            model.imageConvert?.handleSurfaceClosed()
         }
         model.showingAllHiddenRecovery = machine.showingAllHiddenRecovery
         if case .expanded = machine.state {

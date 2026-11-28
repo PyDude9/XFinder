@@ -19562,6 +19562,18 @@
     "Giữ thức khi đóng nắp chỉ dùng được trên máy Mac có pin và nắp.": {
       "en": "Lid-closed wake is available on Macs with a battery and lid.",
       "scope": "sentence"
+    },
+    "Số mục hiện trên thanh": {
+      "en": "Pinned bar slots",
+      "scope": "sentence"
+    },
+    "Giảm số mục": {
+      "en": "Decrease slots",
+      "scope": "sentence"
+    },
+    "Tăng số mục": {
+      "en": "Increase slots",
+      "scope": "sentence"
     }
   }
 }

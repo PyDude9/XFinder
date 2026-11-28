@@ -14,6 +14,7 @@ import SwiftUI
 /// or a page, without opening the window first."
 @MainActor
 final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
+    static weak var shared: MenubarController?
     static let mainAutosaveName = "xfinder.menubar.main"
     static let readoutsAutosaveName = "xfinder.menubar.readouts"
 
@@ -33,17 +34,18 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     func setup() {
+        Self.shared = self
         migrateLegacyHiderIfNeeded()
 
         let statusBar = NSStatusBar.system
-        // Create the branded main item FIRST so macOS places it to the right of variable-width
-        // readouts (farther from the notch).
-        statusItem = statusBar.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem?.autosaveName = Self.mainAutosaveName
-        configureButton(statusItem?.button, label: "XFinder")
         menu.delegate = self
         menu.autoenablesItems = false
-        applyIcon()
+        // Create the branded main item FIRST (only when visible) so macOS places it to the right of
+        // variable-width readouts (farther from the notch). When `hideOwnIcon` is true, do not attach
+        // an NSStatusItem at all so macOS 26/27's VisibleCC cache cannot keep a ghost icon onscreen.
+        if !hideOwnIcon {
+            createMainStatusItem()
+        }
 
         let readout = statusBar.statusItem(withLength: NSStatusItem.variableLength)
         readout.autosaveName = Self.readoutsAutosaveName
@@ -68,6 +70,24 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         }
     }
 
+    private func createMainStatusItem() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = Self.mainAutosaveName
+        configureButton(item.button, label: "XFinder")
+        statusItem = item
+        applyIconImage()
+    }
+
+    private func removeMainStatusItem() {
+        closePopover()
+        if let item = statusItem {
+            item.isVisible = false
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
     private func migrateLegacyHiderIfNeeded() {
         let defaults = UserDefaults.standard
         let storedHide = defaults.object(forKey: MenuBarReadouts.hideOwnIconKey) as? Bool
@@ -78,12 +98,12 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     func applyIconVisibility() {
-        let visible = !hideOwnIcon
-        statusItem?.isVisible = visible
-        if !visible {
-            closePopover()
+        if hideOwnIcon {
+            removeMainStatusItem()
             return
         }
+        createMainStatusItem()
+        statusItem?.isVisible = true
         ensureMainItemRightOfNotch()
     }
 
@@ -91,6 +111,7 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: MenuBarReadouts.hideOwnIconKey)
         defaults.removeObject(forKey: "NSStatusItem Preferred Position \(Self.mainAutosaveName)")
+        createMainStatusItem()
         applyIcon()
         ensureMainItemRightOfNotch(forceReposition: true)
     }
@@ -268,7 +289,16 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     ]
 
     func applyIcon() {
-        statusItem?.isVisible = !hideOwnIcon
+        if hideOwnIcon {
+            removeMainStatusItem()
+            return
+        }
+        createMainStatusItem()
+        statusItem?.isVisible = true
+        applyIconImage()
+    }
+
+    private func applyIconImage() {
         let raw = UserDefaults.standard.string(forKey: "menubar.icon") ?? "xfinder"
         if raw == "xfinder" {
             if cachedAppIcon == nil,

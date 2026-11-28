@@ -75,6 +75,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // XF-T32 W0: one memory-pressure source (no timer, no cost at rest) trims the browser's image caches.
         MemoryPressureRelief.shared.register("browser.fileIcons") { plan in FileIconCache.shared.relieve(plan) }
         MemoryPressureRelief.shared.register("browser.metadata") { plan in BrowserMetadata.shared.relieve(plan) }
+        MemoryPressureRelief.shared.register("notch.inactiveModules") { plan in NotchSurfaceController.shared.relieveInactiveModules(plan) }
         MemoryPressureRelief.shared.start()
         // Anonymous analytics: decided a few seconds after launch (windows settled, onboarding up if it shows), then on
         // every activation. Nothing is sent or announced while no receiver is configured in Info.plist.
@@ -122,7 +123,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let notchStart = ContinuousClock.now
         AlertMonitor.shared.applySettings()
         NotchSurfaceController.shared.applySettings()
-        LocalAppUsageTracker.shared.startIfEnabled()
         #if DEBUG
         // The current personal build uses Open-Meteo. Release registers its own signed provider.
         if !CommandLine.arguments.contains("--disable-weather") {

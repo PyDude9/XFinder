@@ -43,9 +43,9 @@ final class NowPlayingMonitor {
 
     var enabled: Bool { UserDefaults.standard.object(forKey: "notch.nowPlaying") as? Bool ?? false }
 
-    func applySettings() {
-        log.info("applySettings enabled=\(self.enabled) process=\(self.process != nil) availability=\(String(describing: self.availability))")
-        if enabled { start() } else { stop() }
+    func applySettings(underMaster master: Bool = true) {
+        log.info("applySettings master=\(master) enabled=\(self.enabled) process=\(self.process != nil) availability=\(String(describing: self.availability))")
+        if master && enabled { start() } else { stop() }
     }
 
     /// A track is known AND the helper that reported it is alive — the badge and the hover peek may

@@ -121,7 +121,7 @@ final class NotchToolsDirectoryRulesTests: XCTestCase {
         XCTAssertFalse(narrow.isAllHidden)
 
         let widePins: [NotchDestinationID] = [
-            .files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather, .stocks, .revenue, .calendar
+            .files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather, .stocks, .revenue, .calendar, .audio, .links
         ]
         let wide = NotchToolsDirectoryRules.toolbarPlan(
             isWide: true,
@@ -130,12 +130,29 @@ final class NotchToolsDirectoryRulesTests: XCTestCase {
             pinned: widePins
         )
         XCTAssertTrue(wide.showOverview)
-        XCTAssertEqual(wide.maxPinnedSlots, 10)
+        XCTAssertEqual(wide.maxPinnedSlots, 12)
         XCTAssertEqual(wide.pinnedSlots, [
-            .files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather, .stocks, .revenue
+            .files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather, .stocks, .revenue, .calendar, .audio
         ])
-        XCTAssertEqual(wide.overflowPinned, [.calendar])
+        XCTAssertEqual(wide.overflowPinned, [.links])
         XCTAssertFalse(wide.isAllHidden)
+
+        // Configurable wide limit clamping (4...20) and custom user cap
+        XCTAssertEqual(NotchToolsDirectoryRules.clampedWidePinnedSlots(nil), 12)
+        XCTAssertEqual(NotchToolsDirectoryRules.clampedWidePinnedSlots(1), 4)
+        XCTAssertEqual(NotchToolsDirectoryRules.clampedWidePinnedSlots(16), 16)
+        XCTAssertEqual(NotchToolsDirectoryRules.clampedWidePinnedSlots(99), 20)
+
+        let custom = NotchToolsDirectoryRules.toolbarPlan(
+            isWide: true,
+            catalog: NotchDestinationCatalog.defaultState,
+            availability: .allReady,
+            pinned: widePins,
+            wideLimit: 14
+        )
+        XCTAssertEqual(custom.maxPinnedSlots, 14)
+        XCTAssertEqual(custom.pinnedSlots.count, 13)
+        XCTAssertTrue(custom.overflowPinned.isEmpty)
     }
 
     func testToolbarPlanHidesOverviewWhenHomeDisabledAndHandlesAllHidden() {

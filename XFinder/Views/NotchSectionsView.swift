@@ -281,8 +281,14 @@ struct NotchSectionsView: View {
             .accessibilityLabel(L10n.t(id.titleKey))
 
             if NotchToolsDirectoryRules.isPinnable(id) {
-                let pinIdx = model.pinnedToolIDs.firstIndex(of: id)
-                let pinInBar = pinIdx.map { $0 < NotchToolsDirectoryRules.wideMaxPinnedSlots } ?? false
+                let barSlots = NotchToolsDirectoryRules.toolbarPlan(
+                    isWide: true,
+                    catalog: model.tabCatalog,
+                    availability: model.destinationAvailability,
+                    pinned: model.pinnedToolIDs,
+                    wideLimit: model.maxPinnedSlots
+                ).pinnedSlots
+                let pinInBar = barSlots.contains(id)
                 Button {
                     NotchSurfaceController.shared.togglePinnedTool(id)
                 } label: {

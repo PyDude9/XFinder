@@ -54,11 +54,19 @@ enum NotchToolsDirectoryGroup: String, CaseIterable, Equatable, Hashable, Sendab
 /// - separation of enabled-but-unready destinations with Settings targets.
 enum NotchToolsDirectoryRules {
     static let pinnedStorageKey = "notch.pinnedTools.v1"
+    static let maxPinnedSlotsStorageKey = "notch.maxPinnedSlots.v1"
     static let pinnedFormatPrefix = "v1:"
     static let pinnedEmptySentinel = "v1:none"
     static let defaultPinSuggestionLimit = 5
     static let narrowMaxPinnedSlots = 3
-    static let wideMaxPinnedSlots = 10
+    static let minConfigurablePinnedSlots = 4
+    static let maxConfigurablePinnedSlots = 20
+    static let wideMaxPinnedSlots = 12
+
+    static func clampedWidePinnedSlots(_ raw: Int?) -> Int {
+        guard let raw else { return wideMaxPinnedSlots }
+        return min(max(raw, minConfigurablePinnedSlots), maxConfigurablePinnedSlots)
+    }
 
     static let preferredDefaultPins: [NotchDestinationID] = [
         .files, .timer, .system, .aiUsage, .clipboard
@@ -196,18 +204,19 @@ enum NotchToolsDirectoryRules {
         let isAllHidden: Bool
     }
 
-    static func maxPinnedSlots(isWide: Bool) -> Int {
-        isWide ? wideMaxPinnedSlots : narrowMaxPinnedSlots
+    static func maxPinnedSlots(isWide: Bool, wideLimit: Int = wideMaxPinnedSlots) -> Int {
+        isWide ? clampedWidePinnedSlots(wideLimit) : narrowMaxPinnedSlots
     }
 
     static func toolbarPlan(
         isWide: Bool,
         catalog: NotchTabCatalogState,
         availability: NotchDestinationAvailability,
-        pinned: [NotchDestinationID]
+        pinned: [NotchDestinationID],
+        wideLimit: Int = wideMaxPinnedSlots
     ) -> ToolbarPlan {
         let visible = catalog.visibleDestinations(availability: availability)
-        let cap = maxPinnedSlots(isWide: isWide)
+        let cap = maxPinnedSlots(isWide: isWide, wideLimit: wideLimit)
         let showOverview = catalog.isOpenable(.home, availability: availability)
         let openablePinned = normalizePinned(pinned).filter {
             catalog.isOpenable($0, availability: availability)

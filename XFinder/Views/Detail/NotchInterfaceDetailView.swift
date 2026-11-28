@@ -350,10 +350,13 @@ struct NotchInterfaceDetailView: View {
     }
 
     private func inlinePinnedSection(catalog: NotchTabCatalogState) -> some View {
-        let availability = NotchSurfaceController.shared.destinationAvailability
+        let controller = NotchSurfaceController.shared
+        let availability = controller.destinationAvailability
         let openableSet = Set(catalog.visibleDestinations(availability: availability))
-        let pinnedIDs = NotchSurfaceController.shared.model.pinnedToolIDs.filter { openableSet.contains($0) }
-        let maxSlots = NotchToolsDirectoryRules.wideMaxPinnedSlots
+        let pinnedIDs = controller.model.pinnedToolIDs.filter { openableSet.contains($0) }
+        let maxSlots = controller.model.maxPinnedSlots
+        let minConfigurable = NotchToolsDirectoryRules.minConfigurablePinnedSlots
+        let maxConfigurable = NotchToolsDirectoryRules.maxConfigurablePinnedSlots
         return VStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
             HStack(spacing: XFinderTokens.Space.tight) {
                 Text(L10n.t("Đã ghim"))
@@ -362,6 +365,48 @@ struct NotchInterfaceDetailView: View {
                 Text("\(min(pinnedIDs.count, maxSlots))/\(maxSlots)")
                     .font(XFinderTokens.Font.caption).foregroundStyle(pinnedIDs.count > maxSlots ? .orange : .secondary)
             }
+            HStack(spacing: XFinderTokens.Space.tight) {
+                Image(systemName: "slider.horizontal.3").frame(width: 17)
+                Text(L10n.t("Số mục hiện trên thanh")).lineLimit(1)
+                Spacer(minLength: 0)
+                Button {
+                    controller.setMaxPinnedSlots(maxSlots - 1)
+                } label: {
+                    Image(systemName: "minus")
+                        .frame(width: 22, height: 22)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(maxSlots <= minConfigurable)
+                .opacity(maxSlots <= minConfigurable ? 0.35 : 1)
+                .help(L10n.t("Giảm số mục"))
+                .accessibilityLabel(L10n.t("Giảm số mục"))
+
+                Text("\(maxSlots)")
+                    .font(XFinderTokens.Font.caption)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .frame(minWidth: 22, alignment: .center)
+
+                Button {
+                    controller.setMaxPinnedSlots(maxSlots + 1)
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 22, height: 22)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(maxSlots >= maxConfigurable)
+                .opacity(maxSlots >= maxConfigurable ? 0.35 : 1)
+                .help(L10n.t("Tăng số mục"))
+                .accessibilityLabel(L10n.t("Tăng số mục"))
+            }
+            .font(XFinderTokens.Font.caption)
+            .padding(.horizontal, XFinderTokens.Space.tight)
+            .frame(minHeight: XFinderTokens.Settings.rowMinHeight)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge))
             // Overview is always pinned at slot 0 when enabled.
             if openableSet.contains(.home) {
                 HStack(spacing: XFinderTokens.Space.tight) {

@@ -84,9 +84,7 @@ struct DashboardDetailView: View {
 
     private func setMenubarIcon(_ id: String) {
         menubarIcon = id
-        if let delegate = NSApplication.shared.delegate as? AppDelegate {
-            delegate.menubarController?.applyIcon()
-        }
+        MenubarController.shared?.applyIcon()
     }
 
     /// Nút một chạm — gọi đồng thời hộp thoại xin quyền Trợ năng + Ghi màn
@@ -139,9 +137,7 @@ struct DashboardDetailView: View {
                     }
                 }
                 Button(L10n.t("Hiện lại biểu tượng")) {
-                    if let delegate = NSApplication.shared.delegate as? AppDelegate {
-                        delegate.menubarController?.showIconAgain()
-                    }
+                    MenubarController.shared?.showIconAgain()
                     setMenubarIcon(menubarIcon)
                 }
                 .controlSize(.small)
