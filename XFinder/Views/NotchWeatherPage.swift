@@ -75,7 +75,8 @@ public struct NotchWeatherPage: View {
 
             if !viewModel.freshnessDescription.isEmpty {
                 Text(viewModel.freshnessDescription)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .regular))
+                    .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
             }

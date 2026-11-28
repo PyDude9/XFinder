@@ -41,7 +41,7 @@ enum XFinderTokens {
     /// Typography. Sizes are the ones PageHeader / SectionHeader / MetricBigNumber already used,
     /// promoted from literals to names so pages can share them.
     enum Font {
-        static let pageTitle = SwiftUI.Font.system(size: 26, weight: .bold)
+        static let pageTitle = SwiftUI.Font.system(size: 26, weight: .semibold)
         static let pageSubtitle = SwiftUI.Font.system(size: 13)
         static let pageIcon = SwiftUI.Font.system(size: 24, weight: .regular)
         static let sectionTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
@@ -54,7 +54,7 @@ enum XFinderTokens {
         /// Captions, notes, hints.
         static let caption = SwiftUI.Font.system(size: 11)
         /// Big system readouts (CPU %, GB…). Rounded + monospaced digits so the number does not jitter.
-        static let metric = SwiftUI.Font.system(size: 28, weight: .bold, design: .rounded).monospacedDigit()
+        static let metric = SwiftUI.Font.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit()
         static let metricUnit = SwiftUI.Font.system(size: 14, weight: .medium)
         /// Tabular numbers inside rows (percentages, sizes).
         static let mono = SwiftUI.Font.system(size: 12, design: .monospaced)
@@ -186,13 +186,13 @@ enum XFinderTokens {
                 : NSColor.black.withAlphaComponent(0.07)
         })
         static let cardRadius: CGFloat = 12
-        /// Inside a card: comfortable 14 pt horizontal inset.
-        static let cardInset: CGFloat = 14
+        /// Inside a card: clean 16 pt horizontal inset on the 4pt scale.
+        static let cardInset: CGFloat = 16
         /// Comfortable one-line row height; rows with subtitles grow naturally.
         static let rowMinHeight: CGFloat = 36
         static let rowVerticalPadding: CGFloat = 8
-        /// Gap between two sections (title + card).
-        static let sectionGap: CGFloat = 22
+        /// Gap between two sections (title + card), aligned to 4pt scale.
+        static let sectionGap: CGFloat = 24
         /// Subtle canvas behind elevated grouped cards (follows Light/Dark natively).
         static let contentBackground = Color(nsColor: .windowBackgroundColor)
         /// A keyboard shortcut drawn as a keycap ("⌘⇧V").

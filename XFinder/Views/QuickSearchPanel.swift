@@ -12,11 +12,11 @@ struct QuickSearchPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Ô tìm
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass")
                     .foregroundColor(.secondary).font(.system(size: 16))
 
-                TextField(L10n.t("Tìm ứng dụng, tập tin, quicklink, hoặc tính toán…"),
+                TextField(L10n.t("Tìm kiếm…"),
                           text: Bindable(controller).query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
@@ -39,7 +39,7 @@ struct QuickSearchPanelView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
+            .padding(.horizontal, 16).padding(.vertical, 12)
 
             Divider()
 
@@ -75,10 +75,10 @@ struct QuickSearchPanelView: View {
         }
         .frame(width: 640, height: 460)
         .background(VisualEffectBackground())
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.12))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
         )
         .onAppear {
             refocusField()
@@ -120,37 +120,49 @@ struct QuickSearchPanelRow: View {
     var shortcutNumber: Int? = nil
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let icon = result.icon {
-                Image(nsImage: icon).resizable().frame(width: 24, height: 24)
-            } else {
-                Image(systemName: result.type.symbolName)
-                    .font(.system(size: 15)).foregroundColor(.secondary)
+        HStack(spacing: 12) {
+            Group {
+                if let icon = result.icon {
+                    Image(nsImage: icon).resizable()
+                } else {
+                    Image(systemName: result.type.symbolName)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
             }
-            VStack(alignment: .leading, spacing: 1) {
+            .frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(result.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Text(result.subtitle)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
             }
-            Spacer()
+            Spacer(minLength: 8)
+            Text(result.type.titleVI)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundColor(.secondary)
             if let n = shortcutNumber {
                 Text("⌘\(n)")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundColor(isSelected ? .primary : .secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Color.primary.opacity(isSelected ? 0.12 : 0.06))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    )
             }
-            Text(result.type.titleVI)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        )
         .contentShape(Rectangle())
     }
 }

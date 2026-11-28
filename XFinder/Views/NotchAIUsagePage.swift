@@ -53,7 +53,7 @@ struct NotchAIUsagePage: View {
             tabButton(L10n.t("Token"), selected: tab == .tokens) { tab = .tokens }
         }
         .padding(2)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
     }
 
     private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -62,7 +62,7 @@ struct NotchAIUsagePage: View {
                 .font(XFinderTokens.Font.caption).fontWeight(.medium)
                 .foregroundStyle(selected ? Color.black : N.toolbarIcon)
                 .padding(.horizontal, 10).padding(.vertical, 3)
-                .background(Capsule().fill(Color.white.opacity(selected ? 1 : 0)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 1 : 0)))
         }
         .buttonStyle(.plain)
     }
@@ -71,9 +71,9 @@ struct NotchAIUsagePage: View {
 
     private var providerCards: some View {
         GeometryReader { geometry in
-            let spacing: CGFloat = 7
+            let spacing: CGFloat = 8
             let count = CGFloat(Provider.allCases.count)
-            let cardWidth = max(158, (geometry.size.width - spacing * max(0, count - 1)) / count)
+            let cardWidth = max(156, (geometry.size.width - spacing * max(0, count - 1)) / count)
             HStack(spacing: spacing) {
                 ForEach(Provider.allCases, id: \.self) { provider in
                     column(provider: provider)
@@ -115,13 +115,13 @@ struct NotchAIUsagePage: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, XFinderTokens.Space.tight)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background {
-            RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.045))
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.045))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1)
                 .allowsHitTesting(false)
         }
     }
@@ -196,15 +196,16 @@ struct NotchAIUsagePage: View {
             if let window, ClaudeStatusLine.isCurrent(window, now: Date()) {
                 usageRing(percent: window.usedPercent)
                 Text(Self.resetLine(window.resetsAt))
-                    .font(.system(size: 9)).opacity(0.65)
+                    .font(.system(size: 10)).opacity(0.65)
+                    .monospacedDigit()
                     .lineLimit(2).multilineTextAlignment(.center)
-                    .frame(width: 67)
+                    .frame(width: 68)
             } else if window != nil {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 16)).opacity(0.4)
                 Text(L10n.t("đã qua giờ reset")).font(XFinderTokens.Font.caption).opacity(0.5)
-                    .multilineTextAlignment(.center).frame(width: 60)
+                    .multilineTextAlignment(.center).frame(width: 64)
             } else {
-                Color.clear.frame(width: 39, height: 39)
+                Color.clear.frame(width: 40, height: 40)
             }
             Text(label).font(XFinderTokens.Font.caption).opacity(0.65)
         }
@@ -240,9 +241,10 @@ struct NotchAIUsagePage: View {
             if let window, AgentUsage.isCurrent(window, now: Date()) {
                 usageRing(percent: window.usedPercent)
                 Text(Self.resetLine(window.resetsAt))
-                    .font(.system(size: 9)).opacity(0.65)
+                    .font(.system(size: 10)).opacity(0.65)
+                    .monospacedDigit()
                     .lineLimit(2).multilineTextAlignment(.center)
-                    .frame(width: 67)
+                    .frame(width: 68)
             } else if window != nil {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 16)).opacity(0.4)
                 Text(L10n.t("đã qua giờ reset"))
@@ -250,7 +252,7 @@ struct NotchAIUsagePage: View {
                     .multilineTextAlignment(.center).frame(width: 64)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Color.clear.frame(width: 39, height: 39)
+                Color.clear.frame(width: 40, height: 40)
             }
             Text(label).font(XFinderTokens.Font.caption).opacity(0.65)
         }
@@ -268,8 +270,9 @@ struct NotchAIUsagePage: View {
                 .rotationEffect(.degrees(-90))
             Text("\(Int(clamped.rounded()))%")
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .monospacedDigit()
         }
-        .frame(width: 39, height: 39)
+        .frame(width: 40, height: 40)
     }
 
     // MARK: - Tokens tab
@@ -295,13 +298,14 @@ struct NotchAIUsagePage: View {
     private func tokenStat(title: String, totals: AgentUsage.Totals) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(XFinderTokens.Font.caption).opacity(0.55)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(AgentUsage.compact(totals.output, decimalComma: comma))
-                    .font(.system(size: 17, weight: .bold, design: .monospaced))
+                    .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
                 Text(L10n.t(" token ra")).font(XFinderTokens.Font.caption).opacity(0.6)
             }
             Text("\(L10n.t("vào "))\(AgentUsage.compact(totals.input, decimalComma: comma))")
-                .font(XFinderTokens.Font.caption).opacity(0.5)
+                .font(XFinderTokens.Font.caption).monospacedDigit().opacity(0.5)
         }
     }
 

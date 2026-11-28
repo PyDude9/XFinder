@@ -153,30 +153,30 @@ struct NotchHomePage: View {
                 HStack(spacing: 6) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(tint.opacity(0.20))
+                            .fill(Color.white.opacity(0.08))
                             .frame(width: 22, height: 22)
                         Image(systemName: card.symbol)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(tint)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.82))
                     }
                     Text(L10n.t(card.headerKey))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
-                    Spacer(minLength: 2)
+                    Spacer(minLength: 4)
                     if let badge {
                         Text(badge)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(tint)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(tint.opacity(0.16)))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.14)))
                             .lineLimit(1)
                     }
                 }
 
                 Text(title)
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -185,20 +185,22 @@ struct NotchHomePage: View {
 
                 HStack(spacing: 4) {
                     Text(sub)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.62))
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.60))
+                        .monospacedDigit()
                         .lineLimit(1)
-                    Spacer(minLength: 2)
+                    Spacer(minLength: 4)
                     if card.extraActiveCount > 0 {
                         Text("+\(card.extraActiveCount)")
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.75))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.white.opacity(0.10)))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.10)))
                     }
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.white.opacity(0.4))
                 }
             }
@@ -206,11 +208,11 @@ struct NotchHomePage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.065))
+                    .fill(Color.white.opacity(0.055))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
             )
         }
         .buttonStyle(.plain)
@@ -232,50 +234,51 @@ struct NotchHomePage: View {
         } label: {
             HStack(spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(tint.opacity(0.20))
-                        .frame(width: 26, height: 26)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 24, height: 24)
                     Image(systemName: card.symbol)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(tint)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.82))
                 }
 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(sub)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.60))
+                        .monospacedDigit()
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if let badge {
                     Text(badge)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(tint)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(tint.opacity(0.16)))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.14)))
                         .lineLimit(1)
                 }
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.4))
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(0.065))
+                    .fill(Color.white.opacity(0.055))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
             )
         }
         .buttonStyle(.plain)
@@ -289,8 +292,8 @@ struct NotchHomePage: View {
     private func quickStrip(_ ids: [NotchDestinationID]) -> some View {
         HStack(spacing: 6) {
             Text(L10n.t("Mở nhanh"))
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.5))
             ForEach(ids, id: \.self) { id in
                 quickChip(id)
             }
@@ -304,15 +307,18 @@ struct NotchHomePage: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: id.symbol)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .medium))
                 Text(L10n.t(id.titleKey))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(.white.opacity(0.84))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.white.opacity(0.09)))
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+            )
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(L10n.t("Mở "))\(L10n.t(id.titleKey))")

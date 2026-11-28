@@ -10,7 +10,7 @@ struct NotchSystemPage: View {
 
     var body: some View {
         let metrics = monitor.currentMetrics
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             VStack(spacing: 4) {
                 metric("CPU", icon: "cpu", fraction: metrics.cpuUsage / 100,
                        value: metrics.cpuUsage.formatted(.number.precision(.fractionLength(0))) + "%",
@@ -28,9 +28,12 @@ struct NotchSystemPage: View {
                            detail: (batteryInfo?.healthPercent).map { L10n.t("Sức khỏe") + " " + String(format: "%.0f%%", $0) })
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+            .padding(8)
+            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
+            )
 
             HStack(spacing: 6) {
                 caffeineControls
@@ -165,9 +168,9 @@ struct NotchSystemPage: View {
     private func networkRow(_ metrics: SystemMetrics) -> some View {
         HStack(spacing: 8) {
             metricLabel(L10n.t("Mạng"), icon: "network")
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 networkTrend(monitor.metricsHistory.map(\.networkDownload), tint: .cyan)
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
                 networkTrend(monitor.metricsHistory.map(\.networkUpload), tint: .mint)
             }
             metricValue("↓ \(MenubarPanelRules.formatRateKBs(metrics.networkDownload))  ↑ \(MenubarPanelRules.formatRateKBs(metrics.networkUpload))")
@@ -177,7 +180,7 @@ struct NotchSystemPage: View {
     }
 
     private func networkTrend(_ points: [Double], tint: Color) -> some View {
-        SparklineView(values: points, yMax: max(1, points.max() ?? 0), tint: tint, height: 13)
+        SparklineView(values: points, yMax: max(1, points.max() ?? 0), tint: tint, height: 12)
             .accessibilityHidden(true)
     }
 
@@ -186,13 +189,13 @@ struct NotchSystemPage: View {
             .labelStyle(.titleAndIcon)
             .font(.caption)
             .foregroundStyle(.secondary)
-            .frame(width: 73, alignment: .leading)
+            .frame(width: 72, alignment: .leading)
             .lineLimit(1)
     }
 
     private func metricValue(_ value: String) -> some View {
         Text(value).font(.caption.monospacedDigit())
-            .frame(width: 117, alignment: .trailing)
+            .frame(width: 120, alignment: .trailing)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
     }

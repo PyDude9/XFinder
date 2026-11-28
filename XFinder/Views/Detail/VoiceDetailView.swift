@@ -697,8 +697,7 @@ struct VoiceDetailView: View {
                             ZStack(alignment: .leading) {
                                 RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge).fill(XFinderTokens.Fill.inset)
                                 RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge)
-                                    .fill(LinearGradient(colors: [.blue, .green, .red],
-                                                         startPoint: .leading, endPoint: .trailing))
+                                    .fill(testRMS > 0.85 ? Color.red : (testRMS > 0.6 ? Color.orange : Color.accentColor))
                                     .frame(width: max(4, geometry.size.width * CGFloat(testRMS)))
                             }
                         }
@@ -716,7 +715,7 @@ struct VoiceDetailView: View {
                             .foregroundColor(.secondary)
                         Text(testText)
                             .font(XFinderTokens.Font.row)
-                            .padding(10)
+                            .padding(XFinderTokens.Space.inline)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(XFinderTokens.Fill.inset)
                             .cornerRadius(XFinderTokens.Radius.control)

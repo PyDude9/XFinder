@@ -39,7 +39,7 @@ struct StorageDetailView: View {
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(XFinderTokens.Fill.inset)
-                                    Capsule().fill(vol.percentUsed > 90 ? Color.red : Color.purple)
+                                    Capsule().fill(vol.percentUsed > 90 ? Color.red : Color.accentColor)
                                         .frame(width: max(0, CGFloat(vol.percentUsed / 100.0) * geo.size.width))
                                 }
                             }

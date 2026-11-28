@@ -52,17 +52,17 @@ public struct NotchRevenuePage: View {
                         viewModel.selectPeriod(p)
                     } label: {
                         Text(L10n.t(p.titleKey))
-                            .font(.system(size: isNarrow ? 9 : 9.5, weight: selected ? .bold : .medium))
+                            .font(.system(size: isNarrow ? 10 : 10.5, weight: selected ? .semibold : .medium))
                             .foregroundStyle(selected ? .black : .white.opacity(0.75))
-                            .padding(.horizontal, isNarrow ? 5 : 7)
+                            .padding(.horizontal, isNarrow ? 6 : 8)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.white.opacity(selected ? 0.92 : 0.0)))
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.94 : 0.0)))
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.09)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.09)))
 
             Button {
                 viewModel.refresh()

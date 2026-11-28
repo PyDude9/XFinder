@@ -106,12 +106,15 @@ struct CommandPaletteView: View {
             if !moveSources.isEmpty {
                 Text(L10n.t("Chọn thư mục đích để di chuyển"))
                     .font(XFinderTokens.Font.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(XFinderTokens.Space.row)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.top, 12)
             }
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(L10n.t("Thư mục, tab và workspace — gõ > để xem lệnh"), text: $query)
-                    .textFieldStyle(.plain).font(XFinderTokens.Font.sectionTitle)
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+                TextField(L10n.t("Tìm thư mục, biệt danh hoặc lệnh…"), text: $query)
+                    .textFieldStyle(.plain).font(.system(size: 15))
                     .focused($focused)
                     .task {
                         // Wait until AppKit has attached the field before requesting its editor.
@@ -141,43 +144,66 @@ struct CommandPaletteView: View {
                         else { moveSources = []; query = "" }
                         return .handled
                     }
-            }.padding(XFinderTokens.Space.row)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
             SettingsDivider()
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: 2) {
                         if results.isEmpty {
-                            if appliedQuery != query { ProgressView().padding(XFinderTokens.Space.row) }
+                            if appliedQuery != query { ProgressView().padding(12) }
                             else { Text(L10n.t("Không có kết quả phù hợp."))
                                 .font(XFinderTokens.Font.row).foregroundStyle(.secondary)
                                 .padding(XFinderTokens.Space.section) }
                         }
                         ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
+                            let isSelected = index == selectedIndex
                             Button { selectedIndex = index; commit(modifiers: []) } label: {
-                                HStack(spacing: XFinderTokens.Space.row) {
+                                HStack(spacing: 12) {
                                     Image(systemName: Self.symbol(for: item))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                        .frame(width: 20, height: 20)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.title).font(XFinderTokens.Font.row).lineLimit(1)
                                         if !item.subtitle.isEmpty {
                                             Text(item.subtitle).font(XFinderTokens.Font.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                         }
                                     }
-                                    Spacer(minLength: 0)
+                                    Spacer(minLength: 8)
                                     if item.kind == .command, let command = BrowserCommand(rawValue: item.target) {
                                         let binding = BrowserSettings.keyBindings.binding(for: command)
                                         if let chord = binding.primary ?? binding.extra {
-                                            Text(BrowserCommands.display(chord)).font(XFinderTokens.Font.caption).foregroundStyle(.secondary)
+                                            ShortcutChip(label: BrowserCommands.display(chord))
                                         }
+                                    } else if index < 9 {
+                                        Text("⌘\(index + 1)")
+                                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                            .monospacedDigit()
+                                            .foregroundStyle(isSelected ? .primary : .secondary)
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                    .fill(Color.primary.opacity(isSelected ? 0.12 : 0.06))
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                                            )
                                     }
                                 }
-                                .padding(XFinderTokens.Space.row)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
-                                .background(index == selectedIndex ? XFinderTokens.Fill.hover : Color.clear)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+                                )
                             }
                             .buttonStyle(.plain).id(item.id)
                         }
                     }
+                    .padding(8)
                 }
                 .frame(maxHeight: 360)
                 .onChange(of: selectedIndex) { _, index in
@@ -185,17 +211,19 @@ struct CommandPaletteView: View {
                 }
             }
             SettingsDivider()
-            HStack(spacing: XFinderTokens.Space.row) {
+            HStack(spacing: 12) {
                 Text(moveSources.isEmpty ? L10n.t("↵ Mở · ⌘↵ Tab mới · ⌥↵ Chia ngăn") : L10n.t("↵ Di chuyển vào thư mục đã chọn"))
                 Spacer(minLength: 0)
                 let binding = BrowserSettings.keyBindings.binding(for: .quickOpen)
                 let chord = binding.primary ?? binding.extra
                 Text((chord.map(BrowserCommands.display) ?? "") + " " + L10n.t("Các lệnh") + " · esc " + (moveSources.isEmpty ? L10n.t("Đóng") : L10n.t("Quay lại")))
-            }.font(XFinderTokens.Font.caption).foregroundStyle(.secondary).padding(XFinderTokens.Space.row)
+            }
+            .font(XFinderTokens.Font.caption).foregroundStyle(.secondary)
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
-        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.surface).fill(XFinderTokens.Fill.surface))
-        .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.surface).stroke(XFinderTokens.Fill.hairline))
-        .shadow(radius: 20)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(XFinderTokens.Fill.surface))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(XFinderTokens.Settings.cardStroke, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.24), radius: 20, y: 8)
     }
 
     private var typedPath: String? {

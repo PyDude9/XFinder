@@ -13,7 +13,7 @@ struct SettingsSection<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+        VStack(alignment: .leading, spacing: 8) {
             if let title {
                 Text(title)
                     .font(XFinderTokens.Settings.sectionTitle)
@@ -124,7 +124,7 @@ struct ShortcutChip: View {
         Text(label)
             .font(XFinderTokens.Settings.keycap)
             .foregroundColor(isActive ? .primary : .secondary)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .background(
                 RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)

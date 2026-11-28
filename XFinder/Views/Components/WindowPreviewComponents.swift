@@ -446,12 +446,12 @@ public struct BrowserTabCarouselView: View {
             } else if !tabs.isEmpty {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(Color.blue)
-                        .frame(width: 6, height: 6)
-                    Text("OPEN TABS • \(tabs.count)")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.8)
-                        .opacity(0.45)
+                        .fill(Color.accentColor)
+                        .frame(width: 4, height: 4)
+                    Text("Open tabs · \(tabs.count)")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(.horizontal, 4)
@@ -805,11 +805,11 @@ public struct WindowPreviewCard: View {
                 .padding(LiquidGlassTokens.Card.padding)
                 .frame(width: size.width, height: size.height)
             }
-            .scaleEffect(isSelected ? LiquidGlassTokens.switcherSelectionScale : (isHovered ? 1.02 : 1.0))
-            .offset(y: isSelected ? LiquidGlassTokens.switcherSelectionYOffset : (isHovered ? -1 : 0))
-            .opacity(isSelected ? 1.0 : (isHovered ? 0.88 : LiquidGlassTokens.unselectedOpacity))
+            .scaleEffect(isSelected ? LiquidGlassTokens.switcherSelectionScale : 1.0)
+            .offset(y: isSelected ? LiquidGlassTokens.switcherSelectionYOffset : 0)
+            .opacity(isSelected ? 1.0 : (isHovered ? 0.90 : LiquidGlassTokens.unselectedOpacity))
             .animation(LiquidGlassTokens.spring, value: isSelected)
-            .animation(.easeOut(duration: 0.18), value: isHovered)
+            .animation(.easeOut(duration: 0.15), value: isHovered)
             .onHover { hovering in
                 isHovered = hovering
             }

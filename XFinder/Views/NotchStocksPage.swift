@@ -92,7 +92,7 @@ public struct NotchStocksPage: View {
         HStack(spacing: 6) {
             if !viewModel.isShowingSearch {
                 Button { viewModel.openSearch() } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                         Text(L10n.t("Tìm mã (AAPL, NVDA, BTC/USD)"))
                             .lineLimit(1)
@@ -113,13 +113,14 @@ public struct NotchStocksPage: View {
             if case .ready(_, _, let bannerErr, _) = viewModel.state, let bannerErr {
                 let pres = StocksErrorPresentation(for: bannerErr, isDemoAccess: viewModel.coordinator.isDemoAccess)
                 Label(L10n.t(pres.titleKey), systemImage: pres.symbolName)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.orange)
                     .lineLimit(1)
             } else if !isNarrow, let quote = viewModel.selectedQuote ?? viewModel.watchlist.lazy
                 .compactMap({ viewModel.rowState(for: $0.id)?.quote }).first {
                 Text(quoteDate(quote))
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .regular))
+                    .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.60))
                     .lineLimit(1)
             }

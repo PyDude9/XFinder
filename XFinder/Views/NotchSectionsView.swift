@@ -16,7 +16,7 @@ struct NotchSectionsView: View {
     }
 
     private var gridColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 7), count: gridColumnCount)
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: gridColumnCount)
     }
 
     private var barDestinations: Set<NotchDestinationID> {
@@ -64,7 +64,7 @@ struct NotchSectionsView: View {
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 8) {
                             if !snap.filteredOpenable.isEmpty {
-                                LazyVGrid(columns: gridColumns, spacing: 6) {
+                                LazyVGrid(columns: gridColumns, spacing: 8) {
                                     ForEach(snap.filteredOpenable) { destination in
                                         let navID = NotchToolsDirectoryRules.NavigableItem
                                             .openable(destination, inPinnedSection: false).id
@@ -85,7 +85,7 @@ struct NotchSectionsView: View {
                                 )
                             }
                         }
-                        .padding(.bottom, 3)
+                        .padding(.bottom, 4)
                     }
                     .scrollIndicators(.automatic)
                     .onChange(of: selectedNavID) { _, targetID in
@@ -234,7 +234,6 @@ struct NotchSectionsView: View {
         isSelected: Bool
     ) -> some View {
         let hovered = hoveredID == navID
-        let tint = tileTint(id.destination)
 
         return Button {
             NotchSurfaceController.shared.selectDestination(id)
@@ -242,11 +241,11 @@ struct NotchSectionsView: View {
             HStack(spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(tint.opacity(0.18))
+                        .fill(isSelected ? accent.opacity(0.20) : Color.white.opacity(0.08))
                         .frame(width: 22, height: 22)
                     Image(systemName: id.symbol)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tint)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(isSelected ? accent : .white.opacity(hovered ? 0.92 : 0.72))
                 }
 
                 Text(L10n.t(id.titleKey))
@@ -255,26 +254,27 @@ struct NotchSectionsView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
 
                 if let sub = liveBadge(for: id.destination) {
                     Text(sub)
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
                         .foregroundStyle(badgeColor(for: id.destination))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? accent.opacity(0.20) : Color.white.opacity(hovered ? 0.11 : 0.045))
+                    .fill(isSelected ? accent.opacity(0.18) : Color.white.opacity(hovered ? 0.10 : 0.045))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
-                        isSelected ? accent.opacity(0.65) : Color.white.opacity(hovered ? 0.18 : 0.07),
+                        isSelected ? accent.opacity(0.60) : Color.white.opacity(hovered ? 0.16 : 0.07),
                         lineWidth: isSelected ? 1 : 0.5
                     )
             )
@@ -292,14 +292,13 @@ struct NotchSectionsView: View {
         entries: [NotchToolsDirectoryRules.UnreadyEntry],
         selectedNavID: String?
     ) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(L10n.t("Cần bật trong Cài đặt"))
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.orange.opacity(0.8))
-                .textCase(.uppercase)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
                 .padding(.horizontal, 2)
 
-            LazyVGrid(columns: gridColumns, spacing: 6) {
+            LazyVGrid(columns: gridColumns, spacing: 8) {
                 ForEach(entries) { entry in
                     let navID = NotchToolsDirectoryRules.NavigableItem.unready(entry).id
                     unreadyTile(entry, navID: navID, isSelected: navID == selectedNavID)
@@ -319,29 +318,29 @@ struct NotchSectionsView: View {
         return Button {
             openSettings(for: entry)
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
+                        .fill(Color.white.opacity(0.06))
                         .frame(width: 22, height: 22)
                     Image(systemName: entry.id.symbol)
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.45))
                 }
 
                 Text(L10n.t(entry.id.titleKey))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.68))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
 
                 Circle()
                     .fill(Color.orange.opacity(0.85))
-                    .frame(width: 5, height: 5)
+                    .frame(width: 4, height: 4)
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -457,43 +456,6 @@ struct NotchSectionsView: View {
         case .page(.timer): return .orange
         case .page(.nowPlaying): return .green.opacity(0.9)
         default: return .white.opacity(0.55)
-        }
-    }
-
-    private func tileTint(_ dest: NotchGalleryDestination) -> Color {
-        switch dest {
-        case .page(.files): return .mint
-        case .page(.clipboard): return .green
-        case .page(.nowPlaying): return .pink
-        case .page(.agents): return .purple
-        case .page(.calendar): return .red
-        case .page(.timer): return .orange
-        case .page(.aiUsage): return .indigo
-        case .extra(.home): return .blue
-        case .extra(.system), .extra(.sections), .extra(.settings): return .cyan
-        case .extra(.audio): return .blue
-        case .extra(.reminders): return .orange
-        case .extra(.weather): return .teal
-        case .extra(.stocks): return .green
-        case .extra(.revenue): return .mint
-        case .extra(.websiteAnalytics): return .cyan
-        case .extra(.mirror): return .teal
-        case .extra(.teleprompter): return .orange
-        case .extra(.notes): return .yellow
-        case .extra(.capture): return .indigo
-        case .extra(.units): return .teal
-        case .extra(.scratchpad): return .yellow
-        case .extra(.emoji): return .pink
-        case .extra(.fileBrowser): return .blue
-        case .extra(.links): return .cyan
-        case .extra(.imageConvert): return .purple
-        case .extra(.sounds): return .teal
-        case .extra(.todos): return .green
-        case .extra(.shortcuts): return .purple
-        case .extra(.appUsage): return .indigo
-        case .extra(.localChat): return .blue
-        case .extra(.message): return .mint
-        case .extra(.feedback): return .pink
         }
     }
 }

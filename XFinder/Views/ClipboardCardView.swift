@@ -42,16 +42,14 @@ struct ClipboardCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(selected ? Color.accentColor : Color.primary.opacity(0.08),
-                        lineWidth: selected ? 2.5 : 1)
+                .stroke(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.14 : 0.08),
+                        lineWidth: selected ? 2 : 1)
         )
-        .shadow(color: Color.black.opacity(selected ? 0.22 : (hovering ? 0.14 : 0.07)),
-                radius: selected ? 10 : (hovering ? 6 : 3),
-                y: selected ? 4 : (hovering ? 3 : 1))
-        .offset(y: selected ? -4 : (hovering ? -2 : 0))
-        .scaleEffect(selected ? 1.02 : 1.0)
-        .animation(.spring(response: 0.26, dampingFraction: 0.8), value: hovering)
-        .animation(.spring(response: 0.26, dampingFraction: 0.8), value: selected)
+        .shadow(color: Color.black.opacity(selected ? 0.16 : (hovering ? 0.10 : 0.05)),
+                radius: selected ? 8 : (hovering ? 5 : 2),
+                y: selected ? 3 : 1)
+        .animation(.easeOut(duration: 0.16), value: hovering)
+        .animation(.easeOut(duration: 0.16), value: selected)
         .onHover { hovering = $0 }
         .onTapGesture {
             if clipboardManager.isMultiSelectActive {
@@ -318,8 +316,7 @@ struct ClipboardCardView: View {
                         .font(.system(size: 10))
                         .foregroundColor(.accentColor)
                     Text(ocr)
-                        .font(.system(size: 10))
-                        .italic()
+                        .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                     Spacer()

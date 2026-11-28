@@ -579,7 +579,7 @@ struct NotchSurfaceView: View {
             ZStack(alignment: .top) {
                 // Existing page budgets fit inside the 156-pt middle container (NotchSurfaceLayoutTests).
                 pageBody(page, isWide: isWide)
-                    .padding(.horizontal, isNowPlaying ? 16 : 14)
+                    .padding(.horizontal, 16)
                     .padding(.top, isClipboard ? Self.m.clipboardTopInset : 4)
                     .padding(.bottom, isClipboard ? Self.m.clipboardBottomInset : 4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -766,7 +766,7 @@ struct NotchSurfaceView: View {
         if onNotchWing {
             let notchGap = model.notchSize.width
             let inner = stateSize.width - 2 * flare.width
-            let wing = max(56, (inner - notchGap - 28) / 2)
+            let wing = max(56, (inner - notchGap - 32) / 2)
             HStack(spacing: 0) {
                 ref29HeaderLeftWing(page: page, compact: !isWide, searchPlacement: searchPlacement)
                     .frame(width: wing, alignment: .leading)
@@ -776,7 +776,7 @@ struct NotchSurfaceView: View {
                 ref29HeaderRightWing(page: page, compact: !isWide)
                     .frame(width: wing, alignment: .trailing)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .frame(height: max(model.notchSize.height, Self.m.bandHeight) + 2)
         } else {
             HStack(spacing: 8) {
@@ -785,7 +785,7 @@ struct NotchSurfaceView: View {
                     .overlay { if !atNotch { WindowDragHandle().help(L10n.t("Kéo để dời khay")) } }
                 ref29HeaderRightWing(page: page, compact: !isWide)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .frame(height: Self.m.plainHeaderHeight + 2)
         }
     }
@@ -819,11 +819,11 @@ struct NotchSurfaceView: View {
 
             if model.extraModule == nil && page == .files && model.itemCount > 0 && !compact {
                 Text("\(model.itemCount)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.9))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.12)))
                     .fixedSize()
                     .layoutPriority(2)
             } else if model.extraModule == nil && page == .clipboard {
@@ -1019,10 +1019,10 @@ struct NotchSurfaceView: View {
                         .fixedSize()
                 }
             }
-            .frame(height: 31)
+            .frame(height: 32)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .frame(height: Self.m.bottomNavHeight)
     }
 
@@ -1301,9 +1301,8 @@ struct NotchSurfaceView: View {
                     Circle()
                         .fill(enabled ? Color.white : Color.white.opacity(0.18))
                         .frame(width: 32, height: 32)
-                        .shadow(color: enabled ? Color.white.opacity(0.2) : .clear, radius: 4)
                     Image(systemName: model.nowPlaying?.playing == true ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(enabled ? .black : .white.opacity(0.4))
                 }
             }.buttonStyle(.plain).help(L10n.t("Phát hoặc tạm dừng")).accessibilityLabel(L10n.t("Phát hoặc tạm dừng"))
