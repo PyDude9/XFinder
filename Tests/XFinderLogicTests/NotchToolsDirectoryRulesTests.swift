@@ -244,4 +244,12 @@ final class NotchToolsDirectoryRulesTests: XCTestCase {
         XCTAssertEqual(NotchToolsDirectoryRules.movedSelectionIndex(3, delta: 1, count: 4), 0)
         XCTAssertEqual(NotchToolsDirectoryRules.movedSelectionIndex(0, delta: 1, count: 0), 0)
     }
+
+    func testMovingPinReordersPinnedBarAndClampsAtBounds() {
+        let initial: [NotchDestinationID] = [.files, .timer, .system]
+        XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.timer, by: -1, in: initial), [.timer, .files, .system])
+        XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.timer, by: 1, in: initial), [.files, .system, .timer])
+        XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.files, by: -1, in: initial), initial)
+        XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.system, by: 1, in: initial), initial)
+    }
 }

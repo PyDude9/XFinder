@@ -177,8 +177,8 @@ enum NotchSurfaceLayout {
         var pillHeight: CGFloat = 24
         /// The drag zone reaches this far beyond each side of the notch, and this far below the top edge,
         /// so a file drag does not have to land on the notch to the pixel.
-        var dragMargin: CGFloat = 60
-        var dragDepth: CGFloat = 36
+        var dragMargin: CGFloat = 96
+        var dragDepth: CGFloat = 64
         /// A shaken-open tray sits this far below the pointer, as the old ShakePin tray did.
         var pointerGap: CGFloat = 24
         static let standard = Metrics()

@@ -38,6 +38,16 @@ final class NotchDragSessionTests: XCTestCase {
         XCTAssertTrue(d.carriesFiles(now: t0, changeCount: { 2 }, types: { ["NSFilenamesPboardType"] }))
     }
 
+    func testFinderNodeAndPromisedFileURLCountAsFileDrag() {
+        var d1 = NotchDragSession(currentChangeCount: 1)
+        d1.pressBegan(changeCount: 1)
+        XCTAssertTrue(d1.carriesFiles(now: t0, changeCount: { 2 }, types: { ["com.apple.finder.node"] }))
+
+        var d2 = NotchDragSession(currentChangeCount: 3)
+        d2.pressBegan(changeCount: 3)
+        XCTAssertTrue(d2.carriesFiles(now: t0, changeCount: { 4 }, types: { ["com.apple.pasteboard.promised-file-url"] }))
+    }
+
     func testEachPressStartsUndecided() {
         var d = NotchDragSession(currentChangeCount: 1)
         d.pressBegan(changeCount: 1)

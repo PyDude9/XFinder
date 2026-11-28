@@ -267,6 +267,11 @@ final class NotchSurfaceController {
         setPinnedTools(updated)
     }
 
+    func movePinnedTool(_ id: NotchDestinationID, by delta: Int) {
+        let updated = NotchToolsDirectoryRules.movingPin(id, by: delta, in: model.pinnedToolIDs)
+        setPinnedTools(updated)
+    }
+
     func setPinnedTools(_ ids: [NotchDestinationID]) {
         let serialized = NotchToolsDirectoryRules.serializePinned(ids)
         UserDefaults.standard.set(serialized, forKey: NotchToolsDirectoryRules.pinnedStorageKey)

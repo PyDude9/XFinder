@@ -340,11 +340,95 @@ struct NotchInterfaceDetailView: View {
 
     private var inlineTabs: some View {
         let catalog = currentCatalog
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: XFinderTokens.Space.row) {
+            inlinePinnedSection(catalog: catalog)
             inlineTabGroup(catalog.entries.filter(\.enabled), title: L10n.t("Tab đang bật"))
             inlineTabGroup(catalog.entries.filter { !$0.enabled }, title: L10n.t("Công cụ đang tắt"))
             Button(L10n.t("Khôi phục mặc định"), action: resetCatalogToDefaults)
                 .buttonStyle(NotchPillButtonStyle(primary: false))
+        }
+    }
+
+    private func inlinePinnedSection(catalog: NotchTabCatalogState) -> some View {
+        let availability = NotchSurfaceController.shared.destinationAvailability
+        let openableSet = Set(catalog.visibleDestinations(availability: availability))
+        let pinnedIDs = NotchSurfaceController.shared.model.pinnedToolIDs.filter { openableSet.contains($0) }
+        let maxSlots = NotchToolsDirectoryRules.wideMaxPinnedSlots
+        return VStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
+            HStack(spacing: XFinderTokens.Space.tight) {
+                Text(L10n.t("Đã ghim"))
+                    .font(XFinderTokens.Font.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text("\(min(pinnedIDs.count, maxSlots))/\(maxSlots)")
+                    .font(XFinderTokens.Font.caption).foregroundStyle(pinnedIDs.count > maxSlots ? .orange : .secondary)
+            }
+            // Overview is always pinned at slot 0 when enabled.
+            if openableSet.contains(.home) {
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Image(systemName: NotchDestinationID.home.symbol).frame(width: 17)
+                    Text(L10n.t(NotchDestinationID.home.titleKey)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "pin.fill")
+                        .font(XFinderTokens.Font.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .font(XFinderTokens.Font.caption)
+                .padding(.horizontal, XFinderTokens.Space.tight)
+                .frame(minHeight: XFinderTokens.Settings.rowMinHeight)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge))
+            }
+            ForEach(Array(pinnedIDs.enumerated()), id: \.element) { index, id in
+                let inBar = index < maxSlots
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Text("\(index + 1)")
+                        .font(XFinderTokens.Font.caption)
+                        .foregroundStyle(inBar ? Color.accentColor : .secondary)
+                        .frame(width: 14)
+                    Image(systemName: id.symbol).frame(width: 17)
+                    Text(L10n.t(id.titleKey))
+                        .foregroundStyle(inBar ? .primary : .secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button {
+                        NotchSurfaceController.shared.movePinnedTool(id, by: -1)
+                    } label: {
+                        Image(systemName: "chevron.up").frame(width: 20, height: 20).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(index == 0)
+                    .opacity(index == 0 ? 0.3 : 1)
+                    .help(L10n.t("Lên"))
+                    .accessibilityLabel(L10n.t("Lên"))
+
+                    Button {
+                        NotchSurfaceController.shared.movePinnedTool(id, by: 1)
+                    } label: {
+                        Image(systemName: "chevron.down").frame(width: 20, height: 20).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(index + 1 >= pinnedIDs.count)
+                    .opacity(index + 1 >= pinnedIDs.count ? 0.3 : 1)
+                    .help(L10n.t("Xuống"))
+                    .accessibilityLabel(L10n.t("Xuống"))
+
+                    Button {
+                        NotchSurfaceController.shared.togglePinnedTool(id)
+                    } label: {
+                        Image(systemName: "pin.fill")
+                            .font(XFinderTokens.Font.caption)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.t("Bỏ ghim"))
+                    .accessibilityLabel(L10n.t("Bỏ ghim"))
+                }
+                .font(XFinderTokens.Font.caption)
+                .padding(.horizontal, XFinderTokens.Space.tight)
+                .frame(minHeight: XFinderTokens.Settings.rowMinHeight)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge))
+            }
         }
     }
 

@@ -158,6 +158,21 @@ enum NotchToolsDirectoryRules {
         return normalized + [id]
     }
 
+    /// Reorders a pinned destination up (`delta = -1`) or down (`delta = +1`) within the pinned bar order
+    /// without mutating `notch.tabCatalog.v1`.
+    static func movingPin(
+        _ id: NotchDestinationID,
+        by delta: Int,
+        in current: [NotchDestinationID]
+    ) -> [NotchDestinationID] {
+        var copy = normalizePinned(current)
+        guard let i = copy.firstIndex(of: id) else { return copy }
+        let j = i + delta
+        guard j >= 0, j < copy.count else { return copy }
+        copy.swapAt(i, j)
+        return copy
+    }
+
     static func isPinnable(_ id: NotchDestinationID) -> Bool {
         id != .home && id != .fileBrowser
     }
