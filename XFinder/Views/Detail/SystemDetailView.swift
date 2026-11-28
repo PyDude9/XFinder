@@ -73,7 +73,7 @@ struct SystemDetailView: View {
                     if !monitor.metricsHistory.isEmpty {
                         SettingsDivider()
                         SparklineView(values: monitor.metricsHistory.map(\.memoryPercentage),
-                                      yMax: 100, tint: .purple, height: 26)
+                                      yMax: 100, tint: .green, height: 26)
                             .settingsRow()
                     }
                 }

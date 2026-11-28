@@ -44,6 +44,7 @@ public struct NotchStocksPage: View {
     public var embedsInIsland: Bool
     @FocusState private var isSearchFieldFocused: Bool
     @State private var expandedAssetID: String?
+    @State private var hoveredAssetID: String?
 
     public init(viewModel: StocksViewModel, embedsInIsland: Bool = true) {
         self.viewModel = viewModel
@@ -66,7 +67,9 @@ public struct NotchStocksPage: View {
                     Spacer(minLength: 4)
                     if let openSettings = viewModel.onOpenSettingsRequested {
                         Button(action: openSettings) {
-                            Image(systemName: "gearshape")
+                            Text(L10n.t("Quản lý"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.62))
                         }
                         .buttonStyle(.plain)
                         .help(L10n.t("Cài đặt nguồn giá"))
@@ -242,39 +245,48 @@ public struct NotchStocksPage: View {
     private func watchlistRow(asset: StockAssetDescriptor, row: StocksRowState, isNarrow: Bool) -> some View {
         let quote = row.quote
         let delta = quote?.changeAmount
-        let tint: Color = delta.map { $0 == 0 ? .secondary : ($0 > 0 ? .green : .red) } ?? .secondary
+        let deltaTint: Color = delta.map { $0 == 0 ? .secondary : ($0 > 0 ? .green : .red) } ?? .secondary
         let points = quote?.series(for: .oneWeek) ?? []
+        let chartTint: Color = Self.seriesTint(for: points, fallback: deltaTint)
         let expanded = expandedAssetID == asset.id
+        let hovered = hoveredAssetID == asset.id
 
-        return HStack(spacing: 7) {
+        return HStack(spacing: 8) {
             Button {
                 viewModel.selectedAssetId = asset.id
                 expandedAssetID = expanded ? nil : asset.id
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(asset.shortTicker).font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        Text(asset.displayName).font(.caption2).foregroundStyle(.secondary)
+                        Text(asset.shortTicker)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(asset.displayName)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.55))
                     }
                     .lineLimit(1)
-                    .frame(width: isNarrow ? 78 : 112, alignment: .leading)
+                    .frame(width: isNarrow ? 80 : 114, alignment: .leading)
 
                     if points.count >= 2 {
-                        StockSparklineView(points: points.map(\.price), tint: tint)
-                            .frame(height: 19)
+                        StockSparklineView(points: points, tint: chartTint, interactive: false)
+                            .frame(height: 24)
                             .accessibilityHidden(true)
                     } else {
                         Spacer(minLength: 4)
                     }
-                    Spacer(minLength: 2)
+                    Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 1) {
                         if let quote {
                             Text(quote.formattedPrice())
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
                             if let percent = quote.formattedChangePercent() {
                                 Text(percent)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(tint)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(deltaTint)
                             }
                             if row.error != nil {
                                 Text(L10n.t("Giá đã lưu")).font(.caption2).foregroundStyle(.orange)
@@ -289,7 +301,7 @@ public struct NotchStocksPage: View {
                     }
                     .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, minHeight: 30)
+                .frame(maxWidth: .infinity, minHeight: 34)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -318,21 +330,37 @@ public struct NotchStocksPage: View {
                 .accessibilityLabel(L10n.t("Xem trên Yahoo Finance") + " · " + asset.shortTicker)
             }
 
-            Button {
-                if expanded { expandedAssetID = nil }
-                viewModel.removeAsset(id: asset.id)
-            } label: {
-                Image(systemName: "minus.circle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 22)
+            if hovered || expanded {
+                Button {
+                    if expanded { expandedAssetID = nil }
+                    viewModel.removeAsset(id: asset.id)
+                } label: {
+                    Image(systemName: "minus.circle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("Xóa mã"))
+                .accessibilityLabel(L10n.t("Xóa mã"))
+                .transition(.opacity)
             }
-            .buttonStyle(.plain)
-            .help(L10n.t("Xóa mã"))
-            .accessibilityLabel(L10n.t("Xóa mã"))
         }
-        .padding(.horizontal, 6)
-        .background(.white.opacity(expanded ? 0.10 : 0.045), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(.white.opacity(expanded ? 0.095 : (hovered ? 0.065 : 0.04)), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+        .onHover { over in
+            hoveredAssetID = over ? asset.id : (hoveredAssetID == asset.id ? nil : hoveredAssetID)
+        }
+    }
+
+    private static func seriesTint(for points: [StockPricePoint], fallback: Color) -> Color {
+        guard let first = points.first?.price, let last = points.last?.price, points.count >= 2 else {
+            return fallback
+        }
+        if abs(last - first) < 0.00001 { return .secondary }
+        return last > first ? .green : .red
     }
 
     // MARK: - Detail Chart Panel
@@ -342,10 +370,11 @@ public struct NotchStocksPage: View {
         let deltaPct = quote?.formattedChangePercent()
         let deltaAmt = quote?.formattedChangeAmount()
         let isPositive = (quote?.changeAmount ?? 0) >= 0
-        let tint: Color = isPositive ? .green : .red
+        let deltaTint: Color = isPositive ? .green : .red
         let points = quote?.series(for: viewModel.selectedRange) ?? []
+        let chartTint = Self.seriesTint(for: points, fallback: deltaTint)
 
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -354,14 +383,14 @@ public struct NotchStocksPage: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(asset.providerCode)
-                            .font(.system(size: 9, design: .monospaced))
+                            .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(1)
                     }
                     if let quote {
                         Text("\(viewModel.sessionBadgeText(for: quote)) · \(viewModel.changeBasisText(for: quote))")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .font(.system(size: 10, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(1)
                     }
                 }
@@ -369,19 +398,19 @@ public struct NotchStocksPage: View {
                 if let quote {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(quote.formattedPrice())
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                             .lineLimit(1)
                         if let deltaPct {
                             Text("\(deltaAmt ?? "") (\(deltaPct))")
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(tint)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(deltaTint)
                                 .monospacedDigit()
                                 .lineLimit(1)
                         } else {
                             Text("—")
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 10))
                                 .foregroundStyle(.white.opacity(0.45))
                         }
                     }
@@ -389,33 +418,38 @@ public struct NotchStocksPage: View {
             }
 
             if quote != nil && !viewModel.availableRanges.isEmpty {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(viewModel.availableRanges) { r in
                         let active = viewModel.selectedRange == r
                         Button { viewModel.selectedRange = r } label: {
                             Text(r.rawValue)
-                                .font(.system(size: 9, weight: active ? .bold : .medium, design: .monospaced))
-                                .foregroundStyle(active ? .black : .white.opacity(0.75))
-                                .padding(.horizontal, 6)
+                                .font(.system(size: 10, weight: active ? .semibold : .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(active ? .white : .white.opacity(0.62))
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.white.opacity(active ? 0.92 : 0.08)))
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(Color.white.opacity(active ? 0.18 : 0))
+                                )
                         }
                         .buttonStyle(.plain)
                     }
-                    Spacer()
                 }
+                .padding(2)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.06)))
             }
 
             if let err = rowState.error {
                 let pres = StocksErrorPresentation(for: err, context: .quote, isDemoAccess: viewModel.coordinator.isDemoAccess)
                 Label(L10n.t(pres.titleKey), systemImage: pres.symbolName)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.orange)
                     .lineLimit(1)
                 if let hint = pres.hintKey {
                     Text(L10n.t(hint))
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.70))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.68))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if case .accessRequired = err, let openSettings = viewModel.onOpenSettingsRequested {
@@ -423,25 +457,30 @@ public struct NotchStocksPage: View {
                         .buttonStyle(NotchPillButtonStyle(primary: false))
                 }
             } else if points.count >= 2 {
-                StockSparklineView(points: points.map(\.price), tint: tint)
-                    .frame(height: compact ? 36 : 46)
+                StockSparklineView(
+                    points: points,
+                    tint: chartTint,
+                    interactive: true,
+                    currency: asset.kind == .index ? nil : asset.currency
+                )
+                .frame(height: compact ? 52 : 64)
             } else {
                 Text(L10n.t("Chưa có dữ liệu biểu đồ cho kỳ này"))
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.5))
-                    .frame(maxWidth: .infinity, minHeight: compact ? 30 : 40, alignment: .center)
+                    .frame(maxWidth: .infinity, minHeight: compact ? 36 : 44, alignment: .center)
             }
 
             let sourceLabel = quote.map { viewModel.sourceDisplayName(for: $0) } ?? viewModel.coordinator.attribution.serviceName
             Text("\(sourceLabel) · \(L10n.t(viewModel.coordinator.attribution.noticeKey))")
-                .font(.system(size: 8.5))
+                .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.45))
                 .lineLimit(1)
         }
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
-                .fill(Color.white.opacity(0.055))
+                .fill(Color.white.opacity(0.05))
         )
         .overlay(
             RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
@@ -570,31 +609,217 @@ public struct NotchStocksPage: View {
 }
 
 private struct StockSparklineView: View {
-    let points: [Double]
+    let points: [StockPricePoint]
     let tint: Color
+    var interactive: Bool = false
+    var currency: String? = nil
+
+    @State private var hoverIndex: Int?
+
+    private var values: [Double] { points.map(\.price) }
 
     var body: some View {
-        GeometryReader { geo in
-            let w = max(1, geo.size.width)
-            let h = max(1, geo.size.height)
-            let minVal = points.min() ?? 0
-            let maxVal = points.max() ?? 1
-            let span = max(0.0001, maxVal - minVal)
-            let step = points.count > 1 ? w / CGFloat(points.count - 1) : w
+        let minVal = values.min() ?? 0
+        let maxVal = values.max() ?? 1
+        let span = max(0.0001, maxVal - minVal)
 
-            Path { path in
-                for (idx, val) in points.enumerated() {
-                    let x = CGFloat(idx) * step
-                    let norm = CGFloat((val - minVal) / span)
-                    let y = h - (norm * (h - 4) + 2)
-                    if idx == 0 {
-                        path.move(to: CGPoint(x: x, y: y))
-                    } else {
-                        path.addLine(to: CGPoint(x: x, y: y))
+        HStack(spacing: interactive ? 8 : 0) {
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let h = max(1, geo.size.height)
+                let topPad: CGFloat = interactive ? 6 : 3
+                let bottomPad: CGFloat = interactive ? 6 : 3
+                let plotH = max(1, h - topPad - bottomPad)
+                let coords = Self.coordinates(
+                    values: values,
+                    width: w,
+                    topPad: topPad,
+                    plotHeight: plotH,
+                    minVal: minVal,
+                    span: span
+                )
+                let linePath = Self.smoothPath(through: coords, minY: topPad, maxY: topPad + plotH)
+                let baselineY = coords.first?.y ?? (topPad + plotH / 2)
+
+                ZStack(alignment: .topLeading) {
+                    // Subtle dashed reference baseline from opening/first point in range
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: baselineY))
+                        p.addLine(to: CGPoint(x: w, y: baselineY))
+                    }
+                    .stroke(
+                        Color.white.opacity(interactive ? 0.20 : 0.14),
+                        style: StrokeStyle(lineWidth: 0.75, dash: [2.5, 3])
+                    )
+
+                    // Single-hue vertical area gradient fill under the spline
+                    Self.areaPath(from: linePath, coords: coords, bottomY: h)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    tint.opacity(interactive ? 0.28 : 0.22),
+                                    tint.opacity(0.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+
+                    // Crisp price curve
+                    linePath.stroke(
+                        tint,
+                        style: StrokeStyle(
+                            lineWidth: interactive ? 2.0 : 1.75,
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
+                    )
+
+                    // Terminal dot (latest price) or active hover scrub crosshair
+                    if interactive, let idx = hoverIndex, coords.indices.contains(idx), points.indices.contains(idx) {
+                        let pt = coords[idx]
+                        Path { p in
+                            p.move(to: CGPoint(x: pt.x, y: 0))
+                            p.addLine(to: CGPoint(x: pt.x, y: h))
+                        }
+                        .stroke(Color.white.opacity(0.32), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 6, height: 6)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1.2))
+                            .position(pt)
+
+                        scrubCallout(for: points[idx], at: pt.x, totalWidth: w)
+                    } else if let last = coords.last {
+                        Circle()
+                            .fill(tint)
+                            .frame(width: interactive ? 5.5 : 4, height: interactive ? 5.5 : 4)
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.white.opacity(interactive ? 0.9 : 0.6), lineWidth: interactive ? 1 : 0.6)
+                            )
+                            .position(last)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    guard interactive, coords.count >= 2 else { return }
+                    switch phase {
+                    case .active(let loc):
+                        let ratio = min(1, max(0, loc.x / w))
+                        let idx = Int((ratio * CGFloat(coords.count - 1)).rounded())
+                        hoverIndex = min(coords.count - 1, max(0, idx))
+                    case .ended:
+                        hoverIndex = nil
                     }
                 }
             }
-            .stroke(tint, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+
+            if interactive {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(Self.compactBound(maxVal, currency: currency))
+                    Spacer(minLength: 0)
+                    Text(Self.compactBound(minVal, currency: currency))
+                }
+                .font(.system(size: 9.5, weight: .regular))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.48))
+                .fixedSize(horizontal: true, vertical: false)
+            }
         }
+    }
+
+    private func scrubCallout(for point: StockPricePoint, at x: CGFloat, totalWidth: CGFloat) -> some View {
+        let label = "\(Self.compactBound(point.price, currency: currency)) · \(point.timestamp.formatted(.dateTime.month(.abbreviated).day()))"
+        let clampedX = min(max(52, x), max(52, totalWidth - 52))
+        return Text(label)
+            .font(.system(size: 9.5, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.black.opacity(0.82))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
+                    )
+            )
+            .fixedSize()
+            .position(x: clampedX, y: 10)
+    }
+
+    private static func coordinates(
+        values: [Double],
+        width: CGFloat,
+        topPad: CGFloat,
+        plotHeight: CGFloat,
+        minVal: Double,
+        span: Double
+    ) -> [CGPoint] {
+        guard !values.isEmpty else { return [] }
+        let usableW = max(1, width - 4)
+        let step = values.count > 1 ? usableW / CGFloat(values.count - 1) : usableW
+        return values.enumerated().map { idx, val in
+            let x = 2 + CGFloat(idx) * step
+            let norm = CGFloat((val - minVal) / span)
+            let y = topPad + (1 - norm) * plotHeight
+            return CGPoint(x: x, y: y)
+        }
+    }
+
+    /// Monotone-clamped Catmull-Rom spline so small stock charts stay smooth without overshooting local extrema.
+    private static func smoothPath(through pts: [CGPoint], minY: CGFloat, maxY: CGFloat) -> Path {
+        var path = Path()
+        guard let first = pts.first else { return path }
+        path.move(to: first)
+        guard pts.count > 2 else {
+            if pts.count == 2 { path.addLine(to: pts[1]) }
+            return path
+        }
+        let tension: CGFloat = 0.22
+        for i in 0..<(pts.count - 1) {
+            let p0 = i > 0 ? pts[i - 1] : pts[i]
+            let p1 = pts[i]
+            let p2 = pts[i + 1]
+            let p3 = i + 2 < pts.count ? pts[i + 2] : p2
+
+            let cp1 = CGPoint(
+                x: p1.x + (p2.x - p0.x) * tension,
+                y: min(maxY, max(minY, p1.y + (p2.y - p0.y) * tension))
+            )
+            let cp2 = CGPoint(
+                x: p2.x - (p3.x - p1.x) * tension,
+                y: min(maxY, max(minY, p2.y - (p3.y - p1.y) * tension))
+            )
+            path.addCurve(to: p2, control1: cp1, control2: cp2)
+        }
+        return path
+    }
+
+    private static func areaPath(from linePath: Path, coords: [CGPoint], bottomY: CGFloat) -> Path {
+        guard let first = coords.first, let last = coords.last else { return Path() }
+        var area = linePath
+        area.addLine(to: CGPoint(x: last.x, y: bottomY))
+        area.addLine(to: CGPoint(x: first.x, y: bottomY))
+        area.closeSubpath()
+        return area
+    }
+
+    private static func compactBound(_ value: Double, currency: String?) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = ","
+        f.decimalSeparator = "."
+        let decimals = abs(value) >= 1000 ? 0 : 2
+        f.minimumFractionDigits = decimals
+        f.maximumFractionDigits = decimals
+        f.locale = Locale(identifier: "en_US_POSIX")
+        let num = f.string(from: NSNumber(value: value)) ?? String(format: "%.\(decimals)f", value)
+        if currency == "USD" { return "$\(num)" }
+        return num
     }
 }

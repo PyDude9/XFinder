@@ -322,6 +322,9 @@ public struct StockQuote: Equatable, Codable, Sendable {
     private static func numberString(_ value: Double, decimals: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.decimalSeparator = "."
         formatter.minimumFractionDigits = decimals
         formatter.maximumFractionDigits = decimals
         formatter.locale = Locale(identifier: "en_US_POSIX")

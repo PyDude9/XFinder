@@ -25,10 +25,13 @@ struct JunkCleanupDetailView: View {
                            subtitle: L10n.t("Gỡ .DS_Store, ._tên, __MACOSX, Thumbs.db… khỏi một thư mục trước khi nén, chép sang USB hay gửi cho máy Windows. Xem trước, chỉ vào Thùng rác."))
                 folderSection
                 resultSection
-                SettingsSection {
-                    InlineNote(text: L10n.t("Chỉ chọn siêu dữ liệu đã biết của Finder, AppleDouble, file nén và Windows — không bao giờ chọn \"file tạm\" chung chung. Không đi theo bí danh hay liên kết, không vào bên trong gói ứng dụng, không sang ổ khác, bỏ qua file iCloud chưa tải. Finder có thể tạo lại .DS_Store khi bạn mở thư mục."))
-                        .settingsRow()
-                }
+                Text(L10n.t("Chỉ chọn siêu dữ liệu đã biết của Finder, AppleDouble, file nén và Windows — không bao giờ chọn \"file tạm\" chung chung. Không đi theo bí danh hay liên kết, không vào bên trong gói ứng dụng, không sang ổ khác, bỏ qua file iCloud chưa tải. Finder có thể tạo lại .DS_Store khi bạn mở thư mục."))
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
+                    .padding(.horizontal, XFinderTokens.Space.page)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
             }
             .padding(.bottom, XFinderTokens.Space.section)
             .pageWidthSafe()
@@ -41,11 +44,14 @@ struct JunkCleanupDetailView: View {
     private var folderSection: some View {
         SettingsSection(title: L10n.t("Thư mục cần dọn"),
                         footer: folder.map { $0.path } ?? L10n.t("Chưa chọn thư mục")) {
-            HStack(spacing: XFinderTokens.Space.tight) {
+            HStack(spacing: XFinderTokens.Space.row) {
                 Button(L10n.t("Chọn thư mục…")) { pickFolder() }
+                    .buttonStyle(.borderedProminent)
                 Button(L10n.t("Dùng thư mục đang chọn trong Finder")) { useFinderSelection() }
+                    .buttonStyle(.bordered)
                 if folder != nil && !scanning {
                     Button(L10n.t("Quét lại")) { startScan() }
+                        .buttonStyle(.bordered)
                 }
             }
             .disabled(working)

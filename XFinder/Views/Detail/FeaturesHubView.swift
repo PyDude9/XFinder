@@ -29,7 +29,9 @@ struct FeaturesHubView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 260)
+                .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
                 .padding(.horizontal, XFinderTokens.Space.page)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                 switch tab {
                 case .features: featuresTab

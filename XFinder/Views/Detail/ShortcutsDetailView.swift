@@ -161,12 +161,24 @@ struct ShortcutsDetailView: View {
                     Button(L10n.t("Hủy")) { capture.cancelRecording() }.controlSize(.small)
                 } else {
                     recorderPill(label: shortcut?.label, isActive: captureEnabled)
-                    Button(L10n.t("Gán phím")) { capture.beginRecording(mode) }.controlSize(.small)
-                    if shortcut != nil {
-                        Button(L10n.t("Xoá")) { capture.clearShortcut(mode) }.controlSize(.small)
+                    Button(L10n.t("Gán phím")) { capture.beginRecording(mode) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Group {
+                        if shortcut != nil {
+                            Button { capture.clearShortcut(mode) } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(XFinderTokens.Font.sectionIcon)
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
                             .help(L10n.t("Xoá"))
                             .accessibilityLabel(L10n.t("Xoá"))
+                        } else {
+                            Color.clear
+                        }
                     }
+                    .frame(width: XFinderTokens.Settings.tileSize, height: XFinderTokens.Settings.tileSize)
                 }
             }
             if let legacy = capture.lastConflict, legacy.mode == mode {
@@ -197,10 +209,10 @@ struct ShortcutsDetailView: View {
         SettingsSection(
             title: L10n.t("Bảng lệnh"),
             footer: quickSearchEnabled
-                ? "\(palette.hotkeyLabel)\(L10n.t(" mở bảng lệnh nổi kiểu Spotlight / Raycast / TinyCast"))"
+                ? "\(palette.hotkeyLabel)\(L10n.t(" mở bảng lệnh nổi kiểu Spotlight / Raycast"))"
                 : nil
         ) {
-            // P3 review: the palette switch belongs to the Search page (one key, one control) — this page only records.
+            // P3 review: the palette switch belongs to the Command Palette page (one key, one control) — this page only records.
             if quickSearchEnabled {
                 HStack(spacing: XFinderTokens.Space.inline) {
                     Text(L10n.t("Phím tắt")).font(XFinderTokens.Font.row)
@@ -226,7 +238,7 @@ struct ShortcutsDetailView: View {
                 }
             } else {
                 SettingsLinkRow(title: L10n.t("Bảng lệnh đang tắt."),
-                                subtitle: L10n.t("Bảng lệnh toàn cục + ô tìm nhanh trong trang Tìm kiếm"),
+                                subtitle: L10n.t("Bảng lệnh toàn cục + ô tìm nhanh trong trang Bảng lệnh"),
                                 destination: .finderSearch)
             }
         }

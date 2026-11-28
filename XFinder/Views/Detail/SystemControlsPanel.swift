@@ -63,45 +63,46 @@ struct SystemControlsPanel: View {
     // MARK: - Hệ thống
 
     private var systemSection: some View {
-        VStack(alignment: .leading, spacing: XFinderTokens.Space.row) {
-            SectionHeader(icon: "desktopcomputer",
-                          title: L10n.t("Hệ thống"),
-                          subtitle: L10n.t("Áp dụng cho toàn máy, không chỉ XFinder."))
-
-            VStack(spacing: 10) {
-                // Volume — real, and live via the CoreAudio listener.
-                HStack(spacing: 12) {
-                    Label {
-                        Text(L10n.t("Âm lượng")).font(XFinderTokens.Font.row)
-                    } icon: {
-                        Image(systemName: volumeObserver.isMuted || volumeObserver.volume == 0
-                              ? "speaker.slash.fill"
-                              : volumeObserver.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill")
-                            .foregroundColor(volumeObserver.isMuted ? .red : .secondary)
-                    }
-                    .frame(width: 130, alignment: .leading)
-
-                    Slider(value: Binding(get: { volumeObserver.volume },
-                                          set: { volumeObserver.setVolume($0) }),
-                           in: 0...1)
-                        .tint(.blue)
-
-                    Text("\(Int(volumeObserver.volume * 100))%")
-                        .font(XFinderTokens.Font.mono)
-                        .frame(width: 38, alignment: .trailing)
+        SettingsSection(
+            title: L10n.t("Hệ thống"),
+            footer: L10n.t("Áp dụng cho toàn máy, không chỉ XFinder.")
+        ) {
+            // Volume — real, and live via the CoreAudio listener.
+            HStack(spacing: XFinderTokens.Space.inline) {
+                Label {
+                    Text(L10n.t("Âm lượng")).font(XFinderTokens.Font.row).lineLimit(1)
+                } icon: {
+                    Image(systemName: volumeObserver.isMuted || volumeObserver.volume == 0
+                          ? "speaker.slash.fill"
+                          : volumeObserver.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill")
+                        .foregroundColor(volumeObserver.isMuted ? .red : .secondary)
                 }
+                .frame(width: 156, alignment: .leading)
 
-                // Sound output — the list System Settings shows, live via CoreAudio listeners
-                // (no polling). With a single device there is nothing to choose, so it is shown
-                // as a plain readout and says why, instead of a one-item picker.
-                HStack(spacing: 12) {
+                Slider(value: Binding(get: { volumeObserver.volume },
+                                      set: { volumeObserver.setVolume($0) }),
+                       in: 0...1)
+                    .tint(.blue)
+
+                Text("\(Int(volumeObserver.volume * 100))%")
+                    .font(XFinderTokens.Font.mono).monospacedDigit()
+                    .frame(width: 38, alignment: .trailing)
+            }
+            .settingsRow()
+            SettingsDivider()
+
+            // Sound output — the list System Settings shows, live via CoreAudio listeners
+            // (no polling). With a single device there is nothing to choose, so it is shown
+            // as a plain readout and says why, instead of a one-item picker.
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack(spacing: XFinderTokens.Space.inline) {
                     Label {
-                        Text(L10n.t("Âm thanh ra")).font(XFinderTokens.Font.row)
+                        Text(L10n.t("Âm thanh ra")).font(XFinderTokens.Font.row).lineLimit(1)
                     } icon: {
                         Image(systemName: audioOutputs.current?.symbol ?? "speaker.wave.2")
                             .foregroundColor(.secondary)
                     }
-                    .frame(width: 130, alignment: .leading)
+                    .frame(width: 156, alignment: .leading)
 
                     if audioOutputs.devices.count > 1 {
                         Picker("", selection: Binding(
@@ -120,6 +121,7 @@ struct SystemControlsPanel: View {
                         Text(audioOutputs.current?.name ?? "—")
                             .font(XFinderTokens.Font.rowValue).foregroundColor(.secondary)
                             .fileNameRowSafe()
+                        Spacer(minLength: 0)
                     }
                 }
                 if audioOutputs.devices.count <= 1 {
@@ -131,36 +133,26 @@ struct SystemControlsPanel: View {
                     Text("\(L10n.t("Không đổi được thiết bị âm thanh ra: "))\(err)")
                         .font(XFinderTokens.Font.caption).foregroundColor(.red)
                 }
+            }
+            .settingsRow()
+            SettingsDivider()
 
-                ToggleRow(title: L10n.t("Tắt tiếng"),
-                          isOn: Binding(get: { volumeObserver.isMuted },
-                                        set: { _ in volumeObserver.toggleMute() }))
+            ToggleRow(title: L10n.t("Tắt tiếng"),
+                      isOn: Binding(get: { volumeObserver.isMuted },
+                                    set: { _ in volumeObserver.toggleMute() }))
+                .settingsRow()
+            SettingsDivider()
 
-                Divider()
-
-                // Brightness — a slider like the volume row, as requested.
-                //
-                // Honesty note: macOS exposes no public API to READ screen
-                // brightness, so this slider is a *relative* control, not a
-                // mirror of the system value. Moving it sends the same
-                // brightness key events the keyboard does — one step per
-                // notch of travel — and the position is XFinder's own memory
-                // of what it has sent. It deliberately starts centred rather
-                // than pretending to know the real level.
-                // Brightness now shows the REAL value from IOKit and tracks the
-                // keyboard keys, because `ScreenBrightness` polls the registry.
-                // The previous version had no reader at all, which is why the
-                // control never moved and felt decorative.
-                HStack(spacing: 12) {
+            // Brightness — reads real level from IOKit and tracks hardware keys.
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack(spacing: XFinderTokens.Space.inline) {
                     Label {
-                        Text(L10n.t("Độ sáng màn hình")).font(XFinderTokens.Font.row)
+                        Text(L10n.t("Độ sáng màn hình")).font(XFinderTokens.Font.row).lineLimit(1)
                     } icon: {
                         Image(systemName: "sun.max.fill").foregroundColor(.secondary)
                     }
-                    .frame(width: 130, alignment: .leading)
+                    .frame(width: 156, alignment: .leading)
 
-                    // Slider bám trạng thái kéo cục bộ; buông tay mới gửi
-                    // phím rồi đọc lại nấc thật (xem note ở brightnessSlider).
                     Slider(value: $brightnessSlider, in: 0...1) { editing in
                         brightnessDragging = editing
                         if !editing { brightness.setLevel(brightnessSlider) }
@@ -169,11 +161,10 @@ struct SystemControlsPanel: View {
                         .disabled(brightDenied || brightness.level == nil)
 
                     Text(brightness.level == nil ? "—" : "\(Int(brightnessSlider * 100))%")
-                        .font(XFinderTokens.Font.mono)
+                        .font(XFinderTokens.Font.mono).monospacedDigit()
                         .frame(width: 38, alignment: .trailing)
                 }
                 .onChange(of: brightness.level) { _, newValue in
-                    // Phím tăng/giảm phần cứng → đồng bộ slider (khi không kéo).
                     if !brightnessDragging, let v = newValue { brightnessSlider = v }
                 }
 
@@ -195,13 +186,15 @@ struct SystemControlsPanel: View {
                         .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            .settingsRow()
+            SettingsDivider()
 
-                Divider()
-
-                // System-wide appearance.
-                HStack(spacing: 12) {
+            // System-wide appearance.
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack(spacing: XFinderTokens.Space.inline) {
                     Label {
-                        Text(L10n.t("Chế độ giao diện")).font(XFinderTokens.Font.row)
+                        Text(L10n.t("Chế độ giao diện")).font(XFinderTokens.Font.row).lineLimit(1)
                     } icon: {
                         Image(systemName: "circle.lefthalf.filled").foregroundColor(.secondary)
                     }
@@ -227,38 +220,46 @@ struct SystemControlsPanel: View {
                                buttonTitle: L10n.t("Mở Cài đặt Tự động hóa"),
                                action: { SystemControls.openAutomationPane() })
                 }
-
-                Divider()
-
-                HStack(spacing: XFinderTokens.Space.inline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.t("Lau bàn phím")).font(XFinderTokens.Font.row)
-                        Text(L10n.t("Khoá bàn phím để lau; chuột vẫn dùng được. Esc 5 lần hoặc nút Mở khoá để thoát."))
-                            .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    Picker(L10n.t("Thời lượng"), selection: $cleaningMinutes) {
-                        ForEach(Array(CaffeineRules.cleaningRange), id: \.self) { m in Text("\(m)\(L10n.t(" phút"))").tag(m) }
-                    }
-                    .pickerStyle(.menu).labelsHidden().frame(width: 90)
-                    Button(L10n.t("Bắt đầu lau")) { cleaning.start() }.disabled(cleaning.isActive)
-                }
-                .padding(.vertical, 2)
-
-                ToggleRow(title: L10n.t("Giữ cả màn hình sáng khi Chống ngủ"), isOn: $keepDisplayOn)
-                    .onChange(of: keepDisplayOn) { CaffeineController.shared.applyDisplaySetting() }
-
-                ToggleRow(title: L10n.t("Tự động ẩn Dock"), isOn: $dockAutohide)
-                    .onChange(of: dockAutohide) { _, on in DockPrefs.setAutohide(on) }
-
-                ToggleRow(title: L10n.t("Ẩn biểu tượng trên Desktop"),
-                          subtitle: L10n.t("Icon màn hình nền biến mất cho tới khi bật lại (Finder tự khởi động lại)."),
-                          isOn: $desktopIconsHidden)
-                    .onChange(of: desktopIconsHidden) { _, hide in
-                        DesktopIconsPrefs.setShowIcons(!hide)
-                    }
             }
-            .padding(.horizontal, XFinderTokens.Space.page)
+            .settingsRow()
+            SettingsDivider()
+
+            HStack(spacing: XFinderTokens.Space.inline) {
+                VStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
+                    Text(L10n.t("Lau bàn phím")).font(XFinderTokens.Font.row)
+                    Text(L10n.t("Khoá bàn phím để lau; chuột vẫn dùng được. Esc 5 lần hoặc nút Mở khoá để thoát."))
+                        .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: XFinderTokens.Space.inline)
+                Picker(L10n.t("Thời lượng"), selection: $cleaningMinutes) {
+                    ForEach(Array(CaffeineRules.cleaningRange), id: \.self) { m in Text("\(m)\(L10n.t(" phút"))").tag(m) }
+                }
+                .pickerStyle(.menu).labelsHidden().frame(width: 112)
+                Button(L10n.t("Bắt đầu lau")) { cleaning.start() }
+                    .buttonStyle(.bordered)
+                    .disabled(cleaning.isActive)
+            }
+            .settingsRow()
+            SettingsDivider()
+
+            ToggleRow(title: L10n.t("Giữ cả màn hình sáng khi Chống ngủ"), isOn: $keepDisplayOn)
+                .onChange(of: keepDisplayOn) { CaffeineController.shared.applyDisplaySetting() }
+                .settingsRow()
+            SettingsDivider()
+
+            ToggleRow(title: L10n.t("Tự động ẩn Dock"), isOn: $dockAutohide)
+                .onChange(of: dockAutohide) { _, on in DockPrefs.setAutohide(on) }
+                .settingsRow()
+            SettingsDivider()
+
+            ToggleRow(title: L10n.t("Ẩn biểu tượng trên Desktop"),
+                      subtitle: L10n.t("Icon màn hình nền biến mất cho tới khi bật lại (Finder tự khởi động lại)."),
+                      isOn: $desktopIconsHidden)
+                .onChange(of: desktopIconsHidden) { _, hide in
+                    DesktopIconsPrefs.setShowIcons(!hide)
+                }
+                .settingsRow()
         }
     }
 

@@ -201,7 +201,7 @@ enum NotchGalleryRules {
 
     static func titleKey(for extra: NotchExtraModule) -> String {
         switch extra {
-        case .sections: return "Tất cả mục"
+        case .sections: return "Công cụ"
         case .settings: return "Cài đặt"
         case .home: return "Tổng quan"
         case .system: return "Hệ thống"

@@ -36,10 +36,17 @@ public struct WeatherLocation: Equatable, Hashable, Codable, Sendable, Identifia
     /// Formatted display name distinguishing cities with duplicate names
     /// (e.g. "Paris, Texas, Hoa Kỳ" vs "Paris, Île-de-France, Pháp").
     public var displayName: String {
-        var parts: [String] = [name]
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = [cleanName]
         let cleanRegion = region.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanCountry = country.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanRegion.isEmpty && cleanRegion.caseInsensitiveCompare(name) != .orderedSame {
+        let regionDuplicatesName: Bool = {
+            guard !cleanRegion.isEmpty, !cleanName.isEmpty else { return false }
+            let normName = cleanName.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            let normRegion = cleanRegion.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            return normRegion == normName || normRegion.contains(normName) || normName.contains(normRegion)
+        }()
+        if !cleanRegion.isEmpty && !regionDuplicatesName {
             parts.append(cleanRegion)
         }
         if !cleanCountry.isEmpty {

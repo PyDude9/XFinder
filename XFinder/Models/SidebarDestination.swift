@@ -143,7 +143,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .menuIcons: return "Ẩn biểu tượng thanh menu"
         case .finderKeyboard: return "Bàn phím Finder"
         case .finderActions: return "Thao tác Finder"
-        case .finderSearch: return "Tìm kiếm"
+        case .finderSearch: return "Bảng lệnh"
         case .fileBrowser: return "Trình duyệt tệp"
         case .aiSearch: return "Tìm kiếm AI"
         case .batchRename: return "Đổi tên hàng loạt"

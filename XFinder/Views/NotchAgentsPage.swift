@@ -221,6 +221,7 @@ private struct AgentRow: View {
     private static let m = NotchSurfaceLayout.Metrics.standard
 
     var body: some View {
+        let activity = AgentSessionRules.activity(of: session)
         VStack(alignment: .leading, spacing: 2) {
             line1
             line2
@@ -230,8 +231,13 @@ private struct AgentRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
-                .fill(AgentSessionRules.activity(of: session) == .waiting ? Color.white.opacity(0.06) : Color.clear)
+                .fill(activity == .waiting ? Color.orange.opacity(0.08) : Color.white.opacity(0.04))
         )
+    }
+
+    private var line2LeadingIndent: CGFloat {
+        // Aligns line2 cleanly beneath session.displayName (dot 8 + spacing 6 + terminal icon/chevron + agent tile 14 + spacing 6).
+        terminalIcon != nil ? 58 : 34
     }
 
     private var line1: some View {
@@ -267,7 +273,7 @@ private struct AgentRow: View {
             }
             statusCapsule
             Text(NotchClipCardView.ageLabel(session.updatedAt, now: Date()))
-                .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.5))
+                .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.48))
                 .lineLimit(1).monospacedDigit()
             Spacer(minLength: 2)
             // P7a: a hosted session's own conversation — this is where a reply actually goes.
@@ -278,7 +284,7 @@ private struct AgentRow: View {
                     Image(systemName: "bubble.left.and.bubble.right")
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.75))
                 .help(L10n.t("Xem hội thoại"))
                 .accessibilityLabel(L10n.t("Xem hội thoại"))
             }
@@ -289,7 +295,7 @@ private struct AgentRow: View {
                     Image(systemName: "text.bubble")
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.55))
                 .help(L10n.t("Nhắn phiên này"))
                 .accessibilityLabel(L10n.t("Nhắn phiên này"))
             }
@@ -309,7 +315,7 @@ private struct AgentRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .foregroundColor(.white.opacity(0.6))
+            .foregroundColor(.white.opacity(0.42))
             .help(L10n.t("Chuyển phiên sang agent khác"))
             .accessibilityLabel(L10n.t("Chuyển phiên sang agent khác"))
             if session.terminal.bundleID != nil, session.status != .ended {
@@ -319,7 +325,7 @@ private struct AgentRow: View {
                     Image(systemName: "arrow.up.forward.app")
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.88))
                 .help(L10n.t("Mở terminal"))
                 .accessibilityLabel(L10n.t("Mở terminal"))
             }
@@ -327,11 +333,24 @@ private struct AgentRow: View {
     }
 
     private var statusCapsule: some View {
-        Text(statusText)
-            .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.75))
+        let activity = AgentSessionRules.activity(of: session)
+        let fg: Color = switch activity {
+        case .yourTurn: Color.green
+        case .waiting: Color.orange
+        case .thinking, .working: Color.white.opacity(0.78)
+        case .ended: Color.white.opacity(0.48)
+        }
+        let bg: Color = switch activity {
+        case .yourTurn: Color.green.opacity(0.15)
+        case .waiting: Color.orange.opacity(0.18)
+        case .thinking, .working: Color.white.opacity(0.08)
+        case .ended: Color.white.opacity(0.05)
+        }
+        return Text(statusText)
+            .font(.system(size: 10.5, weight: .medium)).foregroundColor(fg)
             .lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(bg))
     }
 
     /// P6: the permission line always wins (spec §2). Below it, a queued reply beats a send status, which beats
@@ -341,12 +360,15 @@ private struct AgentRow: View {
             permissionLine(p)
         } else if model.agentReplyQueued.contains(session.listID) {
             queuedLine
+                .padding(.leading, line2LeadingIndent)
         } else if let status = model.agentReplyStatus[session.listID] {
             replyStatusLine(status)
+                .padding(.leading, line2LeadingIndent)
         } else {
             Text(secondaryText)
                 .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.5))
                 .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, line2LeadingIndent)
         }
     }
 

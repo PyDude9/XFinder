@@ -59,10 +59,10 @@ struct NotchAIUsagePage: View {
     private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(XFinderTokens.Font.caption).fontWeight(.medium)
-                .foregroundStyle(selected ? Color.black : N.toolbarIcon)
+                .font(XFinderTokens.Font.caption).fontWeight(selected ? .semibold : .medium)
+                .foregroundStyle(selected ? Color.white : N.toolbarIcon)
                 .padding(.horizontal, 10).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 1 : 0)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0)))
         }
         .buttonStyle(.plain)
     }
@@ -74,10 +74,9 @@ struct NotchAIUsagePage: View {
             let spacing: CGFloat = 8
             let count = CGFloat(Provider.allCases.count)
             let cardWidth = max(156, (geometry.size.width - spacing * max(0, count - 1)) / count)
-            HStack(spacing: spacing) {
+            HStack(alignment: .top, spacing: spacing) {
                 ForEach(Provider.allCases, id: \.self) { provider in
-                    column(provider: provider)
-                        .frame(width: cardWidth, height: Self.m.usageColumnsHeight)
+                    column(provider: provider, width: cardWidth)
                 }
             }
         }
@@ -96,8 +95,8 @@ struct NotchAIUsagePage: View {
         }
     }
 
-    private func column(provider: Provider) -> some View {
-        VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+    private func column(provider: Provider, width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
             columnHeader(provider)
             switch (tab, provider) {
             case (.quota, .claude): claudeQuotaBody
@@ -114,9 +113,9 @@ struct NotchAIUsagePage: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(width: width, height: Self.m.usageColumnsHeight, alignment: .topLeading)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.045))
         }
@@ -124,23 +123,33 @@ struct NotchAIUsagePage: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func columnHeader(_ provider: Provider) -> some View {
         HStack(spacing: XFinderTokens.Space.tight) {
-            Image(systemName: provider.header.symbol).font(.system(size: 12)).opacity(0.75)
-            Text(provider.header.name).font(XFinderTokens.Font.row)
+            Image(systemName: provider.header.symbol).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.62))
+            Text(provider.header.name).font(XFinderTokens.Font.row).foregroundStyle(.white.opacity(0.95)).lineLimit(1)
         }
     }
 
     private func googleQuota(command: String, week: AgentUsage.Totals) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(L10n.t("Xem hạn mức tài khoản trong CLI"))
-                .font(XFinderTokens.Font.caption)
-                .foregroundStyle(.secondary)
-            Text(command)
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .textSelection(.enabled)
+            HStack(spacing: 4) {
+                Text(L10n.t("Xem hạn mức tài khoản trong CLI"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(command)
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.white.opacity(0.08)))
+                    .textSelection(.enabled)
+                    .fixedSize()
+            }
             if week.messages > 0 { tokenStat(title: L10n.t("7 ngày"), totals: week) }
         }
     }
@@ -196,18 +205,21 @@ struct NotchAIUsagePage: View {
             if let window, ClaudeStatusLine.isCurrent(window, now: Date()) {
                 usageRing(percent: window.usedPercent)
                 Text(Self.resetLine(window.resetsAt))
-                    .font(.system(size: 10)).opacity(0.65)
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.62))
                     .monospacedDigit()
-                    .lineLimit(2).multilineTextAlignment(.center)
-                    .frame(width: 68)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: 72, height: 13)
             } else if window != nil {
-                Image(systemName: "clock.arrow.circlepath").font(.system(size: 16)).opacity(0.4)
-                Text(L10n.t("đã qua giờ reset")).font(XFinderTokens.Font.caption).opacity(0.5)
-                    .multilineTextAlignment(.center).frame(width: 64)
+                inactiveRing(symbol: "clock.arrow.circlepath")
+                Text(L10n.t("đã qua giờ reset"))
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.50))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: 72, height: 13)
             } else {
-                Color.clear.frame(width: 40, height: 40)
+                inactiveRing(symbol: nil)
+                Color.clear.frame(width: 72, height: 13)
             }
-            Text(label).font(XFinderTokens.Font.caption).opacity(0.65)
+            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
         }
     }
 
@@ -221,7 +233,7 @@ struct NotchAIUsagePage: View {
                 codexRing(label: Self.windowLabel(c.secondary?.windowMinutes, fallback: L10n.t("tuần")), window: c.secondary)
             }
             Text("\(L10n.t("lúc "))\(Self.timeLabel(c.observedAt))")
-                .font(XFinderTokens.Font.caption).opacity(0.5)
+                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48)).monospacedDigit().lineLimit(1)
         } else {
             Text(L10n.t("Chưa có dữ liệu Codex trên máy này.")).font(XFinderTokens.Font.caption).opacity(0.65)
                 .fixedSize(horizontal: false, vertical: true)
@@ -241,20 +253,21 @@ struct NotchAIUsagePage: View {
             if let window, AgentUsage.isCurrent(window, now: Date()) {
                 usageRing(percent: window.usedPercent)
                 Text(Self.resetLine(window.resetsAt))
-                    .font(.system(size: 10)).opacity(0.65)
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.62))
                     .monospacedDigit()
-                    .lineLimit(2).multilineTextAlignment(.center)
-                    .frame(width: 68)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: 72, height: 13)
             } else if window != nil {
-                Image(systemName: "clock.arrow.circlepath").font(.system(size: 16)).opacity(0.4)
+                inactiveRing(symbol: "clock.arrow.circlepath")
                 Text(L10n.t("đã qua giờ reset"))
-                    .font(XFinderTokens.Font.caption).opacity(0.5)
-                    .multilineTextAlignment(.center).frame(width: 64)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.50))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: 72, height: 13)
             } else {
-                Color.clear.frame(width: 40, height: 40)
+                inactiveRing(symbol: nil)
+                Color.clear.frame(width: 72, height: 13)
             }
-            Text(label).font(XFinderTokens.Font.caption).opacity(0.65)
+            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
         }
     }
 
@@ -263,16 +276,32 @@ struct NotchAIUsagePage: View {
     private func usageRing(percent: Double) -> some View {
         let clamped = min(100, max(0, percent))
         return ZStack {
-            Circle().stroke(N.progressTrack, lineWidth: 4)
+            Circle().stroke(N.progressTrack, lineWidth: 3.5)
             Circle()
                 .trim(from: 0, to: clamped / 100)
-                .stroke(accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .stroke(accent, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Text("\(Int(clamped.rounded()))%")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold))
                 .monospacedDigit()
         }
-        .frame(width: 40, height: 40)
+        .frame(width: 38, height: 38)
+    }
+
+    private func inactiveRing(symbol: String?) -> some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.08), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+            } else {
+                Text("—")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.32))
+            }
+        }
+        .frame(width: 38, height: 38)
     }
 
     // MARK: - Tokens tab
@@ -296,16 +325,16 @@ struct NotchAIUsagePage: View {
     }
 
     private func tokenStat(title: String, totals: AgentUsage.Totals) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(XFinderTokens.Font.caption).opacity(0.55)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(AgentUsage.compact(totals.output, decimalComma: comma))
-                    .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 17, weight: .semibold))
                     .monospacedDigit()
-                Text(L10n.t(" token ra")).font(XFinderTokens.Font.caption).opacity(0.6)
+                Text(L10n.t(" token ra")).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.60))
             }
             Text("\(L10n.t("vào "))\(AgentUsage.compact(totals.input, decimalComma: comma))")
-                .font(XFinderTokens.Font.caption).monospacedDigit().opacity(0.5)
+                .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.48))
         }
     }
 

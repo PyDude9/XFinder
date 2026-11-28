@@ -833,9 +833,11 @@ struct NotchSurfaceView: View {
                         .frame(maxWidth: CGFloat(maxW), alignment: .leading)
                         .layoutPriority(0)
                 case .contentRow:
-                    ref29ClipboardHeaderSearchTrigger
-                        .fixedSize()
-                        .layoutPriority(1)
+                    if !(model.clipboard.searchFocused || !model.clipboard.query.isEmpty) {
+                        ref29ClipboardHeaderSearchTrigger
+                            .fixedSize()
+                            .layoutPriority(1)
+                    }
                 }
             }
         }
@@ -1191,9 +1193,11 @@ struct NotchSurfaceView: View {
     @ViewBuilder private var nowPlayingPage: some View {
         let np = model.nowPlaying.flatMap { $0.hasTrack ? $0 : nil }
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .center, spacing: 16) {
                 nowPlayingArtwork(np)
-                VStack(alignment: .leading, spacing: 3) {
+                let hasSubline = (np.map { !$0.subline.isEmpty } ?? false) || (np == nil && model.nowPlayingAvailability != .ready)
+                VStack(alignment: .leading, spacing: hasSubline ? 3 : 10) {
+                    if !hasSubline { Spacer(minLength: 0) }
                     HStack(alignment: .center, spacing: 6) {
                         Text(np?.headline ?? L10n.t("Không có gì đang phát."))
                             .font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
@@ -1217,8 +1221,9 @@ struct NotchSurfaceView: View {
                         Text(L10n.t(model.nowPlayingAvailability.messageKey)).font(XFinderTokens.Font.caption).opacity(0.5)
                             .lineLimit(2)
                     }
-                    Spacer(minLength: 0)
+                    if hasSubline { Spacer(minLength: 0) }
                     transportRow(enabled: np != nil)
+                    if !hasSubline { Spacer(minLength: 0) }
                 }
                 .frame(height: Self.m.artworkSide)
             }

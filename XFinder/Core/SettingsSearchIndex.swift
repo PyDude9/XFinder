@@ -57,7 +57,7 @@ enum SettingsSearchIndex {
         case .finderActions:
             return ["thao tác finder", "finder actions", "menu chuột phải", "context menu", "tệp mới", "new file", "mở terminal"]
         case .finderSearch:
-            return ["tìm kiếm", "search", "spotlight", "command bar", "⌘k", "tính toán", "calculator"]
+            return ["bảng lệnh", "command palette", "quick search", "tìm kiếm", "search", "spotlight", "raycast", "command bar", "⌘k", "tính toán", "calculator"]
         case .aiSearch:
             return ["tìm kiếm ai", "ai search", "ngôn ngữ tự nhiên", "natural language", "semantic"]
         case .batchRename:

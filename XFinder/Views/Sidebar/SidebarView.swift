@@ -60,9 +60,13 @@ private struct SidebarRow: View {
                 .frame(width: XFinderTokens.Settings.tileSize, height: XFinderTokens.Settings.tileSize)
                 .overlay {
                     Image(systemName: icon)
-                        .font(XFinderTokens.Settings.tileGlyph)
+                        .resizable()
+                        .scaledToFit()
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white)
+                        .frame(maxWidth: 13, maxHeight: 13)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: XFinderTokens.Settings.tileRadius, style: .continuous))
                 // The tile is decorative — VoiceOver should read only the title,
                 // exactly like the plain SF Symbol it replaces.
                 .accessibilityHidden(true)

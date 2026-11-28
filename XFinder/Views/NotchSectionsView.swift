@@ -241,11 +241,11 @@ struct NotchSectionsView: View {
             HStack(spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isSelected ? accent.opacity(0.20) : Color.white.opacity(0.08))
+                        .fill(isSelected ? Color.white.opacity(0.14) : Color.white.opacity(0.08))
                         .frame(width: 22, height: 22)
                     Image(systemName: id.symbol)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(isSelected ? accent : .white.opacity(hovered ? 0.92 : 0.72))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(hovered ? 0.92 : 0.72))
                 }
 
                 Text(L10n.t(id.titleKey))
@@ -269,12 +269,12 @@ struct NotchSectionsView: View {
             .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? accent.opacity(0.18) : Color.white.opacity(hovered ? 0.10 : 0.045))
+                    .fill(isSelected ? Color.white.opacity(0.12) : Color.white.opacity(hovered ? 0.09 : 0.045))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
-                        isSelected ? accent.opacity(0.60) : Color.white.opacity(hovered ? 0.16 : 0.07),
+                        isSelected ? Color.white.opacity(0.24) : Color.white.opacity(hovered ? 0.15 : 0.07),
                         lineWidth: isSelected ? 1 : 0.5
                     )
             )
@@ -344,12 +344,12 @@ struct NotchSectionsView: View {
             .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? accent.opacity(0.18) : Color.white.opacity(hovered ? 0.09 : 0.03))
+                    .fill(isSelected ? Color.white.opacity(0.11) : Color.white.opacity(hovered ? 0.08 : 0.03))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
-                        isSelected ? accent.opacity(0.55) : Color.white.opacity(hovered ? 0.16 : 0.06),
+                        isSelected ? Color.white.opacity(0.22) : Color.white.opacity(hovered ? 0.14 : 0.06),
                         lineWidth: isSelected ? 1 : 0.5
                     )
             )

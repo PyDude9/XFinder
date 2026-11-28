@@ -1746,7 +1746,7 @@
       "scope": "sentence"
     },
     "Bảng lệnh": {
-      "en": "Command palette",
+      "en": "Command Palette",
       "scope": "sentence"
     },
     "Bảng lệnh toàn cục + ô tìm nhanh trong trang này": {
@@ -19577,6 +19577,26 @@
     },
     "Tất cả mục đang bật đã hiển thị trên thanh.": {
       "en": "All enabled tools are already on the bar.",
+      "scope": "sentence"
+    },
+    "Bật Bảng lệnh": {
+      "en": "Enable Command Palette",
+      "scope": "sentence"
+    },
+    " mở bảng lệnh nổi kiểu Spotlight / Raycast": {
+      "en": " opens the floating palette, Spotlight / Raycast style",
+      "scope": "fragment"
+    },
+    "Bảng lệnh toàn cục + ô tìm nhanh trong trang Bảng lệnh": {
+      "en": "Global command palette + quick search field on the Command Palette page",
+      "scope": "sentence"
+    },
+    "↵ mở · ⌘1–9 mở nhanh · ↑/↓ di chuyển · Esc đóng": {
+      "en": "↵ open · ⌘1–9 quick open · ↑/↓ move · Esc close",
+      "scope": "sentence"
+    },
+    "Quản lý": {
+      "en": "Manage",
       "scope": "sentence"
     }
   }

@@ -308,7 +308,15 @@ public struct NotchWeatherPage: View {
                 }
             }
             .padding(.vertical, 4)
+            .padding(.trailing, 14)
         }
+        .mask(
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 24)
+            }
+        )
     }
 
     private func hourlyCard(item: HourlyForecast, timeZone: TimeZone) -> some View {
@@ -321,30 +329,32 @@ public struct NotchWeatherPage: View {
 
         return VStack(spacing: 4) {
             Text(hourString)
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.60))
                 .monospacedDigit()
 
             Image(systemName: item.condition.sfSymbol)
                 .font(.system(size: 14))
-                .foregroundStyle(.white)
+                .foregroundStyle(.white.opacity(0.92))
                 .frame(height: 18)
 
             Text(tempString)
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white)
+                .monospacedDigit()
 
             if let p = item.precipitationProbability, p > 0 {
                 HStack(spacing: 2) {
                     Image(systemName: "drop.fill")
-                        .font(.system(size: 7))
-                        .foregroundStyle(.blue)
+                        .font(.system(size: 7.5))
+                        .foregroundStyle(Color(red: 0.42, green: 0.72, blue: 1.0))
                     Text("\(Int(round(p)))%")
-                        .font(.system(size: 8.5, weight: .medium))
-                        .foregroundStyle(.blue)
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color(red: 0.42, green: 0.72, blue: 1.0))
                 }
             } else {
-                Spacer().frame(height: 10)
+                Spacer().frame(height: 12)
             }
         }
         .padding(.horizontal, 6)
@@ -510,16 +520,16 @@ public struct NotchWeatherPage: View {
     private func attributionLink(attribution: WeatherAttribution) -> some View {
         HStack(spacing: 3) {
             Text(L10n.t("Dữ liệu thời tiết bởi "))
-                .font(.system(size: 8.5))
-                .foregroundStyle(.white.opacity(0.4))
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.52))
             if let url = attribution.legalURL {
                 Link(attribution.serviceName, destination: url)
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.blue.opacity(0.8))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color(red: 0.48, green: 0.74, blue: 1.0))
             } else {
                 Text(attribution.serviceName)
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.65))
             }
         }
     }

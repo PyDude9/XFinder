@@ -519,42 +519,40 @@ struct MouseGesturesDetailView: View {
                             .fill(XFinderTokens.Fill.inset)
                     )
 
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
                     Text(L10n.t(direction.titleKey))
                         .font(XFinderTokens.Font.row)
                         .foregroundColor(.primary)
-                    Text("—")
-                        .font(XFinderTokens.Font.caption)
-                        .foregroundColor(.secondary)
+                        .lineLimit(1)
                     Text(action)
-                        .font(XFinderTokens.Font.row)
+                        .font(XFinderTokens.Font.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .frame(minWidth: 0, alignment: .leading)
                 }
-
-                Spacer(minLength: 4)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
                 if !chord.isEmpty {
                     Text(chord)
                         .font(XFinderTokens.Font.mono.weight(.semibold))
                         .foregroundColor(row.isUnboundSystemAction ? .orange : .primary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, XFinderTokens.Space.tight)
+                        .padding(.vertical, XFinderTokens.Space.hairline)
                         .background(
                             RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
                                 .fill(XFinderTokens.Fill.inset)
                         )
+                        .fixedSize()
                 }
 
                 if row.isUserOverride {
                     Text(L10n.t("Bạn tự đặt"))
                         .font(XFinderTokens.Font.caption.weight(.medium))
                         .foregroundColor(.accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                        .padding(.horizontal, XFinderTokens.Space.tight)
+                        .padding(.vertical, XFinderTokens.Space.hairline)
+                        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.accentColor.opacity(0.14)))
+                        .fixedSize()
                 }
             }
             .contentShape(Rectangle())

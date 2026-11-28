@@ -225,10 +225,14 @@ final class QuickSearchPanelController {
         armPanelMonitors()
     }
 
+    private static let panelWidth: CGFloat = 640
+    private static let compactHeight: CGFloat = 184
+    private static let expandedHeight: CGFloat = 460
+
     /// Tái sử dụng `KeyablePanel` + `NSHostingView` để mở lại tức thì mà không dựng lại SwiftUI view graph.
     private func reusablePanel() -> KeyablePanel {
         if let existing = panel { return existing }
-        let p = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 460),
+        let p = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.compactHeight),
                              styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         p.level = .floating
@@ -242,15 +246,26 @@ final class QuickSearchPanelController {
         return p
     }
 
-    /// Spotlight-style: giữa ngang, lệch lên ~1/4 màn hình, trên màn có trỏ.
+    /// Spotlight-style: giữa ngang, lệch lên ~1/4 màn hình, trên màn có trỏ; đỉnh panel luôn giữ cố định khi mở rộng.
     private func position(_ p: NSPanel) {
         let screen = WindowManager.screenUnderPointer()
-        let width: CGFloat = 640
-        let height: CGFloat = 460
+        let width = Self.panelWidth
+        let height = QuickSearchEngine.shared.results.isEmpty ? Self.compactHeight : Self.expandedHeight
         let frame = screen.visibleFrame
         let x = frame.midX - width / 2
-        let y = frame.maxY - height - frame.height * 0.22
+        let topY = frame.maxY - frame.height * 0.22
+        let y = topY - height
         p.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    }
+
+    /// Mở rộng / thu gọn chiều cao panel theo kết quả, giữ nguyên tọa độ mép trên (không nhảy ô tìm).
+    func updatePanelHeight(hasResults: Bool) {
+        guard let p = panel else { return }
+        let targetHeight = hasResults ? Self.expandedHeight : Self.compactHeight
+        guard abs(p.frame.height - targetHeight) > 0.5 else { return }
+        let topY = p.frame.maxY
+        let next = NSRect(x: p.frame.origin.x, y: topY - targetHeight, width: Self.panelWidth, height: targetHeight)
+        p.setFrame(next, display: true, animate: false)
     }
 
     func close() {

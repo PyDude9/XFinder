@@ -30,10 +30,13 @@ struct UninstallDetailView: View {
                 if let app = selected {
                     detailSection(app)
                 }
-                SettingsSection {
-                    InlineNote(text: L10n.t("XFinder chỉ chọn sẵn những gì mang đúng mã nhận dạng (bundle id) của app. Thư mục trùng tên app chỉ là đoán nên để trống. Container của app (Thư viện ▸ Containers) được macOS bảo vệ — XFinder không chuyển được (đã đo); bấm Hiện trong Finder rồi kéo vào Thùng rác. Không gỡ app của Apple, app đang chạy hay chính XFinder."))
-                        .settingsRow()
-                }
+                Text(L10n.t("XFinder chỉ chọn sẵn những gì mang đúng mã nhận dạng (bundle id) của app. Thư mục trùng tên app chỉ là đoán nên để trống. Container của app (Thư viện ▸ Containers) được macOS bảo vệ — XFinder không chuyển được (đã đo); bấm Hiện trong Finder rồi kéo vào Thùng rác. Không gỡ app của Apple, app đang chạy hay chính XFinder."))
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
+                    .padding(.horizontal, XFinderTokens.Space.page)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
             }
             .padding(.bottom, XFinderTokens.Space.section)
             .pageWidthSafe()
@@ -46,34 +49,60 @@ struct UninstallDetailView: View {
     private var pickerSection: some View {
         SettingsSection(title: L10n.t("Chọn ứng dụng"),
                         footer: "\(apps.count)\(L10n.t(" app trong Applications"))") {
-            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+            HStack(spacing: XFinderTokens.Space.tight) {
+                Image(systemName: "magnifyingglass")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
                 TextField(L10n.t("Tìm theo tên hoặc bundle id"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 320)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(filtered) { app in appRow(app) }
+                    .textFieldStyle(.plain)
+                    .font(XFinderTokens.Font.rowValue)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(XFinderTokens.Font.caption)
+                            .foregroundColor(.secondary)
                     }
+                    .buttonStyle(.plain)
                 }
-                .frame(height: 220)
-                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.tile, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12)))
             }
             .settingsRow()
+            SettingsDivider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
+                    ForEach(filtered) { app in appRow(app) }
+                }
+                .padding(.vertical, XFinderTokens.Space.tight)
+            }
+            .frame(height: 240)
         }
     }
 
     private func appRow(_ app: AppUninstaller.InstalledApp) -> some View {
         Button { Task { await select(app) } } label: {
-            HStack(spacing: XFinderTokens.Space.tight) {
-                Image(nsImage: ClipboardAppIcon.fileIcon(forPath: app.url.path)).resizable().frame(width: 20, height: 20)
-                Text(app.name).font(XFinderTokens.Font.row).lineLimit(1)
-                Text(app.bundleID).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
-                    .lineLimit(1).truncationMode(.middle)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: XFinderTokens.Space.row) {
+                Image(nsImage: ClipboardAppIcon.fileIcon(forPath: app.url.path))
+                    .resizable()
+                    .frame(width: XFinderTokens.Settings.tileSize, height: XFinderTokens.Settings.tileSize)
+                VStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
+                    Text(app.name)
+                        .font(XFinderTokens.Font.row)
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(app.bundleID)
+                        .font(XFinderTokens.Font.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(selected == app ? Color.accentColor.opacity(0.15) : Color.clear)
+            .padding(.horizontal, XFinderTokens.Space.tight)
+            .padding(.vertical, XFinderTokens.Space.tight)
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                    .fill(selected == app ? Color.accentColor.opacity(0.16) : Color.clear)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

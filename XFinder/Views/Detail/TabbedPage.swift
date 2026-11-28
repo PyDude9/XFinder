@@ -34,7 +34,7 @@ struct TabbedPage<Content: View>: View {
             .padding(.horizontal, XFinderTokens.Space.page)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
             .padding(.top, XFinderTokens.Space.inline)
-            .padding(.bottom, XFinderTokens.Space.row)
+            .padding(.bottom, XFinderTokens.Space.inline + 4)
 
             content(shown)
                 .environment(\.pageHeaderHidden, true)

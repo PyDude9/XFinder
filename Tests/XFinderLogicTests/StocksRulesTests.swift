@@ -504,4 +504,25 @@ final class MassiveStocksProviderTests: XCTestCase {
         XCTAssertEqual(accountPres.titleKey, "Cần quyền truy cập nguồn giá")
         XCTAssertEqual(accountPres.hintKey, "Kiểm tra khóa API hoặc gói tài khoản trong Cài đặt nguồn giá.")
     }
+
+    func testFormattedPriceUsesThousandsSeparator() {
+        let btc = StockAssetDescriptor(
+            key: StockSymbolKey(symbol: "BTC/USD", exchange: "Crypto", providerAssetId: "crypto:btcusd"),
+            displayName: "Bitcoin",
+            shortTicker: "BTC/USD",
+            providerCode: "BTC/USD",
+            kind: .crypto
+        )
+        let quote = StockQuote(
+            asset: btc,
+            price: 59858.49,
+            previousClose: 60493.68,
+            quotedAt: Date(),
+            fetchedAt: Date(),
+            sessionState: .continuous24x7,
+            supportedRanges: [.oneWeek],
+            seriesByRange: [:]
+        )
+        XCTAssertEqual(quote.formattedPrice(), "$59,858.49")
+    }
 }

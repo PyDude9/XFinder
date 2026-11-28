@@ -72,8 +72,12 @@ struct QuickSearchPanelView: View {
                     }
                 }
             }
+
+            Divider()
+            footerBar
         }
-        .frame(width: 640, height: 460)
+        .frame(width: 640)
+        .frame(maxHeight: .infinity)
         .background(VisualEffectBackground())
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
@@ -82,9 +86,13 @@ struct QuickSearchPanelView: View {
         )
         .onAppear {
             refocusField()
+            controller.updatePanelHeight(hasResults: !engine.results.isEmpty)
         }
         .onChange(of: controller.focusGeneration) { _, _ in
             refocusField()
+        }
+        .onChange(of: engine.results.isEmpty) { _, isEmpty in
+            controller.updatePanelHeight(hasResults: !isEmpty)
         }
     }
 
@@ -99,16 +107,40 @@ struct QuickSearchPanelView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "command.circle")
-                .font(.system(size: 34)).foregroundColor(.secondary)
-            Text(L10n.t("Gõ để tìm — ứng dụng, tập tin, quicklink, phép tính"))
-                .font(.system(size: 13)).foregroundColor(.secondary)
-            Text(L10n.t("↵ thực thi dòng đầu · ↑/↓ di chuyển · Esc đóng"))
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundColor(.secondary.opacity(0.8))
+        VStack(spacing: 6) {
+            if controller.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Image(systemName: "command.circle")
+                    .font(.system(size: 24, weight: .regular))
+                    .foregroundColor(.secondary.opacity(0.75))
+                Text(L10n.t("Gõ để tìm — ứng dụng, tập tin, quicklink, phép tính"))
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.secondary)
+            } else if engine.isSearching {
+                ProgressView().controlSize(.small)
+            } else {
+                Text(L10n.t("Không có mục nào khớp."))
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 12) {
+            Text(L10n.t("↵ mở · ⌘1–9 mở nhanh · ↑/↓ di chuyển · Esc đóng"))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.secondary.opacity(0.75))
+            Spacer()
+            if !engine.results.isEmpty {
+                Text("\(engine.results.count)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundColor(.secondary.opacity(0.65))
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 30)
     }
 }
 

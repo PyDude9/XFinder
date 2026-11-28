@@ -152,13 +152,16 @@ struct NotchClipboardSearchField: View {
                     .help(L10n.t("Xoá tìm kiếm"))
             }
         }
-        .padding(.horizontal, open ? 9 : 0)
+        .padding(.horizontal, open ? 8 : 0)
         .frame(width: open ? nil : diameter, height: diameter)
         .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
-        .background(Capsule().fill(N.capsule))
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(searchFocused ? accent.opacity(0.8) : Color.clear, lineWidth: 1))
-        .contentShape(Capsule())
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).fill(N.capsule))
+        .clipShape(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                .strokeBorder(searchFocused ? accent.opacity(0.70) : Color.white.opacity(0.09), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
         .onTapGesture { if !locked { searchFocused = true } }
         .help(L10n.t("Tìm, hoặc @ảnh @link @tênapp…"))
         .accessibilityLabel(L10n.t("Tìm kiếm (⌘F)…"))
@@ -277,13 +280,21 @@ struct NotchClipboardView: View {
                         Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
                             .foregroundColor(N.toolbarIcon)
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(N.capsule))
+                            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
                     }
                     .buttonStyle(.plain)
                     .help(L10n.t("Tạo bảng ghim mới"))
                     .accessibilityLabel(L10n.t("Tạo bảng ghim mới"))
                 }
+                .padding(.trailing, 14)
             }
+            .mask(
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 18)
+                }
+            )
             .frame(minWidth: searchPlacement.isContentRow && searching ? 110 : nil)
             .layoutPriority(1)
             .disabled(locked).opacity(locked ? 0.35 : 1)
@@ -326,16 +337,23 @@ struct NotchClipboardView: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon {
-                    Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(on ? .black : (tint ?? .white.opacity(0.65)))
+                    Image(systemName: icon).font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(on ? .white : (tint ?? .white.opacity(0.62)))
                 }
-                if let label { Text(label).font(.system(size: 11, weight: .semibold)) }
-                if let count { Text(count.formatted()).font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(on ? 0.6 : 0.8) }
+                if let label { Text(label).font(.system(size: 11, weight: on ? .semibold : .medium)) }
+                if let count { Text(count.formatted()).font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(on ? 0.78 : 0.65) }
             }
-            .foregroundColor(on ? .black : .white.opacity(0.65))
-            .padding(.horizontal, label == nil ? 7 : 9)
+            .foregroundColor(on ? .white : .white.opacity(0.68))
+            .padding(.horizontal, label == nil ? 7 : 8)
             .frame(height: 22)
-            .background(Capsule().fill(on ? Color.white : N.capsule))
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .fill(on ? Color.white.opacity(0.18) : N.capsule)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .strokeBorder(on ? Color.white.opacity(0.20) : Color.clear, lineWidth: 0.75)
+            )
         }
         .buttonStyle(.plain)
         .help(help)

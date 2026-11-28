@@ -191,11 +191,15 @@ struct NotchInterfaceDetailView: View {
                     PageHeader(title: L10n.t("Giao diện notch"),
                         subtitle: L10n.t("Bật tắt notch, chọn cách nó mở, màn hình đích, hình dạng và quyền riêng tư, cùng các trang nó hiện."))
 
-                    HStack {
+                    HStack(spacing: XFinderTokens.Space.tight) {
                         Button(L10n.t("Các tab")) { scroll.scrollTo(InlineSection.tabs, anchor: .top) }
                         Button(L10n.t("Chứng khoán")) { AppState.shared.navigate(to: .stocks) }
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
+                    .padding(.horizontal, XFinderTokens.Space.page)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                     enabledSection
                     openingSection
@@ -446,9 +450,12 @@ struct NotchInterfaceDetailView: View {
                         .accessibilityHidden(true)
                     Text("\(index + 1)")
                         .font(XFinderTokens.Font.caption)
-                        .foregroundStyle(inBar ? Color.accentColor : .orange)
-                        .frame(width: 14)
-                    Image(systemName: id.symbol).frame(width: 17)
+                        .monospacedDigit()
+                        .foregroundStyle(inBar ? Color.secondary : Color.orange)
+                        .frame(width: 16, alignment: .trailing)
+                    Image(systemName: id.symbol)
+                        .foregroundStyle(inBar ? Color.primary.opacity(0.72) : Color.secondary)
+                        .frame(width: 17)
                     Text(L10n.t(id.titleKey))
                         .foregroundStyle(inBar ? .primary : .secondary)
                         .lineLimit(1)

@@ -78,6 +78,14 @@ struct NotchHomePage: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
+                let barIDs = NotchToolsDirectoryRules.barDestinations(
+                    isWide: true,
+                    catalog: model.tabCatalog,
+                    availability: model.destinationAvailability,
+                    pinned: model.pinnedToolIDs,
+                    wideLimit: model.maxPinnedSlots
+                )
+                let unpinnedQuick = snap.quickDestinations.filter { !barIDs.contains($0) }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         ForEach(snap.cards) { card in
@@ -86,8 +94,8 @@ struct NotchHomePage: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if !snap.quickDestinations.isEmpty {
-                        quickStrip(snap.quickDestinations)
+                    if !unpinnedQuick.isEmpty {
+                        quickStrip(unpinnedQuick)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -165,12 +173,16 @@ struct NotchHomePage: View {
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     if let badge {
+                        let isPaused = card.badge == .status(key: "Đang tạm dừng")
                         Text(badge)
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(tint)
+                            .foregroundStyle(isPaused ? Color.white.opacity(0.72) : tint)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.14)))
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(isPaused ? Color.white.opacity(0.09) : tint.opacity(0.14))
+                            )
                             .lineLimit(1)
                     }
                 }
