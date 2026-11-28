@@ -3306,7 +3306,7 @@ final class NotchSurfaceController {
             p.hidesOnDeactivate = false
             p.isReleasedWhenClosed = false
             p.animationBehavior = .none
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             let view = NotchDragSensorView(frame: NSRect(origin: .zero, size: zone.size))
             view.autoresizingMask = [.width, .height]
             view.onFileDragEntered = { [weak self] in
