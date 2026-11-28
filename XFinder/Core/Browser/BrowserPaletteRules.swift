@@ -38,19 +38,71 @@ enum BrowserPaletteRules {
         let keep = values.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(usageLimit)
         return (try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) }))) ?? data
     }
+    /// Pre-folded candidate index built once per snapshot so keystroke ranking folds only the query once.
+    struct PreparedIndex: Sendable {
+        struct Entry: Sendable {
+            let item: Item
+            let foldedTitle: [Character]
+            let foldedAliases: [[Character]]
+        }
+
+        let entries: [Entry]
+
+        init(items: [Item]) {
+            self.entries = items.map { item in
+                Entry(
+                    item: item,
+                    foldedTitle: Array(BrowserCommands.fold(item.title)),
+                    foldedAliases: item.aliases.map { Array(BrowserCommands.fold($0)) }
+                )
+            }
+        }
+    }
+
     static func rank(query: String, items: [Item], usage: [String: Int], destinationsOnly: Bool, limit: Int = 50) -> [Item] {
+        rank(query: query, index: PreparedIndex(items: items), usage: usage, destinationsOnly: destinationsOnly, limit: limit)
+    }
+
+    static func rank(query: String, index: PreparedIndex, usage: [String: Int], destinationsOnly: Bool, limit: Int = 50) -> [Item] {
+        let cap = max(0, limit)
+        guard cap > 0 else { return [] }
         let mode = BrowserCommands.commandMode(query)
-        return items.enumerated().compactMap { index, item -> (Int, Item, Int, Int)? in
-            if destinationsOnly && (item.kind != .location || item.isDirectory == false) { return nil }
-            if mode.isCommand && (item.kind == .location || item.kind == .workspace) { return nil }
-            let search = mode.isCommand ? mode.rest : query
-            let scores = ([item.title] + item.aliases).compactMap { BrowserCommands.score(query: search, candidate: $0) }
-            guard let score = scores.max() else { return nil }
-            return (index, item, score, usage[item.id] ?? 0)
-        }.sorted {
-            if $0.2 != $1.2 { return $0.2 > $1.2 }
-            if $0.3 != $1.3 { return $0.3 > $1.3 }
-            return $0.0 < $1.0
-        }.prefix(max(0, limit)).map { $0.1 }
+        let search = mode.isCommand ? mode.rest : query
+        let foldedQuery = search.isEmpty ? [Character]() : Array(BrowserCommands.fold(search))
+
+        var matched: [(index: Int, item: Item, score: Int, useCount: Int)] = []
+        matched.reserveCapacity(min(index.entries.count, cap * 2))
+
+        for (offset, entry) in index.entries.enumerated() {
+            let item = entry.item
+            if destinationsOnly && (item.kind != .location || item.isDirectory == false) { continue }
+            if mode.isCommand && (item.kind == .location || item.kind == .workspace) { continue }
+
+            let bestScore: Int
+            if foldedQuery.isEmpty {
+                bestScore = 0
+            } else {
+                var best = BrowserCommands.scoreFolded(query: foldedQuery, candidate: entry.foldedTitle)
+                for alias in entry.foldedAliases {
+                    if let s = BrowserCommands.scoreFolded(query: foldedQuery, candidate: alias) {
+                        if let current = best {
+                            if s > current { best = s }
+                        } else {
+                            best = s
+                        }
+                    }
+                }
+                guard let resolved = best else { continue }
+                bestScore = resolved
+            }
+            matched.append((offset, item, bestScore, usage[item.id] ?? 0))
+        }
+
+        matched.sort {
+            if $0.score != $1.score { return $0.score > $1.score }
+            if $0.useCount != $1.useCount { return $0.useCount > $1.useCount }
+            return $0.index < $1.index
+        }
+        return matched.prefix(cap).map(\.item)
     }
 }
