@@ -980,7 +980,11 @@ struct NotchSurfaceView: View {
 
                     Spacer(minLength: 4)
 
-                    ref29BottomToolsButton(isSelected: toolsActive, showLabel: isWide)
+                    ref29BottomToolsButton(
+                        isSelected: toolsActive,
+                        showLabel: isWide,
+                        overflowCount: plan.overflowPinned.count
+                    )
                     ref29BottomSettingsButton(isSelected: settingsActive)
                 }
             }
@@ -1022,7 +1026,7 @@ struct NotchSurfaceView: View {
         .animation(reduceMotion ? nil : N.pageFade, value: isSelected)
     }
 
-    private func ref29BottomToolsButton(isSelected: Bool, showLabel: Bool) -> some View {
+    private func ref29BottomToolsButton(isSelected: Bool, showLabel: Bool, overflowCount: Int = 0) -> some View {
         Button {
             NotchSurfaceController.shared.toggleSectionsGallery()
         } label: {
@@ -1033,6 +1037,11 @@ struct NotchSurfaceView: View {
                     Text(L10n.t("Công cụ"))
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
+                }
+                if overflowCount > 0 {
+                    Text("+\(overflowCount)")
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(.orange)
                 }
             }
             .foregroundStyle(isSelected ? accent : .white.opacity(0.84))

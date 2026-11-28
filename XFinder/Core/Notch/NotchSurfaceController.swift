@@ -65,6 +65,8 @@ final class NotchSurfaceController {
 
     // Drag / shake tracking — only populated while the left button is down.
     private var dragSession = NotchDragSession(currentChangeCount: NSPasteboard(name: .drag).changeCount)
+    private var lastIdleDragChangeCount: Int = NSPasteboard(name: .drag).changeCount
+    private var dragSensorPanel: NSPanel?
     private var samples: [(point: CGPoint, time: Date)] = []
     private var isDragOutActive = false
     private var isDropTargeted = false
@@ -531,6 +533,8 @@ final class NotchSurfaceController {
         isSystemSleeping = false
         renderedDisplayID = nil
         syncAgentReplyKeyboard()
+        hideDragSensor()
+        dragSensorPanel = nil
         panel?.hide()
         panel = nil
         detailPanel?.orderOut(nil)
@@ -1462,9 +1466,14 @@ final class NotchSurfaceController {
     private func handle(_ type: NSEvent.EventType) {
         switch type {
         case .leftMouseDown:
-            dragSession.pressBegan(changeCount: NSPasteboard(name: .drag).changeCount)
+            let currentCount = NSPasteboard(name: .drag).changeCount
+            // Use the last idle count when a fast Finder drag already bumped changeCount before mouseDown arrived.
+            let baseline = currentCount == lastIdleDragChangeCount ? currentCount : lastIdleDragChangeCount
+            dragSession.pressBegan(changeCount: baseline)
             samples.removeAll()
         case .leftMouseUp:
+            lastIdleDragChangeCount = NSPasteboard(name: .drag).changeCount
+            hideDragSensor()
             samples.removeAll()
         default:
             break
@@ -1484,12 +1493,29 @@ final class NotchSurfaceController {
             // Never collapse mid-drag — the drag may come back; the leave clock restarts after the release.
             leftAt = nil; graceWork?.cancel(); graceWork = nil
             zoneEnteredAt = nil; dwellWork?.cancel(); dwellWork = nil
-            guard NSEvent.pressedMouseButtons & 1 == 1, !isDragOutActive else { return }
-            guard model.extraModule != .imageConvert else { return }
+            guard NSEvent.pressedMouseButtons & 1 == 1, !isDragOutActive else {
+                hideDragSensor()
+                return
+            }
+            guard model.extraModule != .imageConvert else {
+                hideDragSensor()
+                return
+            }
             // Neither drag trigger on ⇒ nothing to decide, so never touch the drag pasteboard (a
             // pasteboard-server round trip) on the user's window and text drags.
             let s = settings
-            guard s.dragIntoNotchOpens || s.shakeOpens else { return }
+            guard s.dragIntoNotchOpens || s.shakeOpens else {
+                hideDragSensor()
+                return
+            }
+            // Arm the transparent NSDraggingDestination sensor at the Notch while collapsed so
+            // Finder Desktop icon drags (which only publish file URLs upon hitting a real drop target)
+            // trigger `draggingEntered(_:)` and immediately open the Drop Tray.
+            if s.dragIntoNotchOpens, !state.isOpen, pointerScreenCanOpenSurface(screen) {
+                armDragSensor(on: screen, notch: notch)
+            } else {
+                hideDragSensor()
+            }
             let pb = NSPasteboard(name: .drag)
             guard dragSession.carriesFiles(now: now, changeCount: { pb.changeCount },
                                            types: { (pb.types ?? []).map(\.rawValue) }) else { return }
@@ -1498,9 +1524,11 @@ final class NotchSurfaceController {
             let cutoff = now.addingTimeInterval(-0.6)          // keep ~0.6 s of movement for the shake
             samples.removeAll { $0.time < cutoff }
             if NotchSurfaceLayout.dragZone(notch: notch, screen: screen.frame).contains(point) {
+                hideDragSensor()
                 if !state.isOpen { surfaceScreen = resolveSurfaceScreen(pointerScreen: screen, busy: false) ?? screen }
                 dispatch(.fileDragInZone)
             } else if detectShake() {        // the machine ignores a shake while already expanded
+                hideDragSensor()
                 samples.removeAll()
                 shakePoint = point
                 if !state.isOpen { surfaceScreen = resolveSurfaceScreen(pointerScreen: screen, busy: false) ?? screen }
@@ -1508,6 +1536,7 @@ final class NotchSurfaceController {
             }
             return
         }
+        hideDragSensor()
 
         if !state.isOpen, !onSurface, zoneEnteredAt == nil,
            !NotchSurfaceLayout.mayHitCollapsedHover(point: point, screen: screen.frame, notch: notch) {
@@ -3254,5 +3283,110 @@ final class NotchSurfaceController {
         }
         detailPanel?.center()
         detailPanel?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Transparent Notch Drop Sensor (Finder Desktop Drag Support)
+
+    private func armDragSensor(on screen: NSScreen, notch: CGRect) {
+        let zone = NotchSurfaceLayout.dragZone(notch: notch, screen: screen.frame)
+        let sensor: NSPanel
+        if let existing = dragSensorPanel {
+            sensor = existing
+        } else {
+            let p = NSPanel(
+                contentRect: zone,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = .statusBar
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.hidesOnDeactivate = false
+            p.isReleasedWhenClosed = false
+            p.animationBehavior = .none
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+            let view = NotchDragSensorView(frame: NSRect(origin: .zero, size: zone.size))
+            view.autoresizingMask = [.width, .height]
+            view.onFileDragEntered = { [weak self] in
+                self?.handleFileDragEnteredSensor()
+            }
+            p.contentView = view
+            dragSensorPanel = p
+            sensor = p
+        }
+        if sensor.frame != zone {
+            sensor.setFrame(zone, display: false)
+        }
+        if !sensor.isVisible {
+            sensor.orderFrontRegardless()
+        }
+    }
+
+    private func hideDragSensor() {
+        dragSensorPanel?.orderOut(nil)
+    }
+
+    private func handleFileDragEnteredSensor() {
+        hideDragSensor()
+        let point = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? WindowManager.screenUnderPointer()
+        guard settings.dragIntoNotchOpens, pointerScreenCanOpenSurface(screen) else { return }
+        if !state.isOpen {
+            surfaceScreen = resolveSurfaceScreen(pointerScreen: screen, busy: false) ?? screen
+        }
+        dispatch(.fileDragInZone)
+    }
+}
+
+/// Imperceptible `NSDraggingDestination` strip ordered front over the Notch drag zone ONLY
+/// while a left-mouse drag is active and the Island is collapsed. Ensures Finder Desktop icon
+/// drags (which otherwise stay internal to the Desktop and don't bump `NSPasteboard(name: .drag)`
+/// until hitting a drop-enabled window) trigger `draggingEntered(_:)` and open the Drop Tray.
+@MainActor
+private final class NotchDragSensorView: NSView {
+    var onFileDragEntered: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([
+            .fileURL,
+            .URL,
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+            NSPasteboard.PasteboardType("com.apple.finder.node"),
+            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Minimal non-zero alpha so WindowServer delivers draggingEntered(_:) to this panel.
+        NSColor.black.withAlphaComponent(0.004).setFill()
+        dirtyRect.fill()
+    }
+
+    private static func pasteboardHasFiles(_ pb: NSPasteboard) -> Bool {
+        let types = Set((pb.types ?? []).map(\.rawValue))
+        if types.contains("public.file-url")
+            || types.contains("NSFilenamesPboardType")
+            || types.contains("com.apple.finder.node")
+            || types.contains("com.apple.pasteboard.promised-file-url") {
+            return true
+        }
+        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard Self.pasteboardHasFiles(sender.draggingPasteboard) else { return [] }
+        onFileDragEntered?()
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard Self.pasteboardHasFiles(sender.draggingPasteboard) else { return [] }
+        return .copy
     }
 }

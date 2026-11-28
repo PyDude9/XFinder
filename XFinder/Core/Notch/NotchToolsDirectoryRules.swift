@@ -58,7 +58,7 @@ enum NotchToolsDirectoryRules {
     static let pinnedEmptySentinel = "v1:none"
     static let defaultPinSuggestionLimit = 5
     static let narrowMaxPinnedSlots = 3
-    static let wideMaxPinnedSlots = 7
+    static let wideMaxPinnedSlots = 10
 
     static let preferredDefaultPins: [NotchDestinationID] = [
         .files, .timer, .system, .aiUsage, .clipboard

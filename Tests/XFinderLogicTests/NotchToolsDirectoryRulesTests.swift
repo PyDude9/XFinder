@@ -120,7 +120,9 @@ final class NotchToolsDirectoryRulesTests: XCTestCase {
         XCTAssertEqual(narrow.overflowPinned, [.aiUsage, .clipboard, .notes, .shortcuts])
         XCTAssertFalse(narrow.isAllHidden)
 
-        let widePins: [NotchDestinationID] = [.files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather]
+        let widePins: [NotchDestinationID] = [
+            .files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather, .stocks, .revenue, .calendar
+        ]
         let wide = NotchToolsDirectoryRules.toolbarPlan(
             isWide: true,
             catalog: NotchDestinationCatalog.defaultState,
@@ -128,9 +130,11 @@ final class NotchToolsDirectoryRulesTests: XCTestCase {
             pinned: widePins
         )
         XCTAssertTrue(wide.showOverview)
-        XCTAssertEqual(wide.maxPinnedSlots, 7)
-        XCTAssertEqual(wide.pinnedSlots, [.files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts])
-        XCTAssertEqual(wide.overflowPinned, [.weather])
+        XCTAssertEqual(wide.maxPinnedSlots, 10)
+        XCTAssertEqual(wide.pinnedSlots, [
+            .files, .timer, .system, .aiUsage, .clipboard, .notes, .shortcuts, .weather, .stocks, .revenue
+        ])
+        XCTAssertEqual(wide.overflowPinned, [.calendar])
         XCTAssertFalse(wide.isAllHidden)
     }
 

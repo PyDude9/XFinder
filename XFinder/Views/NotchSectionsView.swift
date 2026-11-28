@@ -281,12 +281,18 @@ struct NotchSectionsView: View {
             .accessibilityLabel(L10n.t(id.titleKey))
 
             if NotchToolsDirectoryRules.isPinnable(id) {
+                let pinIdx = model.pinnedToolIDs.firstIndex(of: id)
+                let pinInBar = pinIdx.map { $0 < NotchToolsDirectoryRules.wideMaxPinnedSlots } ?? false
                 Button {
                     NotchSurfaceController.shared.togglePinnedTool(id)
                 } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(pinned ? accent : .white.opacity(hovered || isSelected ? 0.65 : 0.32))
+                        .foregroundStyle(
+                            pinned
+                                ? (pinInBar ? accent : Color.orange)
+                                : .white.opacity(hovered || isSelected ? 0.65 : 0.32)
+                        )
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
