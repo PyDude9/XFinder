@@ -72,30 +72,25 @@ struct NotchAIUsagePage: View {
     private var providerCards: some View {
         GeometryReader { geometry in
             let spacing: CGFloat = 7
-            let cardsPerRow: CGFloat = geometry.size.width >= 510 ? 3 : 2
-            let nextCardPreview: CGFloat = 12
-            let cardWidth = max(158, (geometry.size.width - spacing * cardsPerRow - nextCardPreview) / cardsPerRow)
-            ScrollView(.horizontal) {
-                HStack(spacing: spacing) {
-                    ForEach(Provider.allCases, id: \.self) { provider in
-                        column(provider: provider)
-                            .frame(width: cardWidth, height: Self.m.usageColumnsHeight)
-                    }
+            let count = CGFloat(Provider.allCases.count)
+            let cardWidth = max(158, (geometry.size.width - spacing * max(0, count - 1)) / count)
+            HStack(spacing: spacing) {
+                ForEach(Provider.allCases, id: \.self) { provider in
+                    column(provider: provider)
+                        .frame(width: cardWidth, height: Self.m.usageColumnsHeight)
                 }
             }
-            .scrollIndicators(.hidden)
         }
         .frame(height: Self.m.usageColumnsHeight)
     }
 
     private enum Provider: CaseIterable {
-        case claude, codex, antigravity, gemini
+        case claude, codex, antigravity
 
         var header: (name: String, symbol: String) {
             switch self {
             case .claude: ("Claude Code", "terminal")
             case .codex: ("Codex", "cpu")
-            case .gemini: ("Gemini CLI", "sparkle")
             case .antigravity: ("Antigravity", "paperplane")
             }
         }
@@ -109,10 +104,7 @@ struct NotchAIUsagePage: View {
             case (.quota, .codex): codexQuotaBody
             case (.tokens, .claude): claudeTokensBody
             case (.tokens, .codex): codexTokensBody
-            case (.tokens, .gemini): googleTokens(today: snapshot.geminiToday, week: snapshot.gemini7d)
             case (.tokens, .antigravity): googleTokens(today: snapshot.antigravityToday, week: snapshot.antigravity7d)
-            case (.quota, .gemini):
-                googleQuota(command: "/stats model", week: snapshot.gemini7d)
             case (.quota, .antigravity):
                 if snapshot.antigravityQuota.isEmpty {
                     googleQuota(command: "/usage", week: snapshot.antigravity7d)

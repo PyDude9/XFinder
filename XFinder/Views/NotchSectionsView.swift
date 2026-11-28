@@ -1,160 +1,428 @@
 import SwiftUI
 
-/// Vorssaint-inspired 3×3 Section Gallery for the expanded Dynamic Island (612 × 156 wide body,
-/// inner budget 584 × 140). Lets the user jump straight to any page or inline telemetry/audio
-/// deck by clicking a tile or pressing its letter / 1–9 key.
+/// XF-ISLAND-OPTION-A — Spotlight-style Tools Directory inside the 156-pt Dynamic Island body
+/// (inner budget 140 pt). Supports auto-focused VI/EN/diacritic-insensitive search, `↑`/`↓`/`↵`/`Esc`,
+/// Back button, Pinned + 7 UX groups, pin/unpin toggling, and a dedicated unready section.
 struct NotchSectionsView: View {
     var model: NotchSurfaceModel
+    @State private var query = ""
+    @State private var selectedIndex = 0
     @State private var hoveredID: String?
+    @FocusState private var searchFocused: Bool
     @Environment(\.notchAccent) private var accent
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
-
-    private var galleryItems: [NotchGalleryItem] {
-        NotchGalleryRules.items(
+    private var snapshot: NotchToolsDirectoryRules.DirectorySnapshot {
+        NotchToolsDirectoryRules.directorySnapshot(
+            query: query,
             catalog: model.tabCatalog,
-            availability: model.destinationAvailability
+            availability: model.destinationAvailability,
+            pinned: model.pinnedToolIDs
         )
     }
 
     var body: some View {
-        let items = galleryItems
-        if items.isEmpty {
-            VStack(spacing: 8) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(accent)
-                Text(L10n.t("Tất cả mục Dynamic Island đang ẩn"))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                Button {
-                    NotchSurfaceController.shared.openNotchSettings()
-                } label: {
-                    Label(L10n.t("Mở Cài đặt Dynamic Island"), systemImage: "gearshape.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(accent))
-                        .foregroundStyle(.white)
+        let snap = snapshot
+        let navigable = snap.navigableItems
+        let safeIndex = NotchToolsDirectoryRules.clampedSelectionIndex(selectedIndex, count: navigable.count)
+        let selectedNavID = navigable.indices.contains(safeIndex) ? navigable[safeIndex].id : nil
+
+        VStack(spacing: 6) {
+            searchHeaderBar(navigable: navigable, selectedIndex: safeIndex)
+
+            if snap.isAllHidden {
+                allHiddenRecoveryView
+            } else if navigable.isEmpty {
+                VStack(spacing: 4) {
+                    Text(L10n.t("Không có mục nào khớp."))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.t("Mở Cài đặt Dynamic Island"))
-            }
-            .frame(maxWidth: .infinity, maxHeight: 140)
-        } else {
-            let compactRows = items.count > 9
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: compactRows ? 5 : 6) {
-                    ForEach(items) { item in
-                        tile(item, height: compactRows ? 31 : 42)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            if !snap.isSearching && !snap.pinnedItems.isEmpty {
+                                sectionBlock(
+                                    titleKey: "Đã ghim",
+                                    items: snap.pinnedItems,
+                                    inPinnedSection: true,
+                                    selectedNavID: selectedNavID
+                                )
+                            }
+
+                            ForEach(snap.groupSections) { section in
+                                sectionBlock(
+                                    titleKey: section.titleKey,
+                                    items: section.items,
+                                    inPinnedSection: false,
+                                    selectedNavID: selectedNavID
+                                )
+                            }
+
+                            if !snap.unreadyItems.isEmpty {
+                                unreadySectionBlock(
+                                    entries: snap.unreadyItems,
+                                    selectedNavID: selectedNavID
+                                )
+                            }
+                        }
+                        .padding(.bottom, 4)
+                    }
+                    .scrollIndicators(.automatic)
+                    .onChange(of: selectedNavID) { _, targetID in
+                        guard let targetID else { return }
+                        proxy.scrollTo(targetID, anchor: .center)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: 140, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: 140, alignment: .top)
+        .onAppear {
+            selectedIndex = 0
+            searchFocused = true
+        }
+        .onChange(of: query) { _, _ in
+            selectedIndex = 0
+        }
+        .onChange(of: navigable.count) { _, newCount in
+            selectedIndex = NotchToolsDirectoryRules.clampedSelectionIndex(selectedIndex, count: newCount)
+        }
+        .onKeyPress(.upArrow) {
+            selectedIndex = NotchToolsDirectoryRules.movedSelectionIndex(selectedIndex, delta: -1, count: navigable.count)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            selectedIndex = NotchToolsDirectoryRules.movedSelectionIndex(selectedIndex, delta: 1, count: navigable.count)
+            return .handled
+        }
+        .onKeyPress(.return) {
+            activateSelection(in: navigable, index: safeIndex)
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            NotchSurfaceController.shared.closeExtraModule()
+            return .handled
         }
     }
 
-    @ViewBuilder
-    private func tile(_ item: NotchGalleryItem, height: CGFloat = 42) -> some View {
-        let active = isAvailable(item.destination)
-        let hovered = hoveredID == item.id
-        let isCurrent = isCurrentSelection(item.destination)
+    // MARK: - Search & Back Bar
 
-        Button {
-            if active {
-                NotchSurfaceController.shared.selectGalleryDestination(item.destination)
-            } else if let settingsDest = settingsDestination(for: item.destination) {
-                NotchSurfaceController.shared.dismiss()
-                AppState.shared.navigate(to: settingsDest)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(tileTint(item.destination).opacity(active ? 0.20 : 0.08))
-                        .frame(width: 26, height: 26)
-                    Image(systemName: item.symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(active ? tileTint(item.destination) : .white.opacity(0.35))
-                }
+    private func searchHeaderBar(
+        navigable: [NotchToolsDirectoryRules.NavigableItem],
+        selectedIndex: Int
+    ) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.t(item.titleKey))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(active ? .white : .white.opacity(0.45))
-                        .lineLimit(1)
-                    if let sub = liveBadge(for: item.destination, available: active) {
-                        Text(sub)
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(badgeColor(for: item.destination, available: active))
-                            .lineLimit(1)
+                TextField(L10n.t("Tìm kiếm…"), text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white)
+                    .focused($searchFocused)
+                    .onSubmit {
+                        activateSelection(in: navigable, index: selectedIndex)
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(L10n.t("Tìm kiếm…"))
 
-                if !item.shortcutKey.isEmpty {
-                    Text(item.shortcutKey)
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(hovered ? 0.85 : 0.45))
-                        .frame(width: 18, height: 18)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.white.opacity(hovered ? 0.16 : 0.07))
-                        )
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.t("Đóng"))
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: height)
+            .frame(height: 25)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isCurrent ? accent.opacity(0.22) : Color.white.opacity(hovered ? 0.14 : 0.065))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        isCurrent ? accent.opacity(0.7) : Color.white.opacity(hovered ? 0.22 : 0.08),
-                        lineWidth: isCurrent ? 1 : 0.5
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(searchFocused ? accent.opacity(0.55) : Color.white.opacity(0.10), lineWidth: 0.75)
                     )
             )
+
+            Button {
+                NotchSurfaceController.shared.closeExtraModule()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(L10n.t("Quay lại"))
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white.opacity(0.82))
+                .padding(.horizontal, 8)
+                .frame(height: 25)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.t("Quay lại"))
+            .accessibilityLabel(L10n.t("Quay lại"))
+        }
+    }
+
+    // MARK: - Sections
+
+    private func sectionBlock(
+        titleKey: String,
+        items: [NotchDestinationID],
+        inPinnedSection: Bool,
+        selectedNavID: String?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(L10n.t(titleKey))
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
+                .textCase(.uppercase)
+                .padding(.horizontal, 4)
+
+            ForEach(items) { destination in
+                let navID = NotchToolsDirectoryRules.NavigableItem
+                    .openable(destination, inPinnedSection: inPinnedSection).id
+                openableRow(
+                    destination,
+                    navID: navID,
+                    isSelected: navID == selectedNavID
+                )
+                .id(navID)
+            }
+        }
+    }
+
+    private func unreadySectionBlock(
+        entries: [NotchToolsDirectoryRules.UnreadyEntry],
+        selectedNavID: String?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(L10n.t("Cần bật trong Cài đặt"))
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.orange.opacity(0.8))
+                .textCase(.uppercase)
+                .padding(.horizontal, 4)
+
+            ForEach(entries) { entry in
+                let navID = NotchToolsDirectoryRules.NavigableItem.unready(entry).id
+                unreadyRow(entry, navID: navID, isSelected: navID == selectedNavID)
+                    .id(navID)
+            }
+        }
+    }
+
+    // MARK: - Rows
+
+    private func openableRow(
+        _ id: NotchDestinationID,
+        navID: String,
+        isSelected: Bool
+    ) -> some View {
+        let hovered = hoveredID == navID
+        let pinned = model.pinnedToolIDs.contains(id)
+        let tint = tileTint(id.destination)
+
+        return HStack(spacing: 8) {
+            Button {
+                NotchSurfaceController.shared.selectDestination(id)
+            } label: {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(tint.opacity(0.20))
+                            .frame(width: 20, height: 20)
+                        Image(systemName: id.symbol)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+
+                    Text(L10n.t(id.titleKey))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+
+                    if let sub = liveBadge(for: id.destination) {
+                        Text(sub)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(badgeColor(for: id.destination))
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if !id.shortcutKey.isEmpty {
+                        Text(id.shortcutKey)
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(isSelected || hovered ? 0.85 : 0.45))
+                            .frame(width: 17, height: 17)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(Color.white.opacity(isSelected || hovered ? 0.16 : 0.07))
+                            )
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.t(id.titleKey))
+            .accessibilityLabel(L10n.t(id.titleKey))
+
+            if NotchToolsDirectoryRules.isPinnable(id) {
+                Button {
+                    NotchSurfaceController.shared.togglePinnedTool(id)
+                } label: {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(pinned ? accent : .white.opacity(hovered || isSelected ? 0.65 : 0.32))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(pinned ? L10n.t("Bỏ ghim") : L10n.t("Ghim"))
+                .accessibilityLabel(pinned ? L10n.t("Bỏ ghim") : L10n.t("Ghim"))
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 26)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isSelected ? accent.opacity(0.22) : Color.white.opacity(hovered ? 0.12 : 0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(
+                    isSelected ? accent.opacity(0.65) : Color.white.opacity(hovered ? 0.18 : 0.06),
+                    lineWidth: isSelected ? 1 : 0.5
+                )
+        )
+        .onHover { over in
+            hoveredID = over ? navID : (hoveredID == navID ? nil : hoveredID)
+        }
+    }
+
+    private func unreadyRow(
+        _ entry: NotchToolsDirectoryRules.UnreadyEntry,
+        navID: String,
+        isSelected: Bool
+    ) -> some View {
+        let hovered = hoveredID == navID
+
+        return Button {
+            openSettings(for: entry)
+        } label: {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 20, height: 20)
+                    Image(systemName: entry.id.symbol)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+
+                Text(L10n.t(entry.id.titleKey))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text(L10n.t(entry.statusTitleKey))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.orange.opacity(0.9))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.orange.opacity(0.16)))
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? accent.opacity(0.18) : Color.white.opacity(hovered ? 0.10 : 0.03))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? accent.opacity(0.55) : Color.white.opacity(hovered ? 0.16 : 0.06),
+                        lineWidth: isSelected ? 1 : 0.5
+                    )
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { over in hoveredID = over ? item.id : (hoveredID == item.id ? nil : hoveredID) }
-        .help(active ? L10n.t(item.titleKey) : L10n.t("Cần bật trong Cài đặt"))
+        .onHover { over in
+            hoveredID = over ? navID : (hoveredID == navID ? nil : hoveredID)
+        }
+        .help(L10n.t("Cần bật trong Cài đặt"))
+        .accessibilityLabel(L10n.t(entry.id.titleKey))
     }
 
-    private func isAvailable(_ dest: NotchGalleryDestination) -> Bool {
-        switch dest {
-        case .extra(.weather):
-            return model.weatherAvailable
-        case .extra(.stocks):
-            return model.stocksAvailable
-        case .extra(.revenue):
-            return model.revenueAvailable
-        case .page(.files), .page(.clipboard), .page(.timer), .extra:
-            return true
-        case .page(.nowPlaying):
-            return model.nowPlayingAvailability != .off
-        case .page(.agents), .page(.aiUsage):
-            return model.agentsEnabled
-        case .page(.calendar):
-            return model.calendarEnabled
+    private var allHiddenRecoveryView: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(accent)
+            Text(L10n.t("Tất cả mục Dynamic Island đang ẩn"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+            Button {
+                NotchSurfaceController.shared.openNotchSettings()
+            } label: {
+                Label(L10n.t("Mở Cài đặt Dynamic Island"), systemImage: "gearshape.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(accent))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.t("Mở Cài đặt Dynamic Island"))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Actions & Visual Helpers
+
+    private func activateSelection(
+        in navigable: [NotchToolsDirectoryRules.NavigableItem],
+        index: Int
+    ) {
+        guard navigable.indices.contains(index) else { return }
+        switch navigable[index] {
+        case .openable(let id, _):
+            NotchSurfaceController.shared.selectDestination(id)
+        case .unready(let entry):
+            openSettings(for: entry)
         }
     }
 
-    private func isCurrentSelection(_ dest: NotchGalleryDestination) -> Bool {
-        if case .extra(let e) = dest, model.extraModule == e { return true }
-        return false
+    private func openSettings(for entry: NotchToolsDirectoryRules.UnreadyEntry) {
+        if let raw = entry.settingsTarget, let dest = SidebarDestination(rawValue: raw) {
+            NotchSurfaceController.shared.dismiss()
+            AppState.shared.navigate(to: dest)
+        } else {
+            NotchSurfaceController.shared.openNotchSettings()
+        }
     }
 
-    private func settingsDestination(for dest: NotchGalleryDestination) -> SidebarDestination? {
-        guard let id = NotchDestinationID(destination: dest) else { return nil }
-        let readiness = model.destinationAvailability.readiness(for: id)
-        guard let target = id.settingsTarget(for: readiness) else { return nil }
-        return SidebarDestination(rawValue: target)
-    }
-
-    private func liveBadge(for dest: NotchGalleryDestination, available: Bool) -> String? {
-        guard available else { return L10n.t("Tắt") }
+    private func liveBadge(for dest: NotchGalleryDestination) -> String? {
         switch dest {
         case .page(.files):
             return model.itemCount > 0 ? "\(model.itemCount)\(L10n.t(" tệp"))" : nil
@@ -172,8 +440,7 @@ struct NotchSectionsView: View {
         }
     }
 
-    private func badgeColor(for dest: NotchGalleryDestination, available: Bool) -> Color {
-        guard available else { return .white.opacity(0.35) }
+    private func badgeColor(for dest: NotchGalleryDestination) -> Color {
         switch dest {
         case .page(.agents) where model.agentsNeedingYou > 0: return .orange
         case .page(.timer): return .orange

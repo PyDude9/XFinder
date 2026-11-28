@@ -483,6 +483,7 @@
 		7F1A1F17 /* Notch/NotchClockEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A1F16 /* Notch/NotchClockEngine.swift */; };
 		7F1A2F11 /* Notch/NotchHomeRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A2F10 /* Notch/NotchHomeRules.swift */; };
 		7F1A0D61 /* Notch/NotchDestinationCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0D60 /* Notch/NotchDestinationCatalog.swift */; };
+		7F1A9E01 /* Notch/NotchToolsDirectoryRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A9E00 /* Notch/NotchToolsDirectoryRules.swift */; };
 		7F1A2A01 /* Notch/NotchMessageRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A2A00 /* Notch/NotchMessageRules.swift */; };
 		7F1A2B01 /* Notch/NotchFeedbackRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A2B00 /* Notch/NotchFeedbackRules.swift */; };
 		7F1A2903 /* Notch/FoundationModelsChatAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A2902 /* Notch/FoundationModelsChatAdapter.swift */; };
@@ -987,6 +988,7 @@
 		7F1A1F16 /* Notch/NotchClockEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/NotchClockEngine.swift; sourceTree = "<group>"; };
 		7F1A2F10 /* Notch/NotchHomeRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/NotchHomeRules.swift; sourceTree = "<group>"; };
 		7F1A0D60 /* Notch/NotchDestinationCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/NotchDestinationCatalog.swift; sourceTree = "<group>"; };
+		7F1A9E00 /* Notch/NotchToolsDirectoryRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/NotchToolsDirectoryRules.swift; sourceTree = "<group>"; };
 		7F1A2A00 /* Notch/NotchMessageRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/NotchMessageRules.swift; sourceTree = "<group>"; };
 		7F1A2B00 /* Notch/NotchFeedbackRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/NotchFeedbackRules.swift; sourceTree = "<group>"; };
 		7F1A2902 /* Notch/FoundationModelsChatAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notch/FoundationModelsChatAdapter.swift; sourceTree = "<group>"; };
@@ -1496,6 +1498,7 @@
 				7F1A1F16 /* Notch/NotchClockEngine.swift */,
 				7F1A2F10 /* Notch/NotchHomeRules.swift */,
 				7F1A0D60 /* Notch/NotchDestinationCatalog.swift */,
+				7F1A9E00 /* Notch/NotchToolsDirectoryRules.swift */,
 				7F1A2A00 /* Notch/NotchMessageRules.swift */,
 				7F1A2B00 /* Notch/NotchFeedbackRules.swift */,
 				7F1A2902 /* Notch/FoundationModelsChatAdapter.swift */,
@@ -2341,6 +2344,7 @@
 				7F1A1F17 /* Notch/NotchClockEngine.swift in Sources */,
 				7F1A2F11 /* Notch/NotchHomeRules.swift in Sources */,
 				7F1A0D61 /* Notch/NotchDestinationCatalog.swift in Sources */,
+				7F1A9E01 /* Notch/NotchToolsDirectoryRules.swift in Sources */,
 				7F1A2A01 /* Notch/NotchMessageRules.swift in Sources */,
 				7F1A2B01 /* Notch/NotchFeedbackRules.swift in Sources */,
 				7F1A2903 /* Notch/FoundationModelsChatAdapter.swift in Sources */,

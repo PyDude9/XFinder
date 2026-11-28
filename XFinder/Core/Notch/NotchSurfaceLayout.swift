@@ -83,8 +83,10 @@ enum NotchSurfaceLayout {
         /// Measured per-row insets of the tall shapes fit a continuous corner of ≈ 30 (a circle needs r ≈ 35).
         var expandedBottomRadius: CGFloat = 30
 
+        /// Unified expanded width across all main Dynamic Island pages so switching between
+        /// Tray, Clipboard, Timer, Calendar, Now Playing, System, and AI Usage never jumps width.
         static func isWide(_ page: NotchSurfaceMachine.Page) -> Bool {
-            page == .files || page == .clipboard || page == .agents || page == .aiUsage
+            true
         }
 
         /// Internal page content budget inside `expandedBodyHeight` (`156pt`), verified per page by

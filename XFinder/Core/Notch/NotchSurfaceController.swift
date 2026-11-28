@@ -160,7 +160,7 @@ final class NotchSurfaceController {
                                      allDestinationsHidden: visible.isEmpty,
                                      nowPlayingActive: NowPlayingMonitor.shared.hasTrack,
                                      activityHoldsHover: !(model.activity?.buttons.isEmpty ?? true),
-                                     composing: model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos.isComposing) || (model.extraModule == .imageConvert && (model.imageConvert.state.isRunning || model.imageConvert.isPickingFiles)),
+                                     composing: model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos.isComposing) || (model.extraModule == .imageConvert && (model.imageConvert.state.isRunning || model.imageConvert.isPickingFiles)),
                                      dragging: (NSEvent.pressedMouseButtons & 1 == 1) || isDragOutActive || isDropTargeted || isDropImporting,
                                      pinned: model.isPinned,
                                      agentEdgeHover: agentEdgeHover, pointerOnAgentEdge: pointerOnAgentEdge,
@@ -195,6 +195,8 @@ final class NotchSurfaceController {
     private var pageOrderRaw: String { UserDefaults.standard.string(forKey: "notch.pages") ?? "files,clipboard,nowPlaying,agents,calendar,timer,aiUsage" }
     /// XF-ISLAND-C — the ONE reader of `notch.tabCatalog.v1` (unified ordered visibility for legacy + extra modules).
     private var tabCatalogRaw: String { UserDefaults.standard.string(forKey: "notch.tabCatalog.v1") ?? "" }
+    /// XF-ISLAND-OPTION-A — the ONE reader of `notch.pinnedTools.v1` (separate from `notch.tabCatalog.v1`).
+    private var pinnedToolsRaw: String? { UserDefaults.standard.string(forKey: NotchToolsDirectoryRules.pinnedStorageKey) }
     /// D1 #47 — the ONE reader of `notch.accent`.
     private var accentName: String { UserDefaults.standard.string(forKey: "notch.accent") ?? "system" }
     /// For the ⌘⇧V router: a hidden clipboard tab means the hotkey falls back to the floating shelf.
@@ -250,6 +252,27 @@ final class NotchSurfaceController {
     }
 
     private var notchSettingsReturnDestination: NotchDestinationID?
+    private var sectionsReturnDestination: NotchDestinationID?
+
+    func refreshPinnedTools() {
+        model.pinnedToolIDs = NotchToolsDirectoryRules.resolvedPinned(
+            raw: pinnedToolsRaw,
+            catalog: model.tabCatalog,
+            availability: destinationAvailability
+        )
+    }
+
+    func togglePinnedTool(_ id: NotchDestinationID) {
+        let updated = NotchToolsDirectoryRules.togglingPin(id, in: model.pinnedToolIDs)
+        setPinnedTools(updated)
+    }
+
+    func setPinnedTools(_ ids: [NotchDestinationID]) {
+        let serialized = NotchToolsDirectoryRules.serializePinned(ids)
+        UserDefaults.standard.set(serialized, forKey: NotchToolsDirectoryRules.pinnedStorageKey)
+        model.pinnedToolIDs = NotchToolsDirectoryRules.parsePinned(serialized) ?? []
+        render()
+    }
 
     func openInlineNotchSettings(showStocks: Bool = false) {
         guard enabled else { openNotchSettings(); return }
@@ -342,6 +365,7 @@ final class NotchSurfaceController {
             refreshAgentHookStatus()
             syncRevenueFromSavedAccounts()
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
         } else {
@@ -672,6 +696,7 @@ final class NotchSurfaceController {
             model.weatherViewModel = nil
             model.weatherAvailable = false
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
             syncWeatherLifecycle()
@@ -728,6 +753,7 @@ final class NotchSurfaceController {
             model.stocksViewModel = nil
             model.stocksAvailable = false
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
             syncExtraModulesLifecycle()
@@ -789,6 +815,7 @@ final class NotchSurfaceController {
             model.revenueViewModel = nil
             model.revenueAvailable = false
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
             syncExtraModulesLifecycle()
@@ -1014,16 +1041,38 @@ final class NotchSurfaceController {
 
     func toggleSectionsGallery() {
         if machine.activeExtra == .sections {
-            dispatch(.closeExtra)
-            reconcileActiveDestinationIfNeeded()
+            returnFromSectionsGallery()
         } else {
-            dispatch(.openExtra(.sections))
+            openSectionsGallery()
+        }
+    }
+
+    private func openSectionsGallery() {
+        if machine.activeExtra != .sections {
+            sectionsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
+        }
+        dispatch(.openExtra(.sections))
+        ensurePanelKeyForKeyboard()
+    }
+
+    func returnFromSectionsGallery() {
+        guard machine.activeExtra == .sections else { return }
+        let available = destinationAvailability
+        let previous = sectionsReturnDestination
+        sectionsReturnDestination = nil
+        let destination = previous.flatMap {
+            model.tabCatalog.fallbackDestination(from: $0, availability: available)
+        } ?? model.tabCatalog.visibleDestinations(availability: available).first
+        if let destination {
+            openResolvedDestination(destination)
+        } else {
+            dispatch(.openAllHiddenRecovery)
         }
     }
 
     func openExtraModule(_ extra: NotchExtraModule) {
         if extra == .sections {
-            dispatch(.openExtra(.sections))
+            openSectionsGallery()
             return
         }
         guard let id = NotchDestinationID(extra: extra),
@@ -1033,6 +1082,7 @@ final class NotchSurfaceController {
 
     func closeExtraModule() {
         if machine.activeExtra == .settings { returnFromInlineNotchSettings(); return }
+        if machine.activeExtra == .sections { returnFromSectionsGallery(); return }
         guard machine.activeExtra != nil else { return }
         dispatch(.closeExtra)
         reconcileActiveDestinationIfNeeded()
@@ -1045,6 +1095,7 @@ final class NotchSurfaceController {
 
     func selectDestination(_ id: NotchDestinationID) {
         guard model.tabCatalog.isOpenable(id, availability: destinationAvailability) else { return }
+        sectionsReturnDestination = nil
         openResolvedDestination(id)
     }
 
@@ -1058,16 +1109,6 @@ final class NotchSurfaceController {
                       self.model.extraModule == .sections, self.machine.state.isOpen else { return e }
                 if e.keyCode == 53 { // Esc
                     self.closeExtraModule()
-                    return nil
-                }
-                let mods = e.modifierFlags.intersection([.command, .control, .option])
-                if mods.isEmpty, let chars = e.charactersIgnoringModifiers,
-                   let dest = NotchGalleryRules.destination(
-                       forKeyCharacter: chars,
-                       catalog: self.model.tabCatalog,
-                       availability: self.destinationAvailability
-                   ) {
-                    self.selectGalleryDestination(dest)
                     return nil
                 }
                 return e

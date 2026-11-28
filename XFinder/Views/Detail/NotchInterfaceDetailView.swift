@@ -395,6 +395,29 @@ struct NotchInterfaceDetailView: View {
                 }
                 .buttonStyle(.link)
             }
+            if entry.enabled {
+                if id == .home {
+                    Image(systemName: "pin.fill")
+                        .font(XFinderTokens.Font.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .help(L10n.t("Tổng quan"))
+                } else if NotchToolsDirectoryRules.isPinnable(id) {
+                    let isPinned = NotchSurfaceController.shared.model.pinnedToolIDs.contains(id)
+                    Button {
+                        NotchSurfaceController.shared.togglePinnedTool(id)
+                    } label: {
+                        Image(systemName: isPinned ? "pin.fill" : "pin")
+                            .font(XFinderTokens.Font.caption)
+                            .foregroundStyle(isPinned ? Color.accentColor : .secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.t(isPinned ? "Bỏ ghim" : "Ghim"))
+                    .accessibilityLabel(L10n.t(isPinned ? "Bỏ ghim" : "Ghim"))
+                }
+            }
             inlineMoveButton(id, to: previous, symbol: "chevron.up", title: L10n.t("Lên"))
             inlineMoveButton(id, to: next, symbol: "chevron.down", title: L10n.t("Xuống"))
             Toggle(L10n.t(id.titleKey), isOn: Binding(

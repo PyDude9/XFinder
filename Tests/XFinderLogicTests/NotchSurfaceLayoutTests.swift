@@ -64,10 +64,10 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         let cal = L.size(for: .expanded(.calendar), anchor: .notch, itemCount: 1, notch: notch)!
         let timer = L.size(for: .expanded(.timer), anchor: .notch, itemCount: 1, notch: notch)!
         let usage = L.size(for: .expanded(.aiUsage), anchor: .notch, itemCount: 1, notch: notch)!
-        XCTAssertEqual(player, CGSize(width: 382 + fl, height: 228), "Now Playing: 420 × 228 Ref-29 narrow shell")
-        XCTAssertEqual(cal, player, "Calendar shares the narrow 420 × 228 shell")
-        XCTAssertEqual(timer, player, "Timer shares the narrow 420 × 228 shell")
         XCTAssertEqual(clip, CGSize(width: 612 + fl, height: 228), "Clipboard: 650 × 228 Ref-29 wide shell")
+        XCTAssertEqual(player, clip, "Now Playing uses unified wide 650 × 228 shell to prevent width jump")
+        XCTAssertEqual(cal, clip, "Calendar uses unified wide 650 × 228 shell to prevent width jump")
+        XCTAssertEqual(timer, clip, "Timer uses unified wide 650 × 228 shell to prevent width jump")
         XCTAssertEqual(files, clip, "Ref-29 Khay uses the wide 650 × 228 shell")
         XCTAssertEqual(agents, clip, "Agents shares the wide 650 × 228 shell")
         XCTAssertEqual(usage, clip, "AI Usage shares the wide 650 × 228 shell")
@@ -75,7 +75,7 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(L.size(for: .expanded(.files), anchor: .notch, itemCount: 1, notch: plain),
                        CGSize(width: 650, height: 222), "notchless display uses 26pt plain top header + 196pt drop = 222pt")
         XCTAssertEqual(L.size(for: .expanded(.nowPlaying), anchor: .notch, itemCount: 1, notch: plain),
-                       CGSize(width: 420, height: 222), "notchless narrow shell is 420 × 222")
+                       CGSize(width: 650, height: 222), "notchless unified wide shell is 650 × 222")
         let pointerClip = L.size(for: .expanded(.clipboard), anchor: .pointer, itemCount: 1, notch: notch)!
         XCTAssertEqual(pointerClip, CGSize(width: 612, height: 228), "a pointer tray has no top edge to flare into, but keeps the shell")
         let f = L.frame(for: .expanded(.clipboard), anchor: .notch, itemCount: 1, notch: notch, screen: screen, visible: visible, pointer: .zero)!
@@ -114,8 +114,8 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         }
         XCTAssertTrue(L.Metrics.isWide(.files))
         XCTAssertTrue(L.Metrics.isWide(.aiUsage))
-        XCTAssertFalse(L.Metrics.isWide(.timer))
-        XCTAssertFalse(L.Metrics.isWide(.calendar))
+        XCTAssertTrue(L.Metrics.isWide(.timer))
+        XCTAssertTrue(L.Metrics.isWide(.calendar))
     }
 
     /// P2 review: three tools + a separate ✕ needed 93 pt in a narrow page's 86.5-pt right wing. Every page, every tool and

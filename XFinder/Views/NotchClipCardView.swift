@@ -92,7 +92,7 @@ struct NotchClipCardView: View {
             }
             footer
         }
-        .frame(height: height)
+        .frame(width: width, height: height)
         .background(background)
         .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
             .strokeBorder(selected ? accent : XFinderTokens.Notch.cardStroke, lineWidth: selected ? 2 : 1))
@@ -204,14 +204,18 @@ struct NotchClipCardView: View {
         Group {
             if let path = record.thumbnailPath ?? record.payloadPath ?? record.metadata["path"],
                let img = NotchThumbnailCache.image(atPath: path) {
-                let tileAspect = Double(width) / Double(max(1, height - Self.footerHeight))
+                let bodyHeight = max(1, height - Self.footerHeight)
+                let tileAspect = Double(width) / Double(bodyHeight)
                 let fits = NotchClipboardRules.imageScaling(imageAspect: Double(img.size.width) / Double(max(1, img.size.height)),
                                                             tileAspect: tileAspect) == .fit
                 ZStack {
                     if fits { Color.black.opacity(0.28) }
                     Image(nsImage: img).resizable().aspectRatio(contentMode: fits ? .fit : .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .frame(width: width, height: bodyHeight)
+                        .clipped()
                 }
+                .frame(width: width, height: bodyHeight)
+                .clipped()
             } else {
                 Image(systemName: "photo").font(XFinderTokens.Font.pageIcon).opacity(0.5)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

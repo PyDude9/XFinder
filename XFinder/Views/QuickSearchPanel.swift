@@ -51,7 +51,11 @@ struct QuickSearchPanelView: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(Array(engine.results.enumerated()), id: \.offset) { index, result in
-                                QuickSearchPanelRow(result: result, isSelected: index == controller.selectedIndex)
+                                QuickSearchPanelRow(
+                                    result: result,
+                                    isSelected: index == controller.selectedIndex,
+                                    shortcutNumber: index < 9 ? index + 1 : nil
+                                )
                                     .id(index)
                                     .onTapGesture {
                                         controller.selectedIndex = index
@@ -113,6 +117,7 @@ struct QuickSearchPanelView: View {
 struct QuickSearchPanelRow: View {
     let result: QuickSearchResult
     let isSelected: Bool
+    var shortcutNumber: Int? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -129,6 +134,13 @@ struct QuickSearchPanelRow: View {
                     .foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
+            if let n = shortcutNumber {
+                Text("⌘\(n)")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+            }
             Text(result.type.titleVI)
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundColor(.secondary)

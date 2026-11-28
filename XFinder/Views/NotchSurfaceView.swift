@@ -48,6 +48,8 @@ final class NotchSurfaceModel {
     var pages: [NotchSurfaceMachine.Page] = NotchPages.defaultOrder
     /// XF-ISLAND-C: unified ordered visibility catalog covering legacy pages + extra modules.
     var tabCatalog: NotchTabCatalogState = NotchDestinationCatalog.defaultState
+    /// XF-ISLAND-OPTION-A: ordered pinned toolbar destinations (mirrored from `notch.pinnedTools.v1`).
+    var pinnedToolIDs: [NotchDestinationID] = []
     /// XF-ISLAND-C: live runtime readiness decoupled from user toggle preference.
     var destinationAvailability: NotchDestinationAvailability = .builtInOnly
     /// XF-ISLAND-C: true while showing the always-accessible Settings recovery card (all destinations hidden).
@@ -165,7 +167,6 @@ struct NotchSurfaceView: View {
     @State private var isTargeted = false
     @State private var isAirDropTargeted = false
     @State private var pillHovered = false
-    @State private var tabStripContentFrame = CGRect.zero
     @Environment(\.notchAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -934,7 +935,12 @@ struct NotchSurfaceView: View {
     }
 
     private func ref29BottomNavBar(page: Page, isWide: Bool) -> some View {
-        let destinations = model.tabCatalog.visibleDestinations(availability: model.destinationAvailability)
+        let plan = NotchToolsDirectoryRules.toolbarPlan(
+            isWide: isWide,
+            catalog: model.tabCatalog,
+            availability: model.destinationAvailability,
+            pinned: model.pinnedToolIDs
+        )
         let selected: NotchDestinationID? = if model.showingAllHiddenRecovery {
             nil
         } else if let extra = model.extraModule {
@@ -942,82 +948,40 @@ struct NotchSurfaceView: View {
         } else {
             NotchDestinationID(page: page)
         }
+        let toolsActive = model.extraModule == .sections
+        let settingsActive = model.extraModule == .settings
 
         return VStack(spacing: 0) {
             Rectangle()
                 .fill(Color.white.opacity(0.08))
                 .frame(height: 1)
 
-            HStack(spacing: 6) {
-                if destinations.isEmpty {
+            HStack(spacing: isWide ? 6 : 4) {
+                if plan.isAllHidden {
                     Button(L10n.t("Mở Cài đặt…")) {
                         NotchSurfaceController.shared.openInlineNotchSettings()
                     }
                     .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(L10n.t("Mở Cài đặt Dynamic Island"))
+
+                    ref29BottomSettingsButton(isSelected: settingsActive)
                 } else {
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal) {
-                            HStack(spacing: isWide ? 4 : 2) {
-                                ForEach(destinations) { destination in
-                                    ref29BottomDestinationButton(destination, isSelected: destination == selected)
-                                        .id(destination)
-                                }
-                            }
-                            .padding(.horizontal, 2)
-                            .onGeometryChange(for: CGRect.self) { geometry in
-                                geometry.frame(in: .named("notchTabStrip"))
-                            } action: { frame in
-                                tabStripContentFrame = frame
-                            }
+                    HStack(spacing: isWide ? 4 : 2) {
+                        if plan.showOverview {
+                            ref29BottomOverviewButton(isSelected: selected == .home, showLabel: isWide)
                         }
-                        .coordinateSpace(name: "notchTabStrip")
-                        .scrollIndicators(.hidden)
-                        .padding(.bottom, 3)
-                        .overlay(alignment: .bottom) {
-                            GeometryReader { geometry in
-                                let viewport = geometry.size.width
-                                let overflow = tabStripContentFrame.width - viewport
-                                if viewport > 0, overflow > 1 {
-                                    let thumb = min(viewport, max(18, viewport * viewport / tabStripContentFrame.width))
-                                    let progress = min(1, max(0, -tabStripContentFrame.minX / overflow))
-                                    Capsule()
-                                        .fill(.white.opacity(0.24))
-                                        .frame(width: thumb, height: 2)
-                                        .offset(x: (viewport - thumb) * progress)
-                                }
-                            }
-                            .frame(height: 2)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                        }
-                        .onChange(of: selected, initial: true) { previous, id in
-                            guard let id, destinations.contains(id) else { return }
-                            if reduceMotion || previous == id {
-                                proxy.scrollTo(id)
-                            } else {
-                                withAnimation(N.tabResize) { proxy.scrollTo(id) }
-                            }
+                        ForEach(plan.pinnedSlots) { destination in
+                            ref29BottomDestinationButton(destination, isSelected: destination == selected)
                         }
                     }
 
-                    Button {
-                        if model.extraModule == .settings {
-                            NotchSurfaceController.shared.returnFromInlineNotchSettings()
-                        } else {
-                            NotchSurfaceController.shared.openInlineNotchSettings()
-                        }
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.72))
-                            .frame(width: 26, height: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L10n.t("Mở Cài đặt Dynamic Island"))
-                    .accessibilityLabel(L10n.t("Mở Cài đặt Dynamic Island"))
+                    Spacer(minLength: 4)
+
+                    ref29BottomToolsButton(isSelected: toolsActive, showLabel: isWide)
+                    ref29BottomSettingsButton(isSelected: settingsActive)
                 }
             }
             .frame(height: 31)
@@ -1025,6 +989,96 @@ struct NotchSurfaceView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: Self.m.bottomNavHeight)
+    }
+
+    private func ref29BottomOverviewButton(isSelected: Bool, showLabel: Bool) -> some View {
+        Button {
+            NotchSurfaceController.shared.selectDestination(.home)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: NotchDestinationID.home.symbol)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                if showLabel {
+                    Text(L10n.t("Tổng quan"))
+                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(isSelected ? accent : .white.opacity(0.72))
+            .padding(.horizontal, showLabel ? 8 : 0)
+            .frame(minWidth: 27, minHeight: 26, maxHeight: 26)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge)
+                        .fill(accent.opacity(0.18))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L10n.t("Tổng quan"))
+        .accessibilityLabel(L10n.t("Tổng quan"))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(reduceMotion ? nil : N.pageFade, value: isSelected)
+    }
+
+    private func ref29BottomToolsButton(isSelected: Bool, showLabel: Bool) -> some View {
+        Button {
+            NotchSurfaceController.shared.toggleSectionsGallery()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11.5, weight: .semibold))
+                if showLabel {
+                    Text(L10n.t("Công cụ"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(isSelected ? accent : .white.opacity(0.84))
+            .padding(.horizontal, showLabel ? 8 : 0)
+            .frame(minWidth: 27, minHeight: 24, maxHeight: 24)
+            .background(
+                Capsule()
+                    .fill(isSelected ? accent.opacity(0.22) : Color.white.opacity(0.08))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(isSelected ? accent.opacity(0.55) : Color.white.opacity(0.12), lineWidth: 0.5)
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L10n.t("Công cụ"))
+        .accessibilityLabel(L10n.t("Công cụ"))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(reduceMotion ? nil : N.pageFade, value: isSelected)
+    }
+
+    private func ref29BottomSettingsButton(isSelected: Bool) -> some View {
+        Button {
+            if model.extraModule == .settings {
+                NotchSurfaceController.shared.returnFromInlineNotchSettings()
+            } else {
+                NotchSurfaceController.shared.openInlineNotchSettings()
+            }
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? accent : .white.opacity(0.72))
+                .frame(width: 26, height: 26)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge)
+                            .fill(accent.opacity(0.18))
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L10n.t("Mở Cài đặt Dynamic Island"))
+        .accessibilityLabel(L10n.t("Mở Cài đặt Dynamic Island"))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func ref29BottomDestinationButton(_ destination: NotchDestinationID, isSelected: Bool) -> some View {

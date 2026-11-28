@@ -146,7 +146,7 @@ final class NotchIslandRulesTests: XCTestCase {
     func testNavLayoutUsesWideCanvasForFilesAndExtraModules() {
         XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .files, extraModule: nil))
         XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .clipboard, extraModule: nil))
-        XCTAssertFalse(NotchNavLayout.usesWideCanvas(page: .nowPlaying, extraModule: nil))
+        XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .nowPlaying, extraModule: nil))
         XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .nowPlaying, extraModule: .system))
         for page in Page.allCases {
             XCTAssertEqual(
