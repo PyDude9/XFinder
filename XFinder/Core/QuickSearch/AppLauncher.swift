@@ -13,6 +13,7 @@ final class AppLauncher: @unchecked Sendable {
 
     struct AppInfo {
         let name: String
+        let lowercasedName: String
         let path: String
         let icon: NSImage?
     }
@@ -37,7 +38,7 @@ final class AppLauncher: @unchecked Sendable {
                 let fullPath = "\(dir)/\(item)"
                 let name = (item as NSString).deletingPathExtension
                 let icon = workspace.icon(forFile: fullPath)
-                apps.append(AppInfo(name: name, path: fullPath, icon: icon))
+                apps.append(AppInfo(name: name, lowercasedName: name.lowercased(), path: fullPath, icon: icon))
             }
         }
 
@@ -54,8 +55,9 @@ final class AppLauncher: @unchecked Sendable {
         let apps = cachedApps
         cacheLock.unlock()
 
+        let loweredQuery = query.lowercased()
         let scored = apps.compactMap { app -> SearchScore? in
-            guard let score = fuzzyMatch(query: query.lowercased(), target: app.name.lowercased()) else {
+            guard let score = fuzzyMatch(query: loweredQuery, target: app.lowercasedName) else {
                 return nil
             }
             let result = QuickSearchResult(

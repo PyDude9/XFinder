@@ -1,13 +1,11 @@
 import Foundation
 import Observation
 
-/// Engine "Tìm nhanh" của trang Tìm kiếm — kiểu TinyCast: một ô nhập gộp
-/// bốn nguồn trong cùng một danh sách:
-///   1. Liên kết nhanh (từ khóa → URL, khớp chính xác xếp trước)
-///   2. Ứng dụng (fuzzy match trên danh sách app đã quét)
-///   3. Phép tính (SafeArithmetic — không bao giờ ném exception; nút Mở sao chép kết quả vào clipboard)
-///   4. Tập tin (mdfind/Spotlight)
-/// Debounce 0.2s; quét app + mdfind chạy background task, phần còn lại instant.
+/// Engine "Tìm nhanh" của bảng lệnh toàn cục và trang Tìm kiếm:
+/// - Pha 1 (0ms tức thì, trong bộ nhớ): quicklink · snippet · trang cài đặt · ứng dụng · phép tính,
+///   sắp xếp tăng ưu tiên theo frecency (`QuickSearchRankingRules`).
+/// - Pha 2 (debounce 120ms, nền): tập tin qua Spotlight (`NSMetadataQuery`), nối thêm vào danh sách
+///   mà không chặn kết quả Pha 1.
 @MainActor @Observable
 final class QuickSearchEngine {
     static let shared = QuickSearchEngine()
@@ -15,49 +13,92 @@ final class QuickSearchEngine {
     private(set) var results: [QuickSearchResult] = []
     private(set) var isSearching = false
 
-    private var searchTask: Task<Void, Never>?
+    private var fileSearchTask: Task<Void, Never>?
+    private var activeQuery = ""
+    private var frecency: [String: QuickSearchRankingRules.Record]
 
-    private init() {}
+    private init() {
+        let data = UserDefaults.standard.data(forKey: QuickSearchRankingRules.storageKey) ?? Data()
+        self.frecency = QuickSearchRankingRules.decode(data)
+    }
 
     func search(query: String) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        searchTask?.cancel()
+        fileSearchTask?.cancel()
+        activeQuery = q
 
-        // Dưới 2 ký tự chưa đủ ý nghĩa — và tránh mdfind chạy bão mỗi phím gõ.
-        guard q.count >= 2 else {
+        guard !q.isEmpty else {
             results = []
             isSearching = false
             return
         }
 
+        // Pha 1: Nguồn trong bộ nhớ chạy tức thì (0ms) — không đợi debounce hay Spotlight.
+        let links = Quicklinks.shared.search(query: q)
+        let snippets = TextSnippetStore.shared.quickSearchResults(query: q)
+        let settingsPages = Self.searchSettingsPages(query: q)
+        let appResults = AppLauncher.shared.search(query: q)
+        let calc = Calculator.shared.evaluate(query: q).map { [$0] } ?? []
+
+        let localCombined = calc + rankByFrecency(links + snippets + settingsPages + appResults)
+        results = localCombined
+
+        // Pha 2: Spotlight chỉ chạy từ 2 ký tự trở lên với debounce 120ms.
+        guard q.count >= 2 else {
+            isSearching = false
+            return
+        }
+
         isSearching = true
-        searchTask = Task { [weak self] in
-            // Debounce: task bị hủy nếu người dùng gõ tiếp trong 0.2s.
-            try? await Task.sleep(nanoseconds: 200_000_000)
+        fileSearchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled else { return }
 
-            let links = Quicklinks.shared.search(query: q)
-            let snippets = TextSnippetStore.shared.quickSearchResults(query: q)
-            let settingsPages = Self.searchSettingsPages(query: q)
-            let calc = Calculator.shared.evaluate(query: q).map { [$0] } ?? []
+            let fileResults = await FileSearch.shared.search(query: q)
+            guard !Task.isCancelled, let self, self.activeQuery == q else { return }
 
-            async let apps = Task.detached(priority: .userInitiated) {
-                AppLauncher.shared.search(query: q)
-            }.value
-            async let files = FileSearch.shared.search(query: q)
-
-            let (appResults, fileResults) = await (apps, files)
-            guard !Task.isCancelled else { return }
-
-            self?.results = links + snippets + settingsPages + appResults + calc + fileResults
-            self?.isSearching = false
+            if !fileResults.isEmpty {
+                self.results = localCombined + self.rankByFrecency(fileResults)
+            }
+            self.isSearching = false
         }
     }
 
+    func recordExecution(of result: QuickSearchResult) {
+        guard result.type != .calculator else { return }
+        let key = QuickSearchRankingRules.itemKey(
+            typeRawValue: result.type.rawValue,
+            title: result.title,
+            subtitle: result.subtitle
+        )
+        let now = Date().timeIntervalSince1970
+        frecency = QuickSearchRankingRules.recording(key: key, in: frecency, now: now)
+        UserDefaults.standard.set(QuickSearchRankingRules.encode(frecency), forKey: QuickSearchRankingRules.storageKey)
+    }
+
     func clear() {
-        searchTask?.cancel()
+        fileSearchTask?.cancel()
+        activeQuery = ""
         results = []
         isSearching = false
+    }
+
+    private func rankByFrecency(_ items: [QuickSearchResult]) -> [QuickSearchResult] {
+        guard !items.isEmpty, !frecency.isEmpty else { return items }
+        let now = Date().timeIntervalSince1970
+        let order = QuickSearchRankingRules.sortIndices(
+            items: items,
+            keyOf: {
+                QuickSearchRankingRules.itemKey(
+                    typeRawValue: $0.type.rawValue,
+                    title: $0.title,
+                    subtitle: $0.subtitle
+                )
+            },
+            records: frecency,
+            now: now
+        )
+        return order.map { items[$0] }
     }
 
     private static func searchSettingsPages(query: String) -> [QuickSearchResult] {

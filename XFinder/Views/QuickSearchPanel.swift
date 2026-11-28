@@ -77,13 +77,20 @@ struct QuickSearchPanelView: View {
                 .stroke(Color.primary.opacity(0.12))
         )
         .onAppear {
+            refocusField()
+        }
+        .onChange(of: controller.focusGeneration) { _, _ in
+            refocusField()
+        }
+    }
+
+    private func refocusField() {
+        fieldFocused = true
+        // Focus trong `.nonactivatingPanel` có thể trễ một nhịp; đặt lại
+        // sau 0.08s để gõ ngay khi panel vừa mở hoặc tái sử dụng.
+        Task {
+            try? await Task.sleep(nanoseconds: 80_000_000)
             fieldFocused = true
-            // Focus trong `.nonactivatingPanel` có thể trễ một nhịp; đặt lại
-            // sau 0.15s để gõ ngay khi panel vừa mở.
-            Task {
-                try? await Task.sleep(nanoseconds: 150_000_000)
-                fieldFocused = true
-            }
         }
     }
 

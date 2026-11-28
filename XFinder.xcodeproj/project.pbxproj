@@ -254,6 +254,7 @@
 		7F1A00D1 /* Services/ScreenBrightness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00D0 /* Services/ScreenBrightness.swift */; };
 		7F1A0131 /* Services/PermissionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0130 /* Services/PermissionManager.swift */; };
 		7F1A00D3 /* QuickSearch/QuickSearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00D2 /* QuickSearch/QuickSearchEngine.swift */; };
+		7F1A9F01 /* QuickSearch/QuickSearchRankingRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A9F00 /* QuickSearch/QuickSearchRankingRules.swift */; };
 		7F1A00D5 /* QuickSearch/QuickSearchPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00D4 /* QuickSearch/QuickSearchPanelController.swift */; };
 		7F1A00D7 /* QuickSearchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00D6 /* QuickSearchPanel.swift */; };
 		7F1A0D33 /* MenubarPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0D32 /* MenubarPanelView.swift */; };
@@ -1111,6 +1112,7 @@
 		7F1A00D0 /* Services/ScreenBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/ScreenBrightness.swift; sourceTree = "<group>"; };
 		7F1A0130 /* Services/PermissionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/PermissionManager.swift; sourceTree = "<group>"; };
 		7F1A00D2 /* QuickSearch/QuickSearchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSearch/QuickSearchEngine.swift; sourceTree = "<group>"; };
+		7F1A9F00 /* QuickSearch/QuickSearchRankingRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSearch/QuickSearchRankingRules.swift; sourceTree = "<group>"; };
 		7F1A00D4 /* QuickSearch/QuickSearchPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSearch/QuickSearchPanelController.swift; sourceTree = "<group>"; };
 		7F1A00D6 /* QuickSearchPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSearchPanel.swift; sourceTree = "<group>"; };
 		7F1A0D32 /* MenubarPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenubarPanelView.swift; sourceTree = "<group>"; };
@@ -1608,6 +1610,7 @@
 				7F1A031C /* SmartSelect/SmartSelectionBadge.swift */,
 				E38D74CB /* QuickSearch/Quicklinks.swift */,
 				7F1A00D2 /* QuickSearch/QuickSearchEngine.swift */,
+				7F1A9F00 /* QuickSearch/QuickSearchRankingRules.swift */,
 				7F1A00D4 /* QuickSearch/QuickSearchPanelController.swift */,
 				7F1A00DB /* L10n.swift */,
 				4C1A2B00 /* L10nStore.swift */,
@@ -2488,6 +2491,7 @@
 				7F1A031D /* SmartSelect/SmartSelectionBadge.swift in Sources */,
 				2535B74A /* QuickSearch/Quicklinks.swift in Sources */,
 				7F1A00D3 /* QuickSearch/QuickSearchEngine.swift in Sources */,
+				7F1A9F01 /* QuickSearch/QuickSearchRankingRules.swift in Sources */,
 				7F1A00D5 /* QuickSearch/QuickSearchPanelController.swift in Sources */,
 				7F1A00D7 /* QuickSearchPanel.swift in Sources */,
 				7F1A0D33 /* MenubarPanelView.swift in Sources */,
