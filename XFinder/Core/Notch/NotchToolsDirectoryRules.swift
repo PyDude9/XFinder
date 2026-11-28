@@ -181,6 +181,22 @@ enum NotchToolsDirectoryRules {
         return copy
     }
 
+    /// Moves a pinned destination directly to the index of `target` within the pinned bar order
+    /// (for drag-and-drop reordering in Settings → Tabs) without mutating `notch.tabCatalog.v1`.
+    static func movingPin(
+        _ id: NotchDestinationID,
+        to target: NotchDestinationID,
+        in current: [NotchDestinationID]
+    ) -> [NotchDestinationID] {
+        var copy = normalizePinned(current)
+        guard id != target,
+              let from = copy.firstIndex(of: id),
+              let to = copy.firstIndex(of: target) else { return copy }
+        let item = copy.remove(at: from)
+        copy.insert(item, at: to)
+        return copy
+    }
+
     static func isPinnable(_ id: NotchDestinationID) -> Bool {
         id != .home && id != .fileBrowser
     }
@@ -228,6 +244,30 @@ enum NotchToolsDirectoryRules {
             maxPinnedSlots: cap,
             isAllHidden: visible.isEmpty
         )
+    }
+
+    /// The exact set of destinations currently shown permanently on the Dynamic Island bottom bar
+    /// (`Overview` when visible + the pinned bar slots up to `wideLimit`). Used by the `Tools`
+    /// drawer to avoid duplicating items that are already on the Notch bar.
+    static func barDestinations(
+        isWide: Bool,
+        catalog: NotchTabCatalogState,
+        availability: NotchDestinationAvailability,
+        pinned: [NotchDestinationID],
+        wideLimit: Int = wideMaxPinnedSlots
+    ) -> Set<NotchDestinationID> {
+        let plan = toolbarPlan(
+            isWide: isWide,
+            catalog: catalog,
+            availability: availability,
+            pinned: pinned,
+            wideLimit: wideLimit
+        )
+        var onBar = Set(plan.pinnedSlots)
+        if plan.showOverview {
+            onBar.insert(.home)
+        }
+        return onBar
     }
 
     // MARK: - Catalog-Only Search (VI/EN, Diacritic-Insensitive + đ -> d)
@@ -361,6 +401,7 @@ enum NotchToolsDirectoryRules {
         let filteredOpenable: [NotchDestinationID]
         let unreadyItems: [UnreadyEntry]
         let isAllHidden: Bool
+        let allOpenableOnBar: Bool
 
         var isSearching: Bool {
             !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -383,17 +424,19 @@ enum NotchToolsDirectoryRules {
         query: String,
         catalog: NotchTabCatalogState,
         availability: NotchDestinationAvailability,
-        pinned: [NotchDestinationID]
+        pinned: [NotchDestinationID],
+        excluding: Set<NotchDestinationID> = []
     ) -> DirectorySnapshot {
         let enabledEntries = catalog.entries.filter(\.enabled)
-        let openableSet = Set(catalog.visibleDestinations(availability: availability))
+        let allOpenableSet = Set(catalog.visibleDestinations(availability: availability))
+        let openableSet = excluding.isEmpty ? allOpenableSet : allOpenableSet.subtracting(excluding)
         let unreadyAll: [UnreadyEntry] = enabledEntries.compactMap { entry in
             guard !availability.canOpen(entry.id) else { return nil }
             return UnreadyEntry(id: entry.id, readiness: availability.readiness(for: entry.id))
         }
 
         let searching = !normalizeSearchText(query).isEmpty
-        let pinnedItems: [NotchDestinationID] = searching
+        let pinnedItems: [NotchDestinationID] = (searching || !excluding.isEmpty)
             ? []
             : normalizePinned(pinned).filter { openableSet.contains($0) }
 
@@ -427,7 +470,8 @@ enum NotchToolsDirectoryRules {
             groupSections: sections,
             filteredOpenable: filteredOpenable,
             unreadyItems: filteredUnready,
-            isAllHidden: openableSet.isEmpty && unreadyAll.isEmpty
+            isAllHidden: allOpenableSet.isEmpty && unreadyAll.isEmpty,
+            allOpenableOnBar: !allOpenableSet.isEmpty && openableSet.isEmpty && unreadyAll.isEmpty
         )
     }
 

@@ -19574,6 +19574,10 @@
     "Tăng số mục": {
       "en": "Increase slots",
       "scope": "sentence"
+    },
+    "Tất cả mục đang bật đã hiển thị trên thanh.": {
+      "en": "All enabled tools are already on the bar.",
+      "scope": "sentence"
     }
   }
 }

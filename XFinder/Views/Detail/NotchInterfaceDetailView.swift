@@ -41,8 +41,10 @@ struct NotchInterfaceDetailView: View {
     private let toolPage: ToolPage?
     @State private var inlineSection: InlineSection = .tabs
     @State private var draggedTab: NotchDestinationID?
+    @State private var draggedPinnedTab: NotchDestinationID?
     @State private var scaleRevision = 0
     private static let tabDragType = UTType(importedAs: "com.xfinder.app.island-tab")
+    private static let pinnedTabDragType = UTType(importedAs: "com.xfinder.app.island-pinned-tab")
 
     private enum InlineSection: String, CaseIterable {
         case general, display, tabs, appearance, stocks, revenue, websiteAnalytics, about
@@ -280,7 +282,10 @@ struct NotchInterfaceDetailView: View {
             .id(inlineSection)
         }
         .environment(\.colorScheme, .dark)
-        .onDisappear { draggedTab = nil }
+        .onDisappear {
+            draggedTab = nil
+            draggedPinnedTab = nil
+        }
     }
 
     private var inlineScaleSection: some View {
@@ -425,9 +430,23 @@ struct NotchInterfaceDetailView: View {
             ForEach(Array(pinnedIDs.enumerated()), id: \.element) { index, id in
                 let inBar = index < maxSlots
                 HStack(spacing: XFinderTokens.Space.tight) {
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 22)
+                        .contentShape(Rectangle())
+                        .onDrag {
+                            draggedPinnedTab = id
+                            let provider = NSItemProvider()
+                            provider.registerDataRepresentation(forTypeIdentifier: Self.pinnedTabDragType.identifier, visibility: .ownProcess) { completion in
+                                completion(Data(), nil)
+                                return nil
+                            }
+                            return provider
+                        }
+                        .accessibilityHidden(true)
                     Text("\(index + 1)")
                         .font(XFinderTokens.Font.caption)
-                        .foregroundStyle(inBar ? Color.accentColor : .secondary)
+                        .foregroundStyle(inBar ? Color.accentColor : .orange)
                         .frame(width: 14)
                     Image(systemName: id.symbol).frame(width: 17)
                     Text(L10n.t(id.titleKey))
@@ -435,7 +454,7 @@ struct NotchInterfaceDetailView: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Button {
-                        NotchSurfaceController.shared.movePinnedTool(id, by: -1)
+                        controller.movePinnedTool(id, by: -1)
                     } label: {
                         Image(systemName: "chevron.up").frame(width: 20, height: 20).contentShape(Rectangle())
                     }
@@ -446,7 +465,7 @@ struct NotchInterfaceDetailView: View {
                     .accessibilityLabel(L10n.t("Lên"))
 
                     Button {
-                        NotchSurfaceController.shared.movePinnedTool(id, by: 1)
+                        controller.movePinnedTool(id, by: 1)
                     } label: {
                         Image(systemName: "chevron.down").frame(width: 20, height: 20).contentShape(Rectangle())
                     }
@@ -457,11 +476,11 @@ struct NotchInterfaceDetailView: View {
                     .accessibilityLabel(L10n.t("Xuống"))
 
                     Button {
-                        NotchSurfaceController.shared.togglePinnedTool(id)
+                        controller.togglePinnedTool(id)
                     } label: {
                         Image(systemName: "pin.fill")
                             .font(XFinderTokens.Font.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(inBar ? Color.accentColor : .orange)
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
@@ -473,6 +492,12 @@ struct NotchInterfaceDetailView: View {
                 .padding(.horizontal, XFinderTokens.Space.tight)
                 .frame(minHeight: XFinderTokens.Settings.rowMinHeight)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge))
+                .onDrop(of: [Self.pinnedTabDragType], isTargeted: nil) { _ in
+                    guard let source = draggedPinnedTab else { return false }
+                    draggedPinnedTab = nil
+                    controller.movePinnedTool(source, to: id)
+                    return true
+                }
             }
         }
     }

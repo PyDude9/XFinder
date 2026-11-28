@@ -272,5 +272,37 @@ final class NotchToolsDirectoryRulesTests: XCTestCase {
         XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.timer, by: 1, in: initial), [.files, .system, .timer])
         XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.files, by: -1, in: initial), initial)
         XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.system, by: 1, in: initial), initial)
+
+        // Drag-to-target reorder
+        XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.system, to: .files, in: initial), [.system, .files, .timer])
+        XCTAssertEqual(NotchToolsDirectoryRules.movingPin(.files, to: .system, in: initial), [.timer, .system, .files])
+    }
+
+    func testToolsDirectoryExcludesDestinationsAlreadyVisibleOnNotchBar() {
+        let pinned: [NotchDestinationID] = [.files, .timer, .system, .aiUsage, .clipboard]
+        let onBar = NotchToolsDirectoryRules.barDestinations(
+            isWide: true,
+            catalog: NotchDestinationCatalog.defaultState,
+            availability: .allReady,
+            pinned: pinned,
+            wideLimit: 4
+        )
+        // Overview + first 4 pinned slots are on the bar; 5th pinned (.clipboard) overflows so stays in Tools.
+        XCTAssertEqual(onBar, [.home, .files, .timer, .system, .aiUsage])
+
+        let snap = NotchToolsDirectoryRules.directorySnapshot(
+            query: "",
+            catalog: NotchDestinationCatalog.defaultState,
+            availability: .allReady,
+            pinned: pinned,
+            excluding: onBar
+        )
+        XCTAssertTrue(snap.pinnedItems.isEmpty)
+        XCTAssertFalse(snap.allOpenableOnBar)
+        for id in onBar {
+            XCTAssertFalse(snap.filteredOpenable.contains(id), "\(id) already on Notch bar must not appear in Tools")
+        }
+        XCTAssertTrue(snap.filteredOpenable.contains(.clipboard), "Overflow pinned tool not on bar must remain accessible in Tools")
+        XCTAssertEqual(snap.filteredOpenable.count, 31 - onBar.count)
     }
 }
