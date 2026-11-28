@@ -30,7 +30,9 @@ struct TabbedPage<Content: View>: View {
             .pickerStyle(.segmented)                 // segmented-ok: a tab group has at most four members (SidebarDestinationTests)
             .labelsHidden()
             .frame(maxWidth: 420, alignment: .leading)
+            .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
             .padding(.horizontal, XFinderTokens.Space.page)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
             .padding(.top, XFinderTokens.Space.inline)
             .padding(.bottom, XFinderTokens.Space.row)
 

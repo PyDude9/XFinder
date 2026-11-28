@@ -17,7 +17,8 @@ struct SettingsSection<Content: View>: View {
             if let title {
                 Text(title)
                     .font(XFinderTokens.Settings.sectionTitle)
-                    .padding(.leading, 2)
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
             }
             // P4 review: `SettingsSection(title:, footer:) { }` drew an empty box above its footer. No content, no card.
             if Content.self != EmptyView.self {
@@ -28,18 +29,23 @@ struct SettingsSection<Content: View>: View {
                         RoundedRectangle(cornerRadius: XFinderTokens.Settings.cardRadius, style: .continuous)
                             .fill(XFinderTokens.Settings.cardFill)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: XFinderTokens.Settings.cardRadius, style: .continuous)
+                            .strokeBorder(XFinderTokens.Settings.cardStroke, lineWidth: 1)
+                    )
             }
             if let footer {
                 Text(footer)
                     .font(XFinderTokens.Font.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, 4)
             }
         }
+        .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
         .padding(.horizontal, XFinderTokens.Space.page)
         // The page-width rule (PageWidth.swift): minWidth 0 alone never stopped a wide row pushing the window.
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
     }
 }
 
@@ -69,6 +75,7 @@ struct SettingsLinkRow<Trailing: View>: View {
     var subtitle: String? = nil
     let destination: SidebarDestination
     @ViewBuilder var trailing: Trailing
+    @State private var isHovered = false
 
     var body: some View {
         Button {
@@ -90,13 +97,14 @@ struct SettingsLinkRow<Trailing: View>: View {
                 trailing
                 Image(systemName: "chevron.right")
                     .font(XFinderTokens.Font.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(isHovered ? .primary : .secondary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(destination.titleVI)
         .settingsRow()
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -121,6 +129,10 @@ struct ShortcutChip: View {
             .background(
                 RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
                     .fill(XFinderTokens.Fill.inset)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .strokeBorder(XFinderTokens.Settings.cardStroke, lineWidth: 1)
             )
             .accessibilityLabel(label)
     }

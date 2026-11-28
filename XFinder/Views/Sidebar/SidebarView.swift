@@ -56,7 +56,7 @@ private struct SidebarRow: View {
             }
         } icon: {
             RoundedRectangle(cornerRadius: XFinderTokens.Settings.tileRadius, style: .continuous)
-                .fill(tile.color)
+                .fill(tile.color.gradient)
                 .frame(width: XFinderTokens.Settings.tileSize, height: XFinderTokens.Settings.tileSize)
                 .overlay {
                     Image(systemName: icon)
@@ -164,9 +164,13 @@ struct SidebarView: View {
                 .accessibilityLabel(L10n.t("Mở bảng lệnh (⌘K)"))
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(XFinderTokens.Fill.inset, in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control))
-        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(XFinderTokens.Fill.inset, in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                .strokeBorder(XFinderTokens.Settings.cardStroke, lineWidth: 1)
+        )
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
     }
 
     private var list: some View {
@@ -188,6 +192,11 @@ struct SidebarView: View {
                                 .foregroundColor(.secondary)
                             Spacer(minLength: 0)
                             if !isSearching {
+                                if isCollapsed {
+                                    Text("\(group.items.count)")
+                                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                                        .foregroundColor(.secondary.opacity(0.75))
+                                }
                                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                                     .font(.system(size: 9, weight: .semibold))
                                     .foregroundColor(.secondary.opacity(0.7))
