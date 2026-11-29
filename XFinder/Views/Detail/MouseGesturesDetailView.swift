@@ -179,6 +179,8 @@ struct MouseGesturesDetailView: View {
                     if !trusted { permissionBanner }
                     readinessRow
                 }
+                .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth + XFinderTokens.Space.page * 2, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                 // ── Khối 3 — chọn ứng dụng (F4/F5/F24/F25, dải chip ở T14b) ────────────────
                 VStack(alignment: .leading, spacing: 10) {
@@ -208,6 +210,8 @@ struct MouseGesturesDetailView: View {
                     }
                     .padding(.horizontal, 20)
                 }
+                .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth + XFinderTokens.Space.page * 2, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                 // ── Khối 4 — sơ đồ cử chỉ (F6-F12/F15/S7/S28/S54-S68) ──────────────────────
                 VStack(alignment: .leading, spacing: 12) {
@@ -288,6 +292,8 @@ struct MouseGesturesDetailView: View {
                     )
                     .padding(.horizontal, 20)
                 }
+                .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth + XFinderTokens.Space.page * 2, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                 // ── Khối 5 — nút hông (F8/F29/S34-S40, danh sách hàng ở T14d) ─────────────
                 sideButtonsSection
@@ -417,7 +423,10 @@ struct MouseGesturesDetailView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Capsule().fill(tint.opacity(0.12)))
+        .background(
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                .fill(tint.opacity(0.12))
+        )
         .padding(.horizontal, 20)
     }
 
@@ -628,7 +637,10 @@ struct MouseGesturesDetailView: View {
             .font(XFinderTokens.Font.caption.weight(.medium))
             .foregroundColor(roleColor(role))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(roleColor(role).opacity(0.14)))
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .fill(roleColor(role).opacity(0.14))
+            )
             .fixedSize()
     }
 
@@ -1176,7 +1188,9 @@ struct MouseGesturesDetailView: View {
         Text(L10n.t("Mặc định = preset dựng sẵn · Tự đặt = bạn đã đổi hướng đó · Chưa gán = cố ý không gửi phím. Chưa gán trên ứng dụng đã có preset sẽ không rơi về bảng toàn cục. Biểu tượng ⇄ nhỏ nghĩa là hướng đó chuyển tiếp cuộn ngang nguyên bản của chuột."))
             .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 20)
+            .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
+            .padding(.horizontal, XFinderTokens.Space.page)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
     }
 
     /// Whether the two tilt arms are **live** — both stored fields, not just the one the
@@ -1380,7 +1394,9 @@ struct MouseGesturesDetailView: View {
                 .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 20)
+        .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
+        .padding(.horizontal, XFinderTokens.Space.page)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
     }
 
     // MARK: - Actions

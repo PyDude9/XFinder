@@ -122,11 +122,11 @@ struct NotchCalendarPage: View {
                     showingMonthGrid = false
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(accent)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Capsule().fill(N.capsule))
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
             }
 
             VStack(alignment: .trailing, spacing: 1) {
@@ -216,8 +216,8 @@ struct NotchCalendarPage: View {
                 } label: {
                     VStack(spacing: 2) {
                         Text(d.formatted(.dateTime.weekday(.narrow).locale(locale)))
-                            .font(.system(size: 9))
-                            .opacity(0.5)
+                            .font(.system(size: 10))
+                            .opacity(0.55)
                         Text("\(calendar.component(.day, from: d))")
                             .font(.system(size: 14, weight: .semibold))
                             .monospacedDigit()

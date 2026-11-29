@@ -132,11 +132,11 @@ struct NotchHomePage: View {
                     NotchSurfaceController.shared.openNotchSettings()
                 } label: {
                     Label(L10n.t("Cài đặt"), systemImage: "gearshape")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.75))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.t("Cài đặt"))
@@ -363,7 +363,7 @@ struct NotchHomePage: View {
             if activeTask && count == 0 {
                 return L10n.t("Đang chạy")
             }
-            return "\(count)\(L10n.t(" tệp"))"
+            return count == 1 ? L10n.t("1 tệp") : "\(count)\(L10n.t(" tệp"))"
         case .calendarTime(let start, let inProgress):
             let time = NotchHomeRules.formatEventTime(start)
             return inProgress ? "\(L10n.t("Đang diễn ra")) · \(time)" : time

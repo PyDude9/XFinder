@@ -1661,16 +1661,17 @@ struct NotchSurfaceView: View {
             }
             .frame(width: 34, height: 36)
 
-            Text("\(store.items.count)\(L10n.t(" tệp"))")
-                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+            Text(Self.fileCountLabel(store.items.count))
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.9))
                 .monospacedDigit()
                 .lineLimit(1)
 
             Text(L10n.t("Kéo tất cả"))
-                .font(.system(size: 8))
+                .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.55))
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
         .frame(width: w, height: 84)
         .background(
@@ -1689,7 +1690,11 @@ struct NotchSurfaceView: View {
         }
         .help(L10n.t("Kéo cả chồng ra để dùng một lần."))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(L10n.t("Kéo tất cả")) — \(store.items.count)\(L10n.t(" tệp"))")
+        .accessibilityLabel("\(L10n.t("Kéo tất cả")) — \(Self.fileCountLabel(store.items.count))")
+    }
+
+    private static func fileCountLabel(_ count: Int) -> String {
+        count == 1 ? L10n.t("1 tệp") : "\(count)\(L10n.t(" tệp"))"
     }
 
     @ViewBuilder private func ref29BottomTrayRow(
@@ -1789,23 +1794,27 @@ struct NotchSurfaceView: View {
     private func ref29NoticeBanner(_ noticeKey: String) -> some View {
         HStack(spacing: 4) {
             Text(L10n.t(noticeKey))
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.orange)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Button { model.notice = nil } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(.orange.opacity(0.8))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("Đóng"))
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .background(
-            Capsule().fill(Color.black.opacity(0.90))
-                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.5))
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                .fill(Color.black.opacity(0.90))
+                .overlay(
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.5)
+                )
         )
         .padding(.top, 6)
         .padding(.trailing, 38)
@@ -1817,7 +1826,7 @@ struct NotchSurfaceView: View {
             resultLine(t)
             if let ocrSummary {
                 Text(ocrSummary)
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1827,17 +1836,21 @@ struct NotchSurfaceView: View {
                 model.ocrSummary = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(.white.opacity(0.65))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("Đóng"))
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .background(
-            Capsule().fill(Color.black.opacity(0.90))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5))
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                .fill(Color.black.opacity(0.90))
+                .overlay(
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5)
+                )
         )
         .padding(.top, 6)
         .padding(.trailing, 38)
@@ -1862,9 +1875,10 @@ struct NotchSurfaceView: View {
                 return isWide ? L10n.t("Chưa có tệp khả dụng") : L10n.t("Không khả dụng")
             }
             if !actionableItems.isEmpty {
+                let countText = Self.fileCountLabel(actionableItems.count)
                 return isWide
-                    ? "\(actionableItems.count)\(L10n.t(" tệp")) · \(L10n.t("Gửi qua macOS"))"
-                    : "\(actionableItems.count)\(L10n.t(" tệp"))"
+                    ? "\(countText) · \(L10n.t("Gửi qua macOS"))"
+                    : countText
             }
             return isWide ? L10n.t("Gửi tới thiết bị gần") : L10n.t("Thiết bị gần")
         }()

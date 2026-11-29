@@ -16391,6 +16391,10 @@
       "en": " files",
       "scope": "fragment"
     },
+    "1 tệp": {
+      "en": "1 file",
+      "scope": "sentence"
+    },
     "Kết quả chưa đầy đủ": {
       "en": "Partial Results",
       "scope": "sentence"

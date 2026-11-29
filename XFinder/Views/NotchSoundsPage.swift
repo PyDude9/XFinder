@@ -88,7 +88,7 @@ struct NotchSoundsPage: View {
             .foregroundColor(engine.isPlaying ? .white : .white.opacity(0.35))
             .padding(.horizontal, 8)
             .frame(height: 20)
-            .background(Capsule().fill(N.capsule))
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
         }
         .buttonStyle(.plain)
         .disabled(!engine.isPlaying)
@@ -194,7 +194,8 @@ struct NotchSoundsPage: View {
                 .padding(.horizontal, 7)
                 .frame(height: 19)
                 .background(
-                    Capsule().fill(selected ? accent.opacity(0.85) : N.capsule)
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                        .fill(selected ? accent.opacity(0.85) : N.capsule)
                 )
         }
         .buttonStyle(.plain)

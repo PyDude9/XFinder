@@ -377,7 +377,7 @@ struct NotchSectionsView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                    .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white.opacity(0.10)))
                     .foregroundStyle(.white.opacity(0.9))
             }
             .buttonStyle(.plain)
@@ -401,7 +401,7 @@ struct NotchSectionsView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(accent))
+                    .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(accent))
                     .foregroundStyle(.white)
             }
             .buttonStyle(.plain)

@@ -176,7 +176,8 @@ struct NotchMessagePage: View {
                 .padding(.horizontal, 7)
                 .frame(height: 19)
                 .background(
-                    Capsule().fill(selected ? accent.opacity(0.85) : N.capsule)
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                        .fill(selected ? accent.opacity(0.85) : N.capsule)
                 )
         }
         .buttonStyle(.plain)
@@ -228,10 +229,12 @@ struct NotchMessagePage: View {
             .padding(.horizontal, 10)
             .frame(height: 28)
             .background(
-                Capsule().fill(N.capsule)
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                    .fill(N.capsule)
             )
             .overlay(
-                Capsule().strokeBorder(model.isShowing ? accent.opacity(0.6) : N.cardStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                    .strokeBorder(model.isShowing ? accent.opacity(0.6) : N.cardStroke, lineWidth: 1)
             )
             .accessibilityElement(children: .combine)
             .accessibilityLabel(L10n.t("Xem trước tin nhắn trên Island"))

@@ -255,7 +255,7 @@ struct NotchClipboardView: View {
                              on: model.scope == .saved, help: "⌘3") { model.choose(scope: .saved) }
                     }
                     if ClipboardIntelligenceEngine.shared.isEnabled {
-                        chip(label: L10n.t("Gợi ý"), icon: "sparkles", count: nil, tint: .purple,
+                        chip(label: L10n.t("Gợi ý"), icon: "sparkles", count: nil, tint: accent,
                              on: model.scope == .suggestions,
                              help: "\(L10n.t("Gợi ý cho "))\(ClipboardIntelligenceEngine.shared.targetAppName(forTargetPID: model.targetPID ?? manager.lastExternalPID))") {
                             model.choose(scope: .suggestions)
@@ -542,7 +542,7 @@ struct NotchClipboardView: View {
             .foregroundColor(.white.opacity(0.75))
             .padding(.horizontal, 9)
             .frame(height: 22)
-            .background(Capsule().fill(N.capsule))
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
     }
 
     // MARK: Context menu — every shelf action that has no button of its own
@@ -648,17 +648,20 @@ struct NotchClipboardView: View {
     }
 }
 
-/// Pill buttons on the black surface: the primary one is white with black text (the Dynamic Island
-/// convention — white text on the accent blue measured 3.7:1, below 4.5), the secondary a 10 % fill.
+/// Inline action buttons on the black notch surface: unified nested rounded radius (`Radius.badge = 6`)
+/// across all Dynamic Island pages.
 struct NotchPillButtonStyle: ButtonStyle {
     let primary: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
             .foregroundColor(primary ? .black : .white)
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Capsule().fill(primary ? Color.white : Color.white.opacity(0.10)))
+            .padding(.horizontal, 9)
+            .frame(height: 21)
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .fill(primary ? Color.white : Color.white.opacity(0.10))
+            )
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

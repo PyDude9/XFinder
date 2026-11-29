@@ -146,27 +146,18 @@ struct NotchNotesPage: View {
 
     private func headerBar(isNarrow: Bool) -> some View {
         HStack(spacing: XFinderTokens.Space.tight) {
-            Image(systemName: "note.text")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(accent)
-
-            Text(L10n.t("Ghi chú"))
-                .font(.system(size: isNarrow ? 11.5 : 12.5, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-
-            Text("\(activeCount)")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(N.capsule))
-
             if !isNarrow {
                 searchField
-                    .frame(maxWidth: 210)
+                    .frame(maxWidth: 240)
             }
+
+            Text("\(activeCount)")
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.65))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
 
             Spacer(minLength: XFinderTokens.Space.tight)
 
@@ -175,7 +166,9 @@ struct NotchNotesPage: View {
             } label: {
                 Image(systemName: "arrow.up.right.square")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.white.opacity(0.68))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(L10n.t("Mở trang Ghi chú"))
@@ -185,8 +178,10 @@ struct NotchNotesPage: View {
                 createNewNote()
             } label: {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accent)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(L10n.t("Ghi chú mới"))
@@ -197,7 +192,7 @@ struct NotchNotesPage: View {
     private var searchField: some View {
         HStack(spacing: 4) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(.system(size: 10.5))
                 .foregroundStyle(.white.opacity(0.55))
 
             TextField(L10n.t("Tìm ghi chú…"), text: $searchQuery)
@@ -215,7 +210,7 @@ struct NotchNotesPage: View {
                     searchQuery = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.6))
                 }
                 .buttonStyle(.plain)
@@ -223,10 +218,10 @@ struct NotchNotesPage: View {
                 .accessibilityLabel(L10n.t("Xoá tìm kiếm"))
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(N.capsule))
-        .overlay(Capsule().strokeBorder(isSearchFocused ? accent.opacity(0.75) : N.cardStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).fill(N.capsule))
+        .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).strokeBorder(isSearchFocused ? accent.opacity(0.75) : N.cardStroke, lineWidth: 1))
     }
 
     // MARK: - Body
@@ -347,9 +342,9 @@ struct NotchNotesPage: View {
 
             if !isNarrow {
                 Text(liveNote.timeString)
-                    .font(.system(size: 9.5, design: .monospaced))
+                    .font(.system(size: 10))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(0.48))
                     .lineLimit(1)
             }
 
