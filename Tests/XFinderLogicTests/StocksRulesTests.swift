@@ -399,6 +399,9 @@ final class StocksRulesTests: XCTestCase {
         for basis in QuoteChangeBasis.allCases {
             XCTAssertNotNil(store.entries[basis.labelKey], "Missing changeBasis labelKey \(basis.labelKey)")
         }
+        for range in StockChartRange.allCases {
+            XCTAssertNotNil(store.entries[range.periodLabelKey], "Missing periodLabelKey \(range.periodLabelKey)")
+        }
         XCTAssertNotNil(store.entries[StockAssetKind.crypto.badgeKey])
     }
 
@@ -409,7 +412,7 @@ final class StocksRulesTests: XCTestCase {
             XCTAssertEqual(request.url?.host, "query1.finance.yahoo.com")
             XCTAssertEqual(request.url?.path, "/v8/finance/chart/BTC-USD")
             let body = """
-            {"chart":{"result":[{"meta":{"regularMarketPrice":61287.15,"chartPreviousClose":59295.15,"regularMarketTime":1796126400},"timestamp":[1795953600,1796040000,1796126400],"indicators":{"quote":[{"close":[59100.0,60200.5,61287.15]}]}}]}}
+            {"chart":{"result":[{"meta":{"regularMarketPrice":61287.15,"chartPreviousClose":59295.15,"regularMarketTime":1796126400},"timestamp":[1764590400,1780315200,1796040000,1796126400],"indicators":{"quote":[{"close":[86321.15,75100.0,60200.5,61287.15]}]}}]}}
             """
             return (Data(body.utf8), 200)
         }
@@ -417,9 +420,20 @@ final class StocksRulesTests: XCTestCase {
         let q = try XCTUnwrap(batch.quotes[btc.id])
         XCTAssertEqual(q.price, 61287.15)
         XCTAssertEqual(q.previousClose, 59295.15)
-        XCTAssertEqual(q.series(for: .threeMonths).count, 3)
-        XCTAssertEqual(q.series(for: .oneDay).count, 3)
+        XCTAssertTrue(q.supportedRanges.contains(.oneYear))
+        XCTAssertEqual(q.series(for: .oneYear).count, 4)
+        XCTAssertEqual(q.series(for: .oneWeek).count, 4)
+        XCTAssertEqual(q.series(for: .oneDay).count, 4)
         XCTAssertEqual(q.sourceName, "Yahoo Finance")
+
+        let yearlyDelta = try XCTUnwrap(q.periodChange(for: .oneYear))
+        XCTAssertEqual(yearlyDelta.amount, -25034.0, accuracy: 0.01)
+        XCTAssertLessThan(yearlyDelta.percent, -28.0)
+
+        let scrubDelta = try XCTUnwrap(q.periodChange(for: .oneYear, to: 75100.0))
+        XCTAssertEqual(scrubDelta.amount, -11221.15, accuracy: 0.01)
+        let formatted = StockQuote.formattedDelta(amount: yearlyDelta.amount, percent: yearlyDelta.percent)
+        XCTAssertEqual(formatted.amount, "-25,034.00")
     }
 }
 

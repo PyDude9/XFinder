@@ -42,9 +42,11 @@ struct NotchStocksSetupPage: View {
 public struct NotchStocksPage: View {
     @ObservedObject public var viewModel: StocksViewModel
     public var embedsInIsland: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isSearchFieldFocused: Bool
     @State private var expandedAssetID: String?
     @State private var hoveredAssetID: String?
+    @State private var scrubbedPoint: StockPricePoint?
 
     public init(viewModel: StocksViewModel, embedsInIsland: Bool = true) {
         self.viewModel = viewModel
@@ -228,15 +230,35 @@ public struct NotchStocksPage: View {
     }
 
     private func readyBody(rows: [String: StocksRowState], isNarrow: Bool) -> some View {
-        ScrollView {
-            VStack(spacing: 3) {
-                ForEach(viewModel.watchlist) { asset in
-                    let row = rows[asset.id] ?? .loading
-                    watchlistRow(asset: asset, row: row, isNarrow: isNarrow)
-                    if expandedAssetID == asset.id {
-                        detailPanel(asset: asset, rowState: row, compact: isNarrow)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(viewModel.watchlist) { asset in
+                        let row = rows[asset.id] ?? .loading
+                        watchlistRow(asset: asset, row: row, isNarrow: isNarrow)
+                            .id(asset.id)
+                        if expandedAssetID == asset.id {
+                            detailPanel(asset: asset, rowState: row, compact: isNarrow)
+                                .id("detail-\(asset.id)")
+                                .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
+                        }
                     }
                 }
+            }
+            .onChange(of: expandedAssetID) { _, newID in
+                scrubbedPoint = nil
+                guard let newID else { return }
+                let target = "detail-\(newID)"
+                if reduceMotion {
+                    proxy.scrollTo(target, anchor: .bottom)
+                } else {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(target, anchor: .bottom)
+                    }
+                }
+            }
+            .onChange(of: viewModel.selectedRange) { _, _ in
+                scrubbedPoint = nil
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -245,11 +267,20 @@ public struct NotchStocksPage: View {
     private static let appleGreen = Color(red: 0.19, green: 0.82, blue: 0.35)
     private static let appleRed = Color(red: 1.0, green: 0.27, blue: 0.23)
 
+    private static func preferredSparklineSeries(for quote: StockQuote?) -> [StockPricePoint] {
+        guard let quote else { return [] }
+        for range in [StockChartRange.oneYear, .threeMonths, .oneMonth, .oneWeek, .oneDay] {
+            let series = quote.series(for: range)
+            if series.count >= 2 { return series }
+        }
+        return []
+    }
+
     private func watchlistRow(asset: StockAssetDescriptor, row: StocksRowState, isNarrow: Bool) -> some View {
         let quote = row.quote
         let delta = quote?.changeAmount
         let deltaTint: Color = delta.map { $0 == 0 ? .secondary : ($0 > 0 ? Self.appleGreen : Self.appleRed) } ?? .secondary
-        let points = quote?.series(for: .oneWeek) ?? []
+        let points = Self.preferredSparklineSeries(for: quote)
         let chartTint: Color = Self.seriesTint(for: points, fallback: deltaTint)
         let expanded = expandedAssetID == asset.id
         let hovered = hoveredAssetID == asset.id
@@ -257,7 +288,13 @@ public struct NotchStocksPage: View {
         return HStack(spacing: 8) {
             Button {
                 viewModel.selectedAssetId = asset.id
-                expandedAssetID = expanded ? nil : asset.id
+                if reduceMotion {
+                    expandedAssetID = expanded ? nil : asset.id
+                } else {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        expandedAssetID = expanded ? nil : asset.id
+                    }
+                }
             } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -273,7 +310,12 @@ public struct NotchStocksPage: View {
 
                     if points.count >= 2 {
                         StockSparklineView(points: points, tint: chartTint, interactive: false)
-                            .frame(height: 22)
+                            .frame(height: 24)
+                            .accessibilityHidden(true)
+                    } else if case .loading = row {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(Color.white.opacity(0.08))
+                            .frame(height: 12)
                             .accessibilityHidden(true)
                     } else {
                         Spacer(minLength: 4)
@@ -306,12 +348,17 @@ public struct NotchStocksPage: View {
                             Text(L10n.t(pres.titleKey))
                                 .font(.caption2).foregroundStyle(.orange)
                         } else {
-                            Text(L10n.t("Đang tải...")).font(.caption2).foregroundStyle(.secondary)
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(Color.white.opacity(0.12))
+                                .frame(width: 48, height: 10)
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(Color.white.opacity(0.08))
+                                .frame(width: 38, height: 10)
                         }
                     }
                     .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, minHeight: 34)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -377,11 +424,12 @@ public struct NotchStocksPage: View {
 
     private func detailPanel(asset: StockAssetDescriptor, rowState: StocksRowState, compact: Bool) -> some View {
         let quote = rowState.quote
-        let deltaPct = quote?.formattedChangePercent()
-        let deltaAmt = quote?.formattedChangeAmount()
-        let isPositive = (quote?.changeAmount ?? 0) >= 0
+        let activeRange = viewModel.selectedRange
+        let points = quote?.series(for: activeRange) ?? []
+        let activeScrub = scrubbedPoint
+        let periodDelta = quote?.periodChange(for: activeRange, to: activeScrub?.price)
+        let isPositive = (periodDelta?.amount ?? quote?.changeAmount ?? 0) >= 0
         let deltaTint: Color = isPositive ? Self.appleGreen : Self.appleRed
-        let points = quote?.series(for: viewModel.selectedRange) ?? []
         let chartTint = Self.seriesTint(for: points, fallback: deltaTint)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -398,22 +446,34 @@ public struct NotchStocksPage: View {
                             .lineLimit(1)
                     }
                     if let quote {
-                        Text("\(viewModel.sessionBadgeText(for: quote)) · \(viewModel.changeBasisText(for: quote))")
+                        let subtitle: String = {
+                            if let scrub = activeScrub {
+                                return scrubTimestamp(scrub.timestamp, range: activeRange, timeZone: asset.timeZone)
+                            }
+                            if activeRange == .oneDay {
+                                return "\(viewModel.sessionBadgeText(for: quote)) · \(viewModel.changeBasisText(for: quote))"
+                            }
+                            return "\(L10n.t(activeRange.periodLabelKey)) · \(viewModel.sessionBadgeText(for: quote))"
+                        }()
+                        Text(subtitle)
                             .font(.system(size: 10, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(activeScrub != nil ? .white.opacity(0.75) : .white.opacity(0.55))
+                            .monospacedDigit()
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
                 if let quote {
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text(quote.formattedPrice())
+                        let displayPrice = activeScrub.map { quote.formattedPrice($0.price) } ?? quote.formattedPrice()
+                        Text(displayPrice)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                             .lineLimit(1)
-                        if let deltaPct {
-                            Text("\(deltaAmt ?? "") (\(deltaPct))")
+                        if let pd = periodDelta {
+                            let formatted = StockQuote.formattedDelta(amount: pd.amount, percent: pd.percent)
+                            Text("\(formatted.amount) (\(formatted.percent))")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(deltaTint)
                                 .monospacedDigit()
@@ -431,13 +491,21 @@ public struct NotchStocksPage: View {
                 HStack(spacing: 2) {
                     ForEach(viewModel.availableRanges) { r in
                         let active = viewModel.selectedRange == r
-                        Button { viewModel.selectedRange = r } label: {
+                        Button {
+                            if reduceMotion {
+                                viewModel.selectedRange = r
+                            } else {
+                                withAnimation(.easeInOut(duration: 0.14)) {
+                                    viewModel.selectedRange = r
+                                }
+                            }
+                        } label: {
                             Text(r.rawValue)
                                 .font(.system(size: 10, weight: active ? .semibold : .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(active ? .white : .white.opacity(0.62))
                                 .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
+                                .padding(.vertical, 2.5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                                         .fill(Color.white.opacity(active ? 0.18 : 0))
@@ -471,15 +539,19 @@ public struct NotchStocksPage: View {
                     points: points,
                     tint: chartTint,
                     interactive: true,
-                    range: viewModel.selectedRange,
-                    currency: asset.kind == .index ? nil : asset.currency
+                    range: activeRange,
+                    currency: asset.kind == .index ? nil : asset.currency,
+                    timeZone: asset.timeZone,
+                    onScrub: { point in
+                        scrubbedPoint = point
+                    }
                 )
-                .frame(height: compact ? 68 : 84)
+                .frame(height: compact ? 86 : 112)
             } else {
                 Text(L10n.t("Chưa có dữ liệu biểu đồ cho kỳ này"))
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.5))
-                    .frame(maxWidth: .infinity, minHeight: compact ? 36 : 44, alignment: .center)
+                    .frame(maxWidth: .infinity, minHeight: compact ? 44 : 56, alignment: .center)
             }
 
             let sourceLabel = quote.map { viewModel.sourceDisplayName(for: $0) } ?? viewModel.coordinator.attribution.serviceName
@@ -497,6 +569,17 @@ public struct NotchStocksPage: View {
             RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
         )
+    }
+
+    private func scrubTimestamp(_ date: Date, range: StockChartRange, timeZone: TimeZone) -> String {
+        switch range {
+        case .oneDay:
+            return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: timeZone))
+        case .oneWeek:
+            return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: timeZone))
+        case .oneMonth, .threeMonths, .oneYear:
+            return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: timeZone))
+        }
     }
 
     private func quoteDate(_ quote: StockQuote) -> String {
@@ -623,8 +706,10 @@ private struct StockSparklineView: View {
     let points: [StockPricePoint]
     let tint: Color
     var interactive: Bool = false
-    var range: StockChartRange = .oneWeek
+    var range: StockChartRange = .oneYear
     var currency: String? = nil
+    var timeZone: TimeZone = TimeZone(identifier: "America/New_York") ?? .current
+    var onScrub: ((StockPricePoint?) -> Void)? = nil
 
     @State private var hoverIndex: Int?
 
@@ -634,10 +719,11 @@ private struct StockSparklineView: View {
         let minVal = values.min() ?? 0
         let maxVal = values.max() ?? 1
         let span = max(0.0001, maxVal - minVal)
-        let midVal = minVal + span * 0.5
+        let upperMid = minVal + span * 0.667
+        let lowerMid = minVal + span * 0.333
 
-        VStack(alignment: .leading, spacing: interactive ? 3 : 0) {
-            HStack(spacing: interactive ? 7 : 0) {
+        HStack(alignment: .top, spacing: interactive ? 8 : 0) {
+            VStack(alignment: .leading, spacing: interactive ? 4 : 0) {
                 GeometryReader { geo in
                     let w = max(1, geo.size.width)
                     let h = max(1, geo.size.height)
@@ -656,15 +742,15 @@ private struct StockSparklineView: View {
                     let baselineY = coords.first?.y ?? (topPad + plotH / 2)
 
                     ZStack(alignment: .topLeading) {
-                        // Subtle Apple Stocks hairline gridlines (expanded chart only)
+                        // Subtle Apple Stocks 4-level hairline gridlines (expanded chart only)
                         if interactive {
                             Path { p in
-                                for frac in [CGFloat(0.0), 0.5, 1.0] {
+                                for frac in [CGFloat(0.0), 0.333, 0.667, 1.0] {
                                     let y = topPad + frac * plotH
                                     p.move(to: CGPoint(x: 0, y: y))
                                     p.addLine(to: CGPoint(x: w, y: y))
                                 }
-                                for frac in [CGFloat(0.333), 0.666] {
+                                for frac in [CGFloat(0.333), 0.667] {
                                     let x = w * frac
                                     p.move(to: CGPoint(x: x, y: topPad))
                                     p.addLine(to: CGPoint(x: x, y: topPad + plotH))
@@ -673,7 +759,7 @@ private struct StockSparklineView: View {
                             .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
                         }
 
-                        // Apple Stocks dotted/dashed opening reference baseline
+                        // Apple Stocks dotted opening reference baseline
                         Path { p in
                             p.move(to: CGPoint(x: 0, y: baselineY))
                             p.addLine(to: CGPoint(x: w, y: baselineY))
@@ -707,22 +793,27 @@ private struct StockSparklineView: View {
                             )
                         )
 
-                        // Interactive hover crosshair scrub
+                        // Interactive hover crosshair scrub (header displays live price + delta + date)
                         if interactive, let idx = hoverIndex, coords.indices.contains(idx), points.indices.contains(idx) {
                             let pt = coords[idx]
                             Path { p in
                                 p.move(to: CGPoint(x: pt.x, y: 0))
                                 p.addLine(to: CGPoint(x: pt.x, y: h))
+                                p.move(to: CGPoint(x: 0, y: pt.y))
+                                p.addLine(to: CGPoint(x: w, y: pt.y))
                             }
-                            .stroke(Color.white.opacity(0.35), lineWidth: 0.75)
+                            .stroke(Color.white.opacity(0.28), lineWidth: 0.75)
+
+                            Circle()
+                                .fill(tint.opacity(0.28))
+                                .frame(width: 14, height: 14)
+                                .position(pt)
 
                             Circle()
                                 .fill(tint)
-                                .frame(width: 6, height: 6)
-                                .overlay(Circle().stroke(Color.white, lineWidth: 1.25))
+                                .frame(width: 6.5, height: 6.5)
+                                .overlay(Circle().stroke(Color.white, lineWidth: 1.3))
                                 .position(pt)
-
-                            scrubCallout(for: points[idx], at: pt.x, totalWidth: w)
                         }
                     }
                     .contentShape(Rectangle())
@@ -732,80 +823,75 @@ private struct StockSparklineView: View {
                         case .active(let loc):
                             let ratio = min(1, max(0, loc.x / w))
                             let idx = Int((ratio * CGFloat(coords.count - 1)).rounded())
-                            hoverIndex = min(coords.count - 1, max(0, idx))
+                            let clamped = min(coords.count - 1, max(0, idx))
+                            if hoverIndex != clamped {
+                                hoverIndex = clamped
+                                onScrub?(points[clamped])
+                            }
                         case .ended:
                             hoverIndex = nil
+                            onScrub?(nil)
                         }
                     }
                 }
 
-                // Right-side Y-axis price ticks (Apple Stocks style)
-                if interactive {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(Self.compactBound(maxVal, currency: currency))
+                // Bottom X-axis aligned directly under the plot width (no hardcoded trailing guess)
+                if interactive, points.count >= 2 {
+                    let first = points[0]
+                    let second = points[points.count / 3]
+                    let third = points[(points.count * 2) / 3]
+                    let last = points[points.count - 1]
+                    HStack {
+                        Text(axisDateLabel(first.timestamp))
                         Spacer(minLength: 0)
-                        Text(Self.compactBound(midVal, currency: currency))
+                        Text(axisDateLabel(second.timestamp))
                         Spacer(minLength: 0)
-                        Text(Self.compactBound(minVal, currency: currency))
+                        Text(axisDateLabel(third.timestamp))
+                        if range != .oneYear {
+                            Spacer(minLength: 0)
+                            Text(axisDateLabel(last.timestamp))
+                        }
                     }
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 8.5, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.48))
-                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(.white.opacity(0.45))
                 }
             }
 
-            // Bottom X-axis date/time labels (Apple Stocks style)
-            if interactive, let first = points.first, let last = points.last {
-                let mid = points[points.count / 2]
-                HStack {
-                    Text(axisDateLabel(first.timestamp))
+            // Right-side 4-level Y-axis price ticks (Apple Stocks style)
+            if interactive {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(Self.compactBound(maxVal, currency: currency))
                     Spacer(minLength: 0)
-                    Text(axisDateLabel(mid.timestamp))
+                    Text(Self.compactBound(upperMid, currency: currency))
                     Spacer(minLength: 0)
-                    Text(axisDateLabel(last.timestamp))
+                    Text(Self.compactBound(lowerMid, currency: currency))
+                    Spacer(minLength: 0)
+                    Text(Self.compactBound(minVal, currency: currency))
                 }
-                .font(.system(size: 8.5, weight: .medium))
+                .font(.system(size: 9, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.42))
-                .padding(.trailing, 42)
+                .foregroundStyle(.white.opacity(0.48))
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.bottom, 14)
             }
         }
     }
 
     private func axisDateLabel(_ date: Date) -> String {
+        var style: Date.FormatStyle
         switch range {
         case .oneDay:
-            return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+            style = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute()
         case .oneWeek, .oneMonth:
-            return date.formatted(.dateTime.month(.abbreviated).day())
+            style = Date.FormatStyle.dateTime.month(.abbreviated).day()
         case .threeMonths:
-            return date.formatted(.dateTime.month(.abbreviated))
+            style = Date.FormatStyle.dateTime.month(.abbreviated)
+        case .oneYear:
+            style = Date.FormatStyle.dateTime.month(.wide)
         }
-    }
-
-    private func scrubCallout(for point: StockPricePoint, at x: CGFloat, totalWidth: CGFloat) -> some View {
-        let timeText = range == .oneDay
-            ? point.timestamp.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
-            : point.timestamp.formatted(.dateTime.month(.abbreviated).day())
-        let label = "\(Self.compactBound(point.price, currency: currency)) · \(timeText)"
-        let clampedX = min(max(52, x), max(52, totalWidth - 52))
-        return Text(label)
-            .font(.system(size: 9.5, weight: .semibold))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Color.black.opacity(0.86))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.6)
-                    )
-            )
-            .fixedSize()
-            .position(x: clampedX, y: 10)
+        style.timeZone = timeZone
+        return date.formatted(style)
     }
 
     private static func coordinates(

@@ -19690,6 +19690,22 @@
     "Quản lý": {
       "en": "Manage",
       "scope": "sentence"
+    },
+    "1 tuần qua": {
+      "en": "Past Week",
+      "scope": "sentence"
+    },
+    "1 tháng qua": {
+      "en": "Past Month",
+      "scope": "sentence"
+    },
+    "3 tháng qua": {
+      "en": "Past 3 Months",
+      "scope": "sentence"
+    },
+    "1 năm qua": {
+      "en": "Past Year",
+      "scope": "sentence"
     }
   }
 }

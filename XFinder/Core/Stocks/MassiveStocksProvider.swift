@@ -128,7 +128,7 @@ struct MassiveStocksProvider: StocksProvider {
 /// Used automatically when no paid Massive API key is configured so Stocks & charts work out of the box.
 struct YahooFinanceStocksProvider: StocksProvider {
     let id = "yahoo-chart"
-    let supportedRanges: [StockChartRange] = [.oneDay, .oneWeek, .oneMonth, .threeMonths]
+    let supportedRanges: [StockChartRange] = [.oneDay, .oneWeek, .oneMonth, .threeMonths, .oneYear]
     var attribution: StocksProviderAttribution {
         .init(providerId: id, serviceName: "Yahoo Finance", noticeKey: "Giá tham khảo miễn phí")
     }
@@ -154,15 +154,25 @@ struct YahooFinanceStocksProvider: StocksProvider {
     func fetchQuotes(for assets: [StockAssetDescriptor]) async throws -> StocksBatchResult {
         var quotes: [String: StockQuote] = [:]
         var errors: [String: StocksError] = [:]
-        for asset in assets {
-            try Task.checkCancellation()
-            do {
-                quotes[asset.id] = try await quote(for: asset)
-            } catch let error as StocksError {
-                errors[asset.id] = error
-            } catch let error as URLError {
-                if error.code == .cancelled { throw CancellationError() }
-                errors[asset.id] = error.code == .timedOut ? .timeout : .networkUnavailable
+        try await withThrowingTaskGroup(of: (String, Result<StockQuote, StocksError>).self) { group in
+            for asset in assets {
+                group.addTask {
+                    try Task.checkCancellation()
+                    do {
+                        return (asset.id, .success(try await self.quote(for: asset)))
+                    } catch let error as StocksError {
+                        return (asset.id, .failure(error))
+                    } catch let error as URLError {
+                        if error.code == .cancelled { throw CancellationError() }
+                        return (asset.id, .failure(error.code == .timedOut ? .timeout : .networkUnavailable))
+                    }
+                }
+            }
+            for try await (id, outcome) in group {
+                switch outcome {
+                case .success(let q): quotes[id] = q
+                case .failure(let e): errors[id] = e
+                }
             }
         }
         return StocksBatchResult(quotes: quotes, errorsByAssetId: errors)
@@ -180,30 +190,36 @@ struct YahooFinanceStocksProvider: StocksProvider {
             throw StocksError.symbolNotFound(asset.shortTicker)
         }
 
-        async let dailyTask = fetchChart(ticker: ticker, range: "3mo", interval: "1d")
-        async let intradayTask = try? fetchChart(ticker: ticker, range: "1d", interval: "15m")
+        async let yearlyTask = fetchChart(ticker: ticker, range: "1y", interval: "1d")
+        async let weeklyTask = try? fetchChart(ticker: ticker, range: "5d", interval: "1h")
+        async let intradayTask = try? fetchChart(ticker: ticker, range: "1d", interval: "5m")
 
-        let daily = try await dailyTask
+        let yearly = try await yearlyTask
+        let weekly = await weeklyTask
         let intraday = await intradayTask
         let fetchedAt = now()
 
-        let dailyPoints = Self.extractPoints(from: daily)
+        let yearlyPoints = Self.extractPoints(from: yearly)
+        let weeklyPoints = weekly.map(Self.extractPoints(from:)) ?? []
         let intradayPoints = intraday.map(Self.extractPoints(from:)) ?? []
-        guard let lastDaily = dailyPoints.last ?? intradayPoints.last else {
+        guard let lastDaily = yearlyPoints.last ?? weeklyPoints.last ?? intradayPoints.last else {
             throw StocksError.invalidData
         }
 
-        let livePrice = intraday?.meta.regularMarketPrice ?? daily.meta.regularMarketPrice ?? lastDaily.price
+        let livePrice = intraday?.meta.regularMarketPrice
+            ?? weekly?.meta.regularMarketPrice
+            ?? yearly.meta.regularMarketPrice
+            ?? lastDaily.price
         let previousClose = intraday?.meta.chartPreviousClose
             ?? intraday?.meta.previousClose
-            ?? daily.meta.regularMarketPreviousClose
-            ?? dailyPoints.dropLast().last?.price
+            ?? yearly.meta.regularMarketPreviousClose
+            ?? yearlyPoints.dropLast().last?.price
 
         let quotedAt: Date = {
-            if let t = intraday?.meta.regularMarketTime ?? daily.meta.regularMarketTime {
+            if let t = intraday?.meta.regularMarketTime ?? weekly?.meta.regularMarketTime ?? yearly.meta.regularMarketTime {
                 return Date(timeIntervalSince1970: t)
             }
-            return intradayPoints.last?.timestamp ?? lastDaily.timestamp
+            return intradayPoints.last?.timestamp ?? weeklyPoints.last?.timestamp ?? lastDaily.timestamp
         }()
 
         var calendar = Calendar(identifier: .gregorian)
@@ -211,17 +227,27 @@ struct YahooFinanceStocksProvider: StocksProvider {
         let anchor = lastDaily.timestamp
         let weekCutoff = calendar.date(byAdding: .day, value: -7, to: anchor) ?? anchor
         let monthCutoff = calendar.date(byAdding: .day, value: -31, to: anchor) ?? anchor
+        let threeMonthCutoff = calendar.date(byAdding: .day, value: -92, to: anchor) ?? anchor
 
-        var seriesByRange: [StockChartRange: [StockPricePoint]] = [
-            .oneWeek: dailyPoints.filter { $0.timestamp >= weekCutoff },
-            .oneMonth: dailyPoints.filter { $0.timestamp >= monthCutoff },
-            .threeMonths: dailyPoints,
+        let weekSeries = weeklyPoints.count >= 4 ? weeklyPoints : yearlyPoints.filter { $0.timestamp >= weekCutoff }
+        let daySeries: [StockPricePoint] = {
+            if intradayPoints.count >= 4 { return intradayPoints }
+            if weeklyPoints.count >= 4 {
+                let dayCutoff = calendar.date(byAdding: .hour, value: -24, to: weeklyPoints.last!.timestamp) ?? weeklyPoints.last!.timestamp
+                let recent = weeklyPoints.filter { $0.timestamp >= dayCutoff }
+                if recent.count >= 2 { return recent }
+            }
+            if intradayPoints.count >= 2 { return intradayPoints }
+            return Array(yearlyPoints.suffix(2))
+        }()
+
+        let seriesByRange: [StockChartRange: [StockPricePoint]] = [
+            .oneDay: daySeries,
+            .oneWeek: weekSeries,
+            .oneMonth: yearlyPoints.filter { $0.timestamp >= monthCutoff },
+            .threeMonths: yearlyPoints.filter { $0.timestamp >= threeMonthCutoff },
+            .oneYear: yearlyPoints,
         ]
-        if intradayPoints.count >= 2 {
-            seriesByRange[.oneDay] = intradayPoints
-        } else {
-            seriesByRange[.oneDay] = Array(dailyPoints.suffix(2))
-        }
 
         return StockQuote(
             asset: asset,
