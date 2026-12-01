@@ -16455,6 +16455,30 @@
       "en": "Filter by ",
       "scope": "fragment"
     },
+    "Cài hook vào ~/.gemini/config/hooks.json": {
+      "en": "Install hook in ~/.gemini/config/hooks.json",
+      "scope": "sentence"
+    },
+    "Cài hook = thêm nhóm \"xfinder-status\" vào ~/.gemini/config/hooks.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi trạng thái PreInvocation, PreToolUse, PostToolUse, PostInvocation và Stop theo thời gian thực.": {
+      "en": "Installing the hook adds an \"xfinder-status\" group to ~/.gemini/config/hooks.json (with a backup next to it, leaving other tools' hooks untouched) to track PreInvocation, PreToolUse, PostToolUse, PostInvocation, and Stop in real time.",
+      "scope": "sentence"
+    },
+    "Đã cài hook Antigravity.": {
+      "en": "Antigravity hook installed.",
+      "scope": "sentence"
+    },
+    "Cursor tự đọc hook của Claude Code (~/.claude/settings.json). Khi bạn cài hook Claude Code ở trên, XFinder tự tách các phiên Cursor thành biểu tượng riêng để theo dõi trạng thái đang chạy / xong lượt.": {
+      "en": "Cursor automatically reads Claude Code's hook (~/.claude/settings.json). Once Claude Code's hook is installed above, XFinder separates Cursor sessions under their own icon to track running and finished turns.",
+      "scope": "sentence"
+    },
+    "Đang nhận sự kiện qua hook ~/.claude/settings.json.": {
+      "en": "Receiving events through ~/.claude/settings.json.",
+      "scope": "sentence"
+    },
+    "Cài hook Claude Code ở trên để theo dõi phiên Cursor.": {
+      "en": "Install the Claude Code hook above to track Cursor sessions.",
+      "scope": "sentence"
+    },
     "Kết quả chưa đầy đủ": {
       "en": "Partial Results",
       "scope": "sentence"

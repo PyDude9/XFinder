@@ -13,6 +13,9 @@ struct AIAgentsDetailView: View {
     // P5a — Codex
     @State private var codexHookStatus: AgentSessionMonitor.HookStatus = .notInstalled
     @State private var codexNotice: String?
+    // Antigravity hooks (~/.gemini/config/hooks.json)
+    @State private var antigravityHookStatus: AgentSessionMonitor.HookStatus = .notInstalled
+    @State private var antigravityHookNotice: String?
     @State private var lastEventAt: [AgentKind: Date] = [:]
     @State private var otherPermissionHooks: [AgentKind: Int] = [:]
     // P5b — OpenCode
@@ -74,6 +77,7 @@ struct AIAgentsDetailView: View {
                 crewSection
                 sessionsSection
                 codexSection
+                antigravitySection
                 openCodeSection
                 cursorSection
                 notifySection
@@ -98,6 +102,7 @@ struct AIAgentsDetailView: View {
         let m = AgentSessionMonitor.shared
         hookStatus = m.hookStatus(for: .claude)
         codexHookStatus = m.hookStatus(for: .codex)
+        antigravityHookStatus = m.hookStatus(for: .antigravity)
         lastEventAt = m.lastEventAt
         otherPermissionHooks = Dictionary(uniqueKeysWithValues: AgentSessionMonitor.hookAgents.map { ($0, m.otherPermissionHookCount(for: $0)) })
         openCodeState = OpenCodeMonitor.shared.state
@@ -109,11 +114,16 @@ struct AIAgentsDetailView: View {
     private var cursorSection: some View {
         SettingsSection(
             title: "Cursor",                          // a product name, identical in both languages
-            footer: L10n.t("Đo trên máy này (14/10/2026): cursor-agent 2025.09.17 chưa đăng nhập, không có ứng dụng Cursor. Theo tài liệu hook của Cursor, hook chỉ được hỏi TRƯỚC khi Cursor hiện câu hỏi duyệt — không có sự kiện nào báo lúc Cursor đang chờ bạn — và bản CLI chỉ nối một phần các sự kiện. Vì vậy notch không thể hiện thẻ duyệt cho Cursor một cách trung thực.")
+            footer: L10n.t("Cursor tự đọc hook của Claude Code (~/.claude/settings.json). Khi bạn cài hook Claude Code ở trên, XFinder tự tách các phiên Cursor thành biểu tượng riêng để theo dõi trạng thái đang chạy / xong lượt.")
         ) {
-            Text(L10n.t("Chưa hỗ trợ."))
-                .font(XFinderTokens.Font.row).foregroundColor(.secondary)
-                .settingsRow()
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                Text(hookStatus == .installed
+                     ? L10n.t("Đang nhận sự kiện qua hook ~/.claude/settings.json.")
+                     : L10n.t("Cài hook Claude Code ở trên để theo dõi phiên Cursor."))
+                    .font(XFinderTokens.Font.row).foregroundColor(.secondary)
+                lastEventLine(.cursor)
+            }
+            .settingsRow()
         }
     }
 
@@ -790,6 +800,43 @@ struct AIAgentsDetailView: View {
             }
             .settingsRow()
         }
+    }
+
+    private var antigravitySection: some View {
+        SettingsSection(
+            title: "Antigravity",                     // a product name, identical in both languages
+            footer: L10n.t("Cài hook = thêm nhóm \"xfinder-status\" vào ~/.gemini/config/hooks.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi trạng thái PreInvocation, PreToolUse, PostToolUse, PostInvocation và Stop theo thời gian thực.")
+        ) {
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Text(L10n.t("Trạng thái hook: ")).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                    Text(statusText(antigravityHookStatus, file: "~/.gemini/config/hooks.json")).font(XFinderTokens.Font.caption)
+                    Spacer()
+                    if antigravityHookStatus == .installed {
+                        Button(L10n.t("Gỡ hook")) { changeAntigravityHook(install: false) }.controlSize(.small)
+                    } else {
+                        Button(L10n.t("Cài hook vào ~/.gemini/config/hooks.json")) { changeAntigravityHook(install: true) }.controlSize(.small)
+                    }
+                }
+                if let antigravityHookNotice {
+                    Text(antigravityHookNotice).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                lastEventLine(.antigravity)
+            }
+            .settingsRow()
+        }
+    }
+
+    private func changeAntigravityHook(install: Bool) {
+        do {
+            if install { try AgentSessionMonitor.shared.installHook(for: .antigravity) } else { try AgentSessionMonitor.shared.removeHook(for: .antigravity) }
+            antigravityHookNotice = install ? L10n.t("Đã cài hook Antigravity.") : L10n.t("Đã gỡ hook.")
+        } catch {
+            antigravityHookNotice = "\(L10n.t("Không đổi được hook: "))\(error)"
+        }
+        refreshHookStates()
+        NotchSurfaceController.shared.applySettings()
     }
 
     private func statusText(_ s: AgentSessionMonitor.HookStatus, file: String) -> String {

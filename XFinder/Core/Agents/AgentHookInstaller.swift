@@ -34,11 +34,19 @@ enum AgentHookInstaller {
         ("PreToolUse", 10), ("PostToolUse", 10), ("PermissionRequest", 3600),
         ("Stop", 10), ("Interrupt", 3),
     ]
+    /// Antigravity hooks (`~/.gemini/config/hooks.json`, measured 2026-12-01): lives under its own top-level
+    /// group key `"xfinder-status"` alongside `"orca-status"` so other tools' hooks are never touched.
+    static let antigravityGroupKey = "xfinder-status"
+    static let antigravityEvents: [(name: String, timeout: Int)] = [
+        ("PreInvocation", 10), ("PostInvocation", 10), ("Stop", 10),
+        ("PreToolUse", 10), ("PostToolUse", 10),
+    ]
     static func events(for agent: AgentKind) -> [(name: String, timeout: Int)] {
         switch agent {
         case .claude: return events
         case .codex: return codexEvents
-        case .opencode: return []
+        case .antigravity: return antigravityEvents
+        case .opencode, .cursor: return []
         }
     }
     static let marker = "Managed by XFinder"
@@ -46,17 +54,28 @@ enum AgentHookInstaller {
     /// The command the agent runs: the script path, single-quoted so a space in the home folder survives. Claude's
     /// command stays the bare path (the script defaults to `claude`), so a hook installed before P5 still matches;
     /// every other agent passes its name as the first argument.
-    static func command(forHookAt path: String, agent: AgentKind = .claude) -> String {
+    static func command(forHookAt path: String, agent: AgentKind = .claude, eventName: String? = nil) -> String {
         let quoted = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        return agent == .claude ? quoted : quoted + " " + agent.rawValue
+        if agent == .claude { return quoted }
+        if agent == .antigravity, let eventName {
+            return "XFINDER_AGENT_EVENT='\(eventName)' \(quoted) antigravity"
+        }
+        return quoted + " " + agent.rawValue
     }
 
     /// Is XFinder's hook registered for every event it needs? (Partial = "cần sửa", like OneNotch's "hooks need repair".)
     enum Status: Equatable { case installed, partial(missing: [String]), notInstalled }
 
     static func status(of settings: [String: Any], hookPath: String, agent: AgentKind = .claude) -> Status {
-        let hooks = settings["hooks"] as? [String: Any] ?? [:]
         let list = events(for: agent)
+        guard !list.isEmpty else { return .notInstalled }
+        if agent == .antigravity {
+            let group = settings[antigravityGroupKey] as? [String: Any] ?? [:]
+            let missing = list.map(\.name).filter { !containsAntigravity(group[$0], hookPath: hookPath) }
+            if missing.count == list.count { return .notInstalled }
+            return missing.isEmpty ? .installed : .partial(missing: missing)
+        }
+        let hooks = settings["hooks"] as? [String: Any] ?? [:]
         let missing = list.map(\.name).filter { !contains(hooks[$0], hookPath: hookPath) }
         if missing.count == list.count { return .notInstalled }
         return missing.isEmpty ? .installed : .partial(missing: missing)
@@ -65,6 +84,20 @@ enum AgentHookInstaller {
     /// `settings` with XFinder's entry present once for every event — existing entries (ours or others') are kept.
     static func merged(_ settings: [String: Any], hookPath: String, agent: AgentKind = .claude) -> [String: Any] {
         var out = settings
+        if agent == .antigravity {
+            var group: [String: Any] = [:]
+            for (name, timeout) in antigravityEvents {
+                let cmd = command(forHookAt: hookPath, agent: .antigravity, eventName: name)
+                let handler: [String: Any] = ["type": "command", "command": cmd, "timeout": timeout]
+                if name == "PreToolUse" || name == "PostToolUse" {
+                    group[name] = [["matcher": "*", "hooks": [handler]]]
+                } else {
+                    group[name] = [handler]
+                }
+            }
+            out[antigravityGroupKey] = group
+            return out
+        }
         var hooks = out["hooks"] as? [String: Any] ?? [:]
         for (name, timeout) in events(for: agent) {
             var list = hooks[name] as? [[String: Any]] ?? []
@@ -82,6 +115,10 @@ enum AgentHookInstaller {
     /// dropped from `hooks`, and an empty `hooks` object is dropped from the settings.
     static func removed(_ settings: [String: Any], hookPath: String) -> [String: Any] {
         var out = settings
+        if let group = out[antigravityGroupKey] as? [String: Any],
+           group.values.contains(where: { containsAntigravity($0, hookPath: hookPath) }) {
+            out.removeValue(forKey: antigravityGroupKey)
+        }
         guard var hooks = out["hooks"] as? [String: Any] else { return out }
         for (name, value) in hooks {
             guard let list = value as? [[String: Any]] else { continue }
@@ -96,6 +133,14 @@ enum AgentHookInstaller {
         }
         if hooks.isEmpty { out.removeValue(forKey: "hooks") } else { out["hooks"] = hooks }
         return out
+    }
+
+    private static func containsAntigravity(_ value: Any?, hookPath: String) -> Bool {
+        guard let list = value as? [[String: Any]] else { return false }
+        return list.contains { entry in
+            if isOurs(entry, hookPath: hookPath) { return true }
+            return (entry["hooks"] as? [[String: Any]] ?? []).contains { isOurs($0, hookPath: hookPath) }
+        }
     }
 
     /// How many OTHER tools' PermissionRequest handlers sit in the same file. Claude Code runs matching hooks in

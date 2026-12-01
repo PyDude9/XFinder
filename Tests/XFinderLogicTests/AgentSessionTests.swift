@@ -379,6 +379,55 @@ extension AgentSessionTests {
         XCTAssertEqual(wing.activity, .waiting)
         XCTAssertEqual(wing.perAgent.first?.activity, .waiting)
     }
+
+    func testAntigravityAndCursorEventsNormalizeAndIdleSessionsAgeOutAfter12Hours() throws {
+        // Antigravity PreInvocation / PostInvocation via env.event_hint & conversation_id
+        let agyStart = """
+        {"received_at":"2026-12-01T08:00:00Z","agent":"antigravity","env":{"ppid":999,"event_hint":"PreInvocation","conversation_id":"conv-agy-1","pwd":"/Users/wolong/github/XFinder"},"payload":{}}
+        """
+        let evAgy = try XCTUnwrap(AgentEvents.parse(line: agyStart))
+        XCTAssertEqual(evAgy.agent, .antigravity)
+        XCTAssertEqual(evAgy.name, .userPromptSubmit)
+        XCTAssertEqual(evAgy.sessionID, "conv-agy-1")
+        XCTAssertEqual(evAgy.cwd, "/Users/wolong/github/XFinder")
+        XCTAssertEqual(evAgy.terminal.bundleID, "com.google.antigravity")
+
+        // Cursor event arriving through ~/.claude/settings.json with lowercase event + workspace_roots
+        let cursorLine = """
+        {"received_at":"2026-12-01T08:01:00Z","agent":"claude","env":{"ppid":888,"bundle_id":"com.todesktop.230313mzl4w4u92"},"payload":{"session_id":"cur-1","hook_event_name":"beforeSubmitPrompt","cursor_version":"3.32.10","workspace_roots":["/Users/wolong/github/XFinder"]}}
+        """
+        let evCur = try XCTUnwrap(AgentEvents.parse(line: cursorLine))
+        XCTAssertEqual(evCur.agent, .cursor)
+        XCTAssertEqual(evCur.name, .userPromptSubmit)
+        XCTAssertEqual(evCur.cwd, "/Users/wolong/github/XFinder")
+
+        let cursorStop = """
+        {"received_at":"2026-12-01T08:02:00Z","agent":"claude","env":{"ppid":888,"bundle_id":"com.todesktop.230313mzl4w4u92"},"payload":{"session_id":"cur-1","hook_event_name":"stop","cursor_version":"3.32.10"}}
+        """
+        let evCurStop = try XCTUnwrap(AgentEvents.parse(line: cursorStop))
+        XCTAssertEqual(evCurStop.agent, .cursor)
+        XCTAssertEqual(evCurStop.name, .stop)
+
+        // Antigravity hooks.json installer preserves existing groups like "orca-status"
+        let hookPath = "/Users/wolong/Library/Application Support/XFinder/Agents/antigravity/bin/xfinder-agent-hook.zsh"
+        let existing: [String: Any] = ["orca-status": ["Stop": [["type": "command", "command": "orca"]]]]
+        let merged = AgentHookInstaller.merged(existing, hookPath: hookPath, agent: .antigravity)
+        XCTAssertNotNil(merged["orca-status"], "other tool's group must stay untouched")
+        XCTAssertEqual(AgentHookInstaller.status(of: merged, hookPath: hookPath, agent: .antigravity), .installed)
+        let removed = AgentHookInstaller.removed(merged, hookPath: hookPath)
+        XCTAssertNotNil(removed["orca-status"])
+        XCTAssertEqual(AgentHookInstaller.status(of: removed, hookPath: hookPath, agent: .antigravity), .notInstalled)
+
+        // 12-hour idle cap ages out waitingForInput even while host daemon PID stays alive
+        let idleTime = Date(timeIntervalSince1970: 100_000)
+        let evStop = AgentEvents.Event(receivedAt: idleTime, name: .stop, rawName: "Stop", sessionID: "old-codex",
+                                       agentPID: 12345, terminal: AgentEvents.Terminal())
+        let freshList = AgentSessionRules.sessions(from: [evStop], now: idleTime.addingTimeInterval(6 * 3600), isAlive: { _ in true })
+        XCTAssertEqual(freshList.count, 1)
+        XCTAssertEqual(freshList.first?.status, .waitingForInput)
+        let agedOutList = AgentSessionRules.sessions(from: [evStop], now: idleTime.addingTimeInterval(14 * 3600), isAlive: { _ in true })
+        XCTAssertTrue(agedOutList.isEmpty, "a 14h-old Your turn session must drop off even if its daemon PID is alive")
+    }
 }
 
 extension AgentSessionTests {

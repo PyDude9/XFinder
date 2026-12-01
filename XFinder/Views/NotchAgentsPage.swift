@@ -368,7 +368,7 @@ private struct AgentRow: View {
             }
             // P9 — hand the session over to another agent (Notch Crew's "Hand off"); an ended session can be handed on too.
             Menu {
-                ForEach(AgentKind.allCases, id: \.self) { target in
+                ForEach([AgentKind.claude, .codex, .opencode], id: \.self) { target in
                     Button(target == session.agent
                            ? "\(L10n.t("Phiên mới của "))\(target.displayName)"
                            : target.displayName) {

@@ -53,7 +53,14 @@ final class AgentSessionMonitor {
     /// Codex's user-level hook file (learn.chatgpt.com/docs/hooks). `CODEX_HOME` would move it, but an app launched
     /// from the Dock never sees a shell's environment — ~/.codex is what Codex uses unless told otherwise.
     static let codexHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/hooks.json")
-    static func hookFileURL(for agent: AgentKind) -> URL { agent == .codex ? codexHooksURL : claudeSettingsURL }
+    static let antigravityHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/config/hooks.json")
+    static func hookFileURL(for agent: AgentKind) -> URL {
+        switch agent {
+        case .codex: return codexHooksURL
+        case .antigravity: return antigravityHooksURL
+        default: return claudeSettingsURL
+        }
+    }
 
     /// The agents whose hook logs are tailed.
     static let hookAgents: [AgentKind] = AgentKind.allCases.filter(\.usesHookScript)
@@ -168,11 +175,17 @@ final class AgentSessionMonitor {
         let now = Date()
         var all: [AgentEvents.Event] = []
         var seed = AgentSessionRules.ReplaySeed()           // keys carry the agent, so the tails' seeds never collide
-        for (agent, tail) in tails {
+        for (_, tail) in tails {
             all.append(contentsOf: tail.events)
             seed.byID.merge(tail.seed.byID) { a, _ in a }
             seed.order += tail.seed.order
-            if let last = tail.events.last?.receivedAt { lastEventAt[agent] = last }
+            for ev in tail.events {
+                if let existing = lastEventAt[ev.agent] {
+                    if ev.receivedAt > existing { lastEventAt[ev.agent] = ev.receivedAt }
+                } else {
+                    lastEventAt[ev.agent] = ev.receivedAt
+                }
+            }
         }
         let hooked = (running ? AgentSessionRules.sessions(from: all, seed: seed, now: now, answered: answered,
                                                           isAlive: Self.isAlive) : [])

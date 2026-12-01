@@ -88,17 +88,22 @@ enum AgentEvents {
         guard !data.isEmpty,
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let payload = obj["payload"] as? [String: Any] else { return nil }
-        let rawName = payload["hook_event_name"] as? String ?? ""
-        let sessionID = payload["session_id"] as? String ?? ""
+        let env = obj["env"] as? [String: Any] ?? [:]
+        let rawName = nonEmpty(payload["hook_event_name"]) ?? nonEmpty(env["event_hint"]) ?? ""
+        let sessionID = nonEmpty(payload["session_id"]) ?? nonEmpty(payload["conversation_id"]) ?? nonEmpty(env["conversation_id"]) ?? ""
         // P5 review: the id becomes part of a decision FILE NAME — `../` would point outside the decisions folder.
         guard isSafeSessionID(sessionID) else { return nil }
-        let env = obj["env"] as? [String: Any] ?? [:]
         let received = (obj["received_at"] as? String).flatMap(Self.timestamp(_:)) ?? Date(timeIntervalSince1970: 0)
-        var e = Event(receivedAt: received, name: Event.Name(rawValue: rawName) ?? .other, rawName: rawName, sessionID: sessionID,
+        var e = Event(receivedAt: received, name: Self.normalizedEventName(rawName), rawName: rawName, sessionID: sessionID,
                       terminal: Terminal())
         e.requestID = obj["request_id"] as? String
         if let a = obj["agent"] as? String { e.agent = AgentKind(rawValue: a) ?? .claude }
-        e.cwd = payload["cwd"] as? String
+        // Cursor reads `~/.claude/settings.json` and fires our Claude hook with `cursor_version` / Cursor bundle ID.
+        if payload["cursor_version"] != nil || nonEmpty(env["bundle_id"]) == "com.todesktop.230313mzl4w4u92" {
+            e.agent = .cursor
+        }
+        let workspaceRoot = (payload["workspace_roots"] as? [String])?.first
+        e.cwd = nonEmpty(payload["cwd"]) ?? nonEmpty(workspaceRoot) ?? nonEmpty(env["pwd"])
         e.transcriptPath = payload["transcript_path"] as? String
         e.toolName = payload["tool_name"] as? String
         e.toolInputSummary = (payload["tool_input"] as? [String: Any]).flatMap(summary(ofToolInput:))
@@ -108,13 +113,27 @@ enum AgentEvents {
         e.prompt = payload["prompt"] as? String
         e.dropped = (payload["xfinder_dropped"] as? Bool) ?? false
         if let p = env["ppid"] as? Int, p > 0 { e.agentPID = Int32(p) }
-        e.terminal = Terminal(bundleID: nonEmpty(env["bundle_id"]), termProgram: nonEmpty(env["term_program"]),
+        let defaultBundle: String? = e.agent == .antigravity ? "com.google.antigravity" : nil
+        e.terminal = Terminal(bundleID: nonEmpty(env["bundle_id"]) ?? defaultBundle, termProgram: nonEmpty(env["term_program"]),
                               tty: nonEmpty(env["tty"]), itermSession: nonEmpty(env["iterm_session"]),
                               tmuxPane: nonEmpty(env["tmux_pane"]), weztermPane: nonEmpty(env["wezterm_pane"]),
                               termSession: nonEmpty(env["term_session"]), entrypoint: nonEmpty(env["entrypoint"]),
                               kittyWindowID: nonEmpty(env["kitty_window"]), kittyListenOn: nonEmpty(env["kitty_listen_on"]),
                               tmuxEnv: nonEmpty(env["tmux"]), windowless: env["windowless"] as? String == "1")
         return e
+    }
+
+    /// Maps Antigravity (`PreInvocation`/`PostInvocation`) and Cursor (`beforeSubmitPrompt`/`stop`/tool hooks)
+    /// event names onto the canonical `Event.Name` state machine.
+    static func normalizedEventName(_ raw: String) -> Event.Name {
+        if let exact = Event.Name(rawValue: raw) { return exact }
+        switch raw {
+        case "PreInvocation", "beforeSubmitPrompt": return .userPromptSubmit
+        case "PostInvocation", "stop": return .stop
+        case "beforeShellExecution", "beforeMCPExecution", "beforeReadFile": return .preToolUse
+        case "afterFileEdit", "afterShellExecution", "afterMCPExecution": return .postToolUse
+        default: return .other
+        }
     }
 
     /// A session id that may become part of a file name: letters, digits, `-`, `_`; 1…128 characters. Claude Code and
@@ -454,6 +473,9 @@ enum AgentSessionRules {
     static let questionTool = "AskUserQuestion"
     /// A session with no event for this long and no known live process is treated as ended.
     static let staleAfter: TimeInterval = 15 * 60
+    /// A `waitingForInput` ("Your turn") session silent for 12+ hours ages out even if its host daemon
+    /// (such as ChatGPT/Codex Desktop's background `codex` process) stays alive indefinitely.
+    static let maxIdleAfter: TimeInterval = 12 * 3600
     /// Ended sessions older than this are not listed at all.
     static let keepEndedFor: TimeInterval = 60 * 60
 
@@ -482,7 +504,8 @@ enum AgentSessionRules {
         for key in seed.order {
             guard let s = seed.byID[key] else { continue }
             let old = now.timeIntervalSince(s.updatedAt) > keepEndedFor
-            let over = s.status == .ended || s.agentPID.map { !isAlive($0) } ?? true
+            let idleAgedOut = s.status == .waitingForInput && now.timeIntervalSince(s.updatedAt) > maxIdleAfter
+            let over = s.status == .ended || idleAgedOut || s.agentPID.map { !isAlive($0) } ?? true
             if old && over && !keep.contains(key) { continue }
             out.byID[key] = s
             out.order.append(key)
@@ -506,6 +529,7 @@ enum AgentSessionRules {
             if s.status != .ended {
                 if let pid = s.agentPID, !isAlive(pid) { s.status = .ended }
                 else if s.agentPID == nil, now.timeIntervalSince(s.updatedAt) > staleAfter { s.status = .ended }
+                else if s.status == .waitingForInput, now.timeIntervalSince(s.updatedAt) > maxIdleAfter { s.status = .ended }
             }
             if s.status == .ended, now.timeIntervalSince(s.updatedAt) > keepEndedFor { continue }
             out.append(s)
