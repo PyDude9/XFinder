@@ -468,10 +468,10 @@ public struct NotchStocksPage: View {
                     setSwiped(nil)
                     viewModel.removeAsset(id: asset.id)
                 } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11.5, weight: .medium))
+                    Image(systemName: "minus")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color(red: 1.0, green: 0.41, blue: 0.38))
-                        .frame(width: 32, height: 38)
+                        .frame(width: 30, height: 36)
                         .background(
                             RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
                                 .fill(Self.appleRed.opacity(deleteHovered ? 0.28 : 0.16))
