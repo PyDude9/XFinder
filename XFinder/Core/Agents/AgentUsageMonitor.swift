@@ -25,6 +25,8 @@ final class AgentUsageMonitor {
         var antigravity7d = AgentUsage.Totals()
         var antigravityQuota: [AgentUsage.AntigravityQuota] = []
         var antigravityQuotaAt: Date?
+        var antigravityQuotaExpired = false
+        var antigravityStatusLineInstalled = false
         var geminiLastEvent: Date?
         var antigravityLastEvent: Date?
         var scannedAt: Date?
@@ -244,10 +246,21 @@ actor UsageLogReader {
         snap.geminiLastEvent = google.gemini.map(\.time).max()
         snap.antigravityLastEvent = google.antigravity.map(\.time).max()
         let quotaURL = home.appendingPathComponent("Library/Application Support/XFinder/AI Usage/antigravity-quota.json")
-        if let (capturedAt, size) = Self.logInfo(quotaURL, since: now.addingTimeInterval(-900)),
+        if let (capturedAt, size) = Self.logInfo(quotaURL, since: weekAgo),
            size <= 32_768, let data = try? Data(contentsOf: quotaURL) {
-            snap.antigravityQuota = AgentUsage.parseAntigravityQuota(data, capturedAt: capturedAt, now: now)
-            if !snap.antigravityQuota.isEmpty { snap.antigravityQuotaAt = capturedAt }
+            let records = AgentUsage.parseAntigravityQuotaRecords(data)
+            let active = records.filter { $0.resetsAt > now }
+            if !active.isEmpty {
+                snap.antigravityQuota = active
+                snap.antigravityQuotaAt = capturedAt
+            } else if !records.isEmpty {
+                snap.antigravityQuotaExpired = true
+                snap.antigravityQuotaAt = capturedAt
+            }
+        }
+        let agySettingsURL = home.appendingPathComponent(".gemini/antigravity-cli/settings.json")
+        if let agyData = try? Data(contentsOf: agySettingsURL) {
+            snap.antigravityStatusLineInstalled = AgentUsage.isAntigravityStatusLineInstalled(settingsData: agyData)
         }
 
         // Claude's statusLine cache: whatever the shell script last wrote, captured when the file was written.

@@ -46,7 +46,10 @@ public struct NotchStocksPage: View {
     @FocusState private var isSearchFieldFocused: Bool
     @State private var expandedAssetID: String?
     @State private var hoveredAssetID: String?
+    @State private var swipedAssetID: String?
     @State private var scrubbedPoint: StockPricePoint?
+    @State private var scrollMonitor: Any?
+    @State private var swipeAccumulatedX: CGFloat = 0
 
     public init(viewModel: StocksViewModel, embedsInIsland: Bool = true) {
         self.viewModel = viewModel
@@ -85,9 +88,67 @@ public struct NotchStocksPage: View {
         }
         .onAppear {
             if !embedsInIsland { viewModel.onAppear() }
+            installHorizontalSwipeMonitor()
         }
         .onDisappear {
+            removeHorizontalSwipeMonitor()
             if !embedsInIsland { viewModel.close() }
+        }
+    }
+
+    /// Two-finger trackpad horizontal swipe on the currently hovered watchlist row reveals/hides the delete button.
+    private func installHorizontalSwipeMonitor() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard let hoveredID = hoveredAssetID, !viewModel.isShowingSearch else {
+                swipeAccumulatedX = 0
+                return event
+            }
+            if event.phase == .began {
+                swipeAccumulatedX = 0
+            }
+            let dx = event.scrollingDeltaX
+            let dy = event.scrollingDeltaY
+            guard abs(dx) > abs(dy) * 1.35 else {
+                if event.phase == .ended || event.phase == .cancelled { swipeAccumulatedX = 0 }
+                return event
+            }
+            swipeAccumulatedX += dx
+            if swipeAccumulatedX <= -22 {
+                if swipedAssetID != hoveredID {
+                    setSwiped(hoveredID)
+                }
+                swipeAccumulatedX = 0
+                return nil
+            } else if swipeAccumulatedX >= 18 {
+                if swipedAssetID == hoveredID {
+                    setSwiped(nil)
+                }
+                swipeAccumulatedX = 0
+                return nil
+            }
+            if event.phase == .ended || event.phase == .cancelled {
+                swipeAccumulatedX = 0
+            }
+            return event
+        }
+    }
+
+    private func removeHorizontalSwipeMonitor() {
+        if let monitor = scrollMonitor {
+            NSEvent.removeMonitor(monitor)
+            scrollMonitor = nil
+        }
+        swipeAccumulatedX = 0
+    }
+
+    private func setSwiped(_ id: String?) {
+        if reduceMotion {
+            swipedAssetID = id
+        } else {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                swipedAssetID = id
+            }
         }
     }
 
@@ -284,131 +345,162 @@ public struct NotchStocksPage: View {
         let chartTint: Color = Self.seriesTint(for: points, fallback: deltaTint)
         let expanded = expandedAssetID == asset.id
         let hovered = hoveredAssetID == asset.id
+        let swiped = swipedAssetID == asset.id
 
-        return HStack(spacing: 8) {
-            Button {
-                viewModel.selectedAssetId = asset.id
-                if reduceMotion {
-                    expandedAssetID = expanded ? nil : asset.id
-                } else {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        expandedAssetID = expanded ? nil : asset.id
-                    }
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(asset.shortTicker)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Text(asset.displayName)
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    .lineLimit(1)
-                    .frame(width: isNarrow ? 76 : 114, alignment: .leading)
-
-                    if points.count >= 2 {
-                        StockSparklineView(points: points, tint: chartTint, interactive: false)
-                            .frame(height: 24)
-                            .accessibilityHidden(true)
-                    } else if case .loading = row {
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
-                            .frame(height: 12)
-                            .accessibilityHidden(true)
-                    } else {
-                        Spacer(minLength: 4)
-                    }
-                    Spacer(minLength: 4)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        if let quote {
-                            Text(quote.formattedPrice())
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .monospacedDigit()
-                            if let percent = quote.formattedChangePercent() {
-                                Text(percent)
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .frame(minWidth: 46, alignment: .trailing)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                            .fill(deltaTint.opacity(delta == 0 ? 0.25 : 0.92))
-                                    )
-                            }
-                            if row.error != nil {
-                                Text(L10n.t("Giá đã lưu")).font(.caption2).foregroundStyle(.orange)
-                            }
-                        } else if let error = row.error {
-                            let pres = StocksErrorPresentation(for: error, isDemoAccess: viewModel.coordinator.isDemoAccess)
-                            Text(L10n.t(pres.titleKey))
-                                .font(.caption2).foregroundStyle(.orange)
-                        } else {
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Color.white.opacity(0.12))
-                                .frame(width: 48, height: 10)
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Color.white.opacity(0.08))
-                                .frame(width: 38, height: 10)
-                        }
-                    }
-                    .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(rowAccessibilityLabel(asset: asset, rowState: row))
-            .help(rowHelpText(asset: asset, row: row))
-
-            if case .accessRequired = row.error, let openSettings = viewModel.onOpenSettingsRequested {
-                Button(action: openSettings) {
-                    Image(systemName: "key.fill")
-                        .font(.system(size: 10))
-                        .frame(width: 20, height: 22)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.orange)
-                .help(L10n.t("Thêm khóa API trong Cài đặt"))
-                .accessibilityLabel(L10n.t("Thêm khóa API trong Cài đặt") + " · " + asset.shortTicker)
-            }
-
-            if row.error != nil, let url = asset.publicQuoteURL {
-                Link(destination: url) {
-                    Image(systemName: "arrow.up.right.square")
-                        .frame(width: 20, height: 22)
-                }
-                .foregroundStyle(.secondary)
-                .help(L10n.t("Xem trên Yahoo Finance"))
-                .accessibilityLabel(L10n.t("Xem trên Yahoo Finance") + " · " + asset.shortTicker)
-            }
-
-            if hovered || expanded {
+        return ZStack(alignment: .trailing) {
+            // Revealed only when user drags left with mouse or swipes left with two fingers on trackpad
+            if swiped {
                 Button {
                     if expanded { expandedAssetID = nil }
+                    setSwiped(nil)
                     viewModel.removeAsset(id: asset.id)
                 } label: {
-                    Image(systemName: "minus.circle")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .frame(width: 20, height: 22)
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .fill(Self.appleRed.opacity(0.92))
+                        )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t("Xóa mã"))
                 .accessibilityLabel(L10n.t("Xóa mã"))
-                .transition(.opacity)
+                .padding(.trailing, 2)
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }
+
+            HStack(spacing: 8) {
+                Button {
+                    if swiped {
+                        setSwiped(nil)
+                        return
+                    }
+                    if swipedAssetID != nil { setSwiped(nil) }
+                    viewModel.selectedAssetId = asset.id
+                    if reduceMotion {
+                        expandedAssetID = expanded ? nil : asset.id
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            expandedAssetID = expanded ? nil : asset.id
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(asset.shortTicker)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text(asset.displayName)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                        .lineLimit(1)
+                        .frame(width: isNarrow ? 76 : 114, alignment: .leading)
+
+                        if points.count >= 2 {
+                            StockSparklineView(points: points, tint: chartTint, interactive: false)
+                                .frame(height: 24)
+                                .accessibilityHidden(true)
+                        } else if case .loading = row {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(Color.white.opacity(0.08))
+                                .frame(height: 12)
+                                .accessibilityHidden(true)
+                        } else {
+                            Spacer(minLength: 4)
+                        }
+                        Spacer(minLength: 4)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if let quote {
+                                Text(quote.formattedPrice())
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .monospacedDigit()
+                                if let percent = quote.formattedChangePercent() {
+                                    Text(percent)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .frame(minWidth: 46, alignment: .trailing)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                .fill(deltaTint.opacity(delta == 0 ? 0.25 : 0.92))
+                                        )
+                                }
+                                if row.error != nil {
+                                    Text(L10n.t("Giá đã lưu")).font(.caption2).foregroundStyle(.orange)
+                                }
+                            } else if let error = row.error {
+                                let pres = StocksErrorPresentation(for: error, isDemoAccess: viewModel.coordinator.isDemoAccess)
+                                Text(L10n.t(pres.titleKey))
+                                    .font(.caption2).foregroundStyle(.orange)
+                            } else {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(Color.white.opacity(0.12))
+                                    .frame(width: 48, height: 10)
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(width: 38, height: 10)
+                            }
+                        }
+                        .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(rowAccessibilityLabel(asset: asset, rowState: row))
+                .help(rowHelpText(asset: asset, row: row))
+
+                if case .accessRequired = row.error, let openSettings = viewModel.onOpenSettingsRequested {
+                    Button(action: openSettings) {
+                        Image(systemName: "key.fill")
+                            .font(.system(size: 10))
+                            .frame(width: 20, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.orange)
+                    .help(L10n.t("Thêm khóa API trong Cài đặt"))
+                    .accessibilityLabel(L10n.t("Thêm khóa API trong Cài đặt") + " · " + asset.shortTicker)
+                }
+
+                if row.error != nil, let url = asset.publicQuoteURL {
+                    Link(destination: url) {
+                        Image(systemName: "arrow.up.right.square")
+                            .frame(width: 20, height: 22)
+                    }
+                    .foregroundStyle(.secondary)
+                    .help(L10n.t("Xem trên Yahoo Finance"))
+                    .accessibilityLabel(L10n.t("Xem trên Yahoo Finance") + " · " + asset.shortTicker)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(.white.opacity(expanded ? 0.095 : (hovered ? 0.065 : 0.04)), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+            .offset(x: swiped ? -36 : 0)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onEnded { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        guard abs(dx) > abs(dy) * 1.25 else { return }
+                        if dx <= -24 {
+                            setSwiped(asset.id)
+                        } else if dx >= 18, swiped {
+                            setSwiped(nil)
+                        }
+                    }
+            )
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(.white.opacity(expanded ? 0.095 : (hovered ? 0.065 : 0.04)), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+        .clipped()
         .onHover { over in
             hoveredAssetID = over ? asset.id : (hoveredAssetID == asset.id ? nil : hoveredAssetID)
+            if !over { swipeAccumulatedX = 0 }
         }
     }
 

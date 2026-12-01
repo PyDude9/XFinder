@@ -104,12 +104,7 @@ struct NotchAIUsagePage: View {
             case (.tokens, .claude): claudeTokensBody
             case (.tokens, .codex): codexTokensBody
             case (.tokens, .antigravity): googleTokens(today: snapshot.antigravityToday, week: snapshot.antigravity7d)
-            case (.quota, .antigravity):
-                if snapshot.antigravityQuota.isEmpty {
-                    googleQuota(command: "/usage", week: snapshot.antigravity7d)
-                } else {
-                    AntigravityQuotaRows(buckets: Array(snapshot.antigravityQuota.prefix(4)))
-                }
+            case (.quota, .antigravity): antigravityQuotaBody
             }
             Spacer(minLength: 0)
         }
@@ -161,6 +156,83 @@ struct NotchAIUsagePage: View {
         } else {
             Text(L10n.t("Chưa có dữ liệu token cục bộ trong 7 ngày."))
                 .font(XFinderTokens.Font.caption).opacity(0.6)
+        }
+    }
+
+    // MARK: - Quota tab — Antigravity
+
+    @ViewBuilder private var antigravityQuotaBody: some View {
+        let windows = AgentUsage.antigravityWindows(snapshot.antigravityQuota)
+        let hasActive = windows.fiveHour != nil || windows.sevenDay != nil
+        if hasActive || snapshot.antigravityQuotaExpired || snapshot.antigravityStatusLineInstalled {
+            HStack(spacing: XFinderTokens.Space.row) {
+                antigravityRing(label: L10n.t("5 giờ"), bucket: windows.fiveHour, expired: snapshot.antigravityQuotaExpired)
+                antigravityRing(label: L10n.t("7 ngày"), bucket: windows.sevenDay, expired: snapshot.antigravityQuotaExpired)
+            }
+            antigravityFooterLine
+        } else {
+            HStack(spacing: XFinderTokens.Space.row) {
+                antigravityRing(label: L10n.t("5 giờ"), bucket: nil, expired: false)
+                antigravityRing(label: L10n.t("7 ngày"), bucket: nil, expired: false)
+            }
+            HStack(spacing: 6) {
+                Button(L10n.t("Bật trong Cài đặt")) { NotchSurfaceController.shared.openAgentSettings() }
+                    .buttonStyle(NotchPillButtonStyle(primary: false))
+                    .accessibilityLabel(L10n.t("Bật trong Cài đặt"))
+                if snapshot.antigravity7d.messages > 0 {
+                    Text("\(L10n.t("7 ngày: "))\(AgentUsage.compact(snapshot.antigravity7d.output, decimalComma: comma))")
+                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.50)).monospacedDigit().lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private func antigravityRing(label: String, bucket: AgentUsage.AntigravityQuota?, expired: Bool) -> some View {
+        VStack(spacing: 2) {
+            if let bucket, bucket.resetsAt > Date() {
+                usageRing(percent: bucket.usedPercent)
+                Text(Self.resetLine(bucket.resetsAt))
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.62))
+                    .monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: 72, height: 13)
+            } else if expired {
+                inactiveRing(symbol: "clock.arrow.circlepath")
+                Text(L10n.t("đã qua giờ reset"))
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.50))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: 72, height: 13)
+            } else {
+                inactiveRing(symbol: nil)
+                Color.clear.frame(width: 72, height: 13)
+            }
+            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+        }
+        .help(antigravityRingTooltip)
+    }
+
+    private var antigravityRingTooltip: String {
+        guard !snapshot.antigravityQuota.isEmpty else {
+            return L10n.t("Xem hạn mức tài khoản trong CLI") + " (/usage)"
+        }
+        return snapshot.antigravityQuota.map { b in
+            let pct = Int(b.usedPercent.rounded())
+            return "\(b.id): \(pct)% · \(Self.resetLine(b.resetsAt))"
+        }.joined(separator: "\n")
+    }
+
+    @ViewBuilder private var antigravityFooterLine: some View {
+        if let at = snapshot.antigravityQuotaAt, !snapshot.antigravityQuota.isEmpty {
+            if snapshot.antigravity7d.messages > 0 {
+                Text("\(L10n.t("lúc "))\(Self.timeLabel(at))\(L10n.t(" · 7 ngày: "))\(AgentUsage.compact(snapshot.antigravity7d.output, decimalComma: comma))")
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.50)).monospacedDigit().lineLimit(1)
+            } else {
+                Text("\(L10n.t("lúc "))\(Self.timeLabel(at))")
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48)).monospacedDigit().lineLimit(1)
+            }
+        } else if snapshot.antigravity7d.messages > 0 {
+            Text("\(L10n.t("Hôm nay: "))\(AgentUsage.compact(snapshot.antigravityToday.output, decimalComma: comma))\(L10n.t(" · 7 ngày: "))\(AgentUsage.compact(snapshot.antigravity7d.output, decimalComma: comma))")
+                .font(XFinderTokens.Font.caption).opacity(0.55).monospacedDigit().lineLimit(1)
         }
     }
 

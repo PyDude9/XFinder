@@ -15,7 +15,29 @@ final class AgentUsageTests: XCTestCase {
         let quota = AgentUsage.parseAntigravityQuota(data, capturedAt: now, now: now)
         XCTAssertEqual(quota.map(\.id), ["gemini-5h"])
         XCTAssertEqual(quota.first?.remaining, 0.42)
+        XCTAssertEqual(quota.first?.usedPercent ?? 0, 58.0, accuracy: 0.01)
         XCTAssertTrue(AgentUsage.parseAntigravityQuota(data, capturedAt: now.addingTimeInterval(-901), now: now).isEmpty)
+
+        // parseAntigravityQuotaRecords keeps expired buckets so UI can show "past its reset"
+        let allRecords = AgentUsage.parseAntigravityQuotaRecords(data)
+        XCTAssertEqual(allRecords.map(\.id), ["gemini-5h", "gemini-weekly"])
+
+        // antigravityWindows picks the fullest 5h and 7d/weekly bucket
+        let windows = AgentUsage.antigravityWindows([
+            AgentUsage.AntigravityQuota(id: "gemini-5h", remaining: 0.80, resetsAt: now.addingTimeInterval(3600)),
+            AgentUsage.AntigravityQuota(id: "3p-5h", remaining: 0.35, resetsAt: now.addingTimeInterval(3600)),
+            AgentUsage.AntigravityQuota(id: "gemini-weekly", remaining: 0.78, resetsAt: now.addingTimeInterval(86_400)),
+        ])
+        XCTAssertEqual(windows.fiveHour?.id, "3p-5h")
+        XCTAssertEqual(windows.fiveHour?.usedPercent ?? 0, 65.0, accuracy: 0.01)
+        XCTAssertEqual(windows.sevenDay?.id, "gemini-weekly")
+        XCTAssertEqual(windows.sevenDay?.usedPercent ?? 0, 22.0, accuracy: 0.01)
+
+        // isAntigravityStatusLineInstalled detects our statusLine script in settings.json
+        let settingsInstalled = Data(#"{"statusLine":{"type":"command","command":"/usr/bin/osascript -l JavaScript '/Users/x/Library/Application Support/XFinder/AI Usage/xfinder-antigravity-statusline.js'"}}"#.utf8)
+        let settingsEmpty = Data(#"{"model":"Gemini 4"}"#.utf8)
+        XCTAssertTrue(AgentUsage.isAntigravityStatusLineInstalled(settingsData: settingsInstalled))
+        XCTAssertFalse(AgentUsage.isAntigravityStatusLineInstalled(settingsData: settingsEmpty))
     }
 
     func testGeminiSessionCountsOnlyRecordedModelTokens() throws {

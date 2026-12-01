@@ -884,7 +884,10 @@ struct AIAgentsDetailView: View {
                     Text(L10n.t("Đang chờ hạn mức tài khoản từ Antigravity CLI."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button(L10n.t("Sao chép lệnh Antigravity")) { copyAntigravityUsageCommand() }
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Button(L10n.t("Cài statusLine")) { installAntigravityStatusLine() }
+                    Button(L10n.t("Sao chép lệnh Antigravity")) { copyAntigravityUsageCommand() }
+                }
                 if let antigravitySetupNotice {
                     Text(antigravitySetupNotice).font(.caption).foregroundStyle(.secondary)
                 }
@@ -920,6 +923,45 @@ struct AIAgentsDetailView: View {
         let output = totals.output.formatted()
         return Text("\(period) · \(L10n.t("Token vào")) \(input) · \(L10n.t("Token ra")) \(output)")
             .font(.caption.monospacedDigit())
+    }
+
+    private func installAntigravityStatusLine() {
+        do {
+            guard let resource = Bundle.main.url(forResource: "xfinder-antigravity-statusline", withExtension: "js") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let directory = home.appendingPathComponent("Library/Application Support/XFinder/AI Usage", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let script = directory.appendingPathComponent(resource.lastPathComponent)
+            try Data(contentsOf: resource).write(to: script, options: .atomic)
+
+            let settingsDir = home.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+            try FileManager.default.createDirectory(at: settingsDir, withIntermediateDirectories: true)
+            let settingsURL = settingsDir.appendingPathComponent("settings.json")
+
+            var settings: [String: Any] = [:]
+            if let existing = try? Data(contentsOf: settingsURL) {
+                if let obj = try? JSONSerialization.jsonObject(with: existing) as? [String: Any] {
+                    settings = obj
+                }
+                let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                let backup = settingsDir.appendingPathComponent("settings.json.xfinder-backup-\(stamp)")
+                try? existing.write(to: backup, options: .atomic)
+            }
+            settings["statusLine"] = [
+                "type": "command",
+                "command": "/usr/bin/osascript -l JavaScript " + Self.shellQuote(script.path),
+                "stack_with_default": true
+            ]
+            let updated = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
+            try updated.write(to: settingsURL, options: .atomic)
+            AgentUsageMonitor.shared.refresh()
+            antigravitySetupNotice = L10n.t("Đã cài. Chạy phiên mới để số % hiện ra.")
+        } catch {
+            antigravitySetupNotice = L10n.t("Không chuẩn bị được lệnh Antigravity.")
+        }
     }
 
     private func copyAntigravityUsageCommand() {

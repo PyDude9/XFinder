@@ -127,19 +127,52 @@ enum AgentUsage {
         let id: String
         let remaining: Double
         let resetsAt: Date
+
+        var usedPercent: Double {
+            min(100, max(0, (1.0 - remaining) * 100.0))
+        }
     }
 
     static func parseAntigravityQuota(_ data: Data, capturedAt: Date, now: Date) -> [AntigravityQuota] {
-        guard data.count <= 32_768, (-60...900).contains(now.timeIntervalSince(capturedAt)),
+        guard data.count <= 32_768, (-60...900).contains(now.timeIntervalSince(capturedAt)) else { return [] }
+        return parseAntigravityQuotaRecords(data).filter { $0.resetsAt > now }
+    }
+
+    /// Parses all valid Antigravity quota buckets regardless of reset expiry so the UI can distinguish
+    /// "past its reset" from "never captured yet", matching Claude Code and Codex.
+    static func parseAntigravityQuotaRecords(_ data: Data) -> [AntigravityQuota] {
+        guard data.count <= 32_768,
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let quota = root["quota"] as? [String: [String: Any]] else { return [] }
         return quota.keys.sorted().prefix(32).compactMap { id in
             guard let bucket = quota[id],
                   bucket["disabled"] as? Bool != true,
                   let remaining = bucket["remaining_fraction"] as? Double, (0...1).contains(remaining),
-                  let raw = bucket["reset_time"] as? String, let reset = parseISO(raw), reset > now else { return nil }
+                  let raw = bucket["reset_time"] as? String, let reset = parseISO(raw) else { return nil }
             return AntigravityQuota(id: id, remaining: remaining, resetsAt: reset)
         }
+    }
+
+    /// Summarises Antigravity buckets into the same two rings (5h + 7d) used by Claude Code and Codex,
+    /// picking the most-used bucket in each window so tight limits are never hidden.
+    static func antigravityWindows(_ buckets: [AntigravityQuota]) -> (fiveHour: AntigravityQuota?, sevenDay: AntigravityQuota?) {
+        let fiveHour = buckets
+            .filter { $0.id.localizedCaseInsensitiveContains("5h") }
+            .max { $0.usedPercent < $1.usedPercent }
+        let sevenDay = buckets
+            .filter { $0.id.localizedCaseInsensitiveContains("weekly") || $0.id.localizedCaseInsensitiveContains("7d") }
+            .max { $0.usedPercent < $1.usedPercent }
+        if fiveHour != nil || sevenDay != nil {
+            return (fiveHour, sevenDay)
+        }
+        return (buckets.first, buckets.dropFirst().first)
+    }
+
+    static func isAntigravityStatusLineInstalled(settingsData: Data) -> Bool {
+        guard let root = (try? JSONSerialization.jsonObject(with: settingsData)) as? [String: Any],
+              let statusLine = root["statusLine"] as? [String: Any],
+              let command = statusLine["command"] as? String else { return false }
+        return command.contains("xfinder-antigravity-statusline.js")
     }
 
     private static func usageCount(_ value: Any?) -> Int? {

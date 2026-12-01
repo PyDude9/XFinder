@@ -19706,6 +19706,10 @@
     "1 năm qua": {
       "en": "Past Year",
       "scope": "sentence"
+    },
+    "Đã cài. Chạy phiên mới để số % hiện ra.": {
+      "en": "Installed. Start a new session for % to appear.",
+      "scope": "sentence"
     }
   }
 }
