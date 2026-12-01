@@ -36,7 +36,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable {
         switch self {
         case .claude: return Brand(glyph: "asterisk", tile: (0.85, 0.47, 0.26), glyphIsDark: false)
         case .codex: return Brand(glyph: "hexagon", tile: (0.93, 0.93, 0.94), glyphIsDark: true)
-        case .opencode: return Brand(glyph: "square.inset.filled", tile: (0.93, 0.93, 0.94), glyphIsDark: true)
+        case .opencode: return Brand(glyph: "square.inset.filled", tile: (0.24, 0.34, 0.56), glyphIsDark: false)
         }
     }
 

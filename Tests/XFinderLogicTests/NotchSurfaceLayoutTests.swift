@@ -355,6 +355,21 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(b.width, c.width, "the wing does not keep growing with the count — 2 and 6 sessions are the same width")
     }
 
+    func testMultipleDistinctAgentKindsUseMultiSlotAndPreserveAgentEdge() throws {
+        let two = L.wingItems(itemCount: 0, timerActive: false, nowPlayingActive: false, agentActive: true, agentCount: 3, agentKindCount: 2)
+        XCTAssertEqual(two.left, [.agentMulti(2)])
+        let three = L.wingItems(itemCount: 0, timerActive: false, nowPlayingActive: false, agentActive: true, agentCount: 5, agentKindCount: 3)
+        XCTAssertEqual(three.left, [.agentMulti(3)])
+        let notch = CGRect(x: 771.5, y: 1085, width: 185, height: 32)
+        let s1 = try XCTUnwrap(L.size(for: .collapsed, anchor: .notch, itemCount: 0, notch: notch, agentActive: true, agentCount: 2, agentKindCount: 1))
+        let s2 = try XCTUnwrap(L.size(for: .collapsed, anchor: .notch, itemCount: 0, notch: notch, agentActive: true, agentCount: 3, agentKindCount: 2))
+        let s3 = try XCTUnwrap(L.size(for: .collapsed, anchor: .notch, itemCount: 0, notch: notch, agentActive: true, agentCount: 5, agentKindCount: 3))
+        XCTAssertGreaterThan(s2.width, s1.width)
+        XCTAssertGreaterThan(s3.width, s2.width)
+        let edge = try XCTUnwrap(L.agentEdgeRect(notch: notch, left: two.left, right: two.right))
+        XCTAssertLessThan(edge.maxX, notch.minX)
+    }
+
     /// P10 — the "AI edge": the agent item of the left wing, on a notched screen only.
     func testTheAgentEdgeIsTheAgentItemOfTheLeftWing() throws {
         let notch = CGRect(x: 771.5, y: 1085, width: 185, height: 32)

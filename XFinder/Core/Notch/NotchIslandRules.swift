@@ -23,6 +23,7 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         var agentActive: Bool = false
         var agentBusy: Bool = false
         var agentCount: Int = 0
+        var agentKindCount: Int = 0
 
         var isVisible: Bool {
             itemCount > 0 || timerActive || nowPlayingActive || agentActive
@@ -59,11 +60,12 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         return .none
     }
 
-    func projection(agentCount: Int) -> WingProjection {
+    func projection(agentCount: Int, agentKindCount: Int = 1) -> WingProjection {
         let clampedAgents = max(1, agentCount)
+        let clampedKinds = max(1, agentKindCount)
         switch self {
         case .agentNeedsYou, .agentBusy:
-            return WingProjection(agentActive: true, agentBusy: true, agentCount: clampedAgents)
+            return WingProjection(agentActive: true, agentBusy: true, agentCount: clampedAgents, agentKindCount: clampedKinds)
         case .timerRunning, .timerPaused:
             return WingProjection(timerActive: true)
         case .files(let n):
@@ -71,7 +73,7 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         case .nowPlaying:
             return WingProjection(nowPlayingActive: true)
         case .agentIdle:
-            return WingProjection(agentActive: true, agentBusy: false, agentCount: clampedAgents)
+            return WingProjection(agentActive: true, agentBusy: false, agentCount: clampedAgents, agentKindCount: clampedKinds)
         case .none:
             return WingProjection()
         }

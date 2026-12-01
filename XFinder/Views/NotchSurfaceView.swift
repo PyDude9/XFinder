@@ -102,6 +102,7 @@ final class NotchSurfaceModel {
     private(set) var agentSummary: AgentSessionRules.WingSummary?
     var agentBusy: Bool { agentSummary?.activity.isBusy ?? false }
     var agentCount: Int { agentSummary?.live ?? 0 }
+    var agentKindCount: Int { agentSummary?.perAgent.count ?? 0 }
 
     private func recomputeAgentCache() {
         agentsNeedingYou = agents.filter { AgentSessionRules.activity(of: $0) == .waiting }.count
@@ -194,7 +195,7 @@ struct NotchSurfaceView: View {
     }
 
     private var collapsedProjection: NotchCollapsedSignal.WingProjection {
-        collapsedSignal.projection(agentCount: model.agentCount)
+        collapsedSignal.projection(agentCount: model.agentCount, agentKindCount: model.agentKindCount)
     }
 
     /// The state's own size — shared directly with `NotchSurfaceLayout` (once per state, not once per animation frame).
@@ -216,6 +217,7 @@ struct NotchSurfaceView: View {
                                        agentActive: useCollapsed ? proj.agentActive : model.agentActive,
                                        agentBusy: useCollapsed ? proj.agentBusy : model.agentBusy,
                                        agentCount: useCollapsed ? proj.agentCount : model.agentCount,
+                                       agentKindCount: useCollapsed ? proj.agentKindCount : model.agentKindCount,
                                        pillOnPlainScreens: model.pillOnPlainScreens, compactActivity: compactHUD,
                                        settingsPresented: model.extraModule == .settings,
                                        metrics: Self.m.resized(model.displayScale)) ?? .zero
@@ -379,7 +381,8 @@ struct NotchSurfaceView: View {
             nowPlayingActive: proj.nowPlayingActive,
             agentActive: proj.agentActive,
             agentBusy: proj.agentBusy,
-            agentCount: proj.agentCount
+            agentCount: proj.agentCount,
+            agentKindCount: proj.agentKindCount
         )
     }
 
@@ -420,7 +423,7 @@ struct NotchSurfaceView: View {
     @ViewBuilder private func wingItem(_ item: NotchSurfaceLayout.WingItem) -> some View {
         let w = Self.m.wingItemWidth(item)
         switch item {
-        case .agent, .agentCounted:
+        case .agent, .agentCounted, .agentMulti:
             // P8 — the agents' own tiles with the summary mark (was one generic `terminal.fill` for every agent,
             // read by the owner as "the kitty icon", and spoken as "Claude Code" even for OpenCode).
             if let summary = model.agentSummary {

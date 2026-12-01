@@ -184,7 +184,7 @@ final class NotchSurfaceController {
             agentsNeedingYou: model.agentsNeedingYou,
             visibleDestinations: visibleSet
         )
-        return signal.projection(agentCount: model.agentCount)
+        return signal.projection(agentCount: model.agentCount, agentKindCount: model.agentKindCount)
     }
 
     /// P10 — the ONE reader of `notch.agentEdgeHover` (OneNotch's "AI edge": point at the agent wing to open the agents).
@@ -1678,11 +1678,13 @@ final class NotchSurfaceController {
                                                 nowPlayingActive: wingProj.nowPlayingActive,
                                                 timerActive: wingProj.timerActive, agentActive: wingProj.agentActive,
                                                 agentBusy: wingProj.agentBusy, agentCount: wingProj.agentCount,
+                                                agentKindCount: wingProj.agentKindCount,
                                                 visible: screen.visibleFrame,
                                                 pillShown: pillOnPlainScreens && wingProj.isVisible && machine.state == .collapsed)
         let wings = NotchSurfaceLayout.wingItems(itemCount: wingProj.itemCount, timerActive: wingProj.timerActive,
                                                  nowPlayingActive: wingProj.nowPlayingActive, agentActive: wingProj.agentActive,
-                                                 agentBusy: wingProj.agentBusy, agentCount: wingProj.agentCount)
+                                                 agentBusy: wingProj.agentBusy, agentCount: wingProj.agentCount,
+                                                 agentKindCount: wingProj.agentKindCount)
         pointerOnAgentEdge = NotchSurfaceLayout.agentEdgeRect(notch: notch, left: wings.left, right: wings.right)?.contains(point) ?? false
         if zone.contains(point), pointerScreenCanOpenSurface(screen) {
             leftAt = nil; graceWork?.cancel(); graceWork = nil
@@ -2645,6 +2647,7 @@ final class NotchSurfaceController {
                                                     agentActive: wingProj?.agentActive ?? model.agentActive,
                                                     agentBusy: wingProj?.agentBusy ?? model.agentBusy,
                                                     agentCount: wingProj?.agentCount ?? model.agentCount,
+                                                    agentKindCount: wingProj?.agentKindCount ?? model.agentKindCount,
                                                     pillOnPlainScreens: pillOnPlainScreens,
                                                     compactActivity: model.activity?.kind.isKeyFeedback == true,
                                                     settingsPresented: settingsPresented, metrics: metrics) else {

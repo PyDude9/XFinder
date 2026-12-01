@@ -1283,41 +1283,69 @@ struct AgentActivityGrid: NSViewRepresentable {
     }
 }
 
-/// The left wing's agent glyph: up to two agent tiles (most urgent in front), a small mark for the summary activity
-/// (orange dot = waiting on you, green check = finished, your turn) and a count when more sessions are live than tiles.
+/// The left wing's agent glyph: shows each live agent kind side-by-side with its own brand tile,
+/// per-agent status badge (orange dot = needs you, blue dot = running, green check = finished/your turn),
+/// and a per-agent session count when that agent has more than one live session.
 struct AgentWingGlyph: View {
     let summary: AgentSessionRules.WingSummary
 
-    /// One tile — the agent of the most urgent session — with its activity mark on the corner, and the number of live
-    /// sessions BESIDE it when there is more than one. The first version stacked two tiles; the owner found it ugly and
-    /// unreadable past two or three, and a count reads the same for 2 or 6 sessions (Notch Crew says how many wait).
+    private var slots: [AgentSessionRules.AgentSlot] {
+        if !summary.perAgent.isEmpty { return Array(summary.perAgent.prefix(3)) }
+        guard let lead = summary.agents.first else { return [] }
+        return [AgentSessionRules.AgentSlot(kind: lead, activity: summary.activity, count: summary.live)]
+    }
+
     var body: some View {
-        HStack(spacing: 3) {
-            if let lead = summary.agents.first {
-                AgentBrandTile(kind: lead, size: 14)
-                    .overlay(alignment: .topTrailing) { mark.offset(x: 3, y: -3) }
-            }
-            if summary.live > 1 {
-                Text("\(summary.live)")
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    .foregroundColor(.white.opacity(0.85))
-                    .lineLimit(1).fixedSize()
+        HStack(spacing: 6) {
+            ForEach(slots) { slot in
+                HStack(spacing: 2.5) {
+                    AgentBrandTile(kind: slot.kind, size: 14)
+                        .overlay(alignment: .topTrailing) {
+                            statusMark(for: slot.activity)
+                                .offset(x: 3.5, y: -3.5)
+                        }
+                    if slot.count > 1 {
+                        Text("\(slot.count)")
+                            .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+                            .foregroundColor(.white.opacity(0.86))
+                            .lineLimit(1).fixedSize()
+                    }
+                }
             }
         }
         .frame(height: 22)
     }
 
-    @ViewBuilder private var mark: some View {
-        switch summary.activity {
-        case .waiting: Circle().fill(Color.orange).frame(width: 6, height: 6)
+    @ViewBuilder private func statusMark(for activity: AgentSessionRules.Activity) -> some View {
+        switch activity {
+        case .waiting:
+            Circle()
+                .fill(Color.orange)
+                .frame(width: 6.5, height: 6.5)
+                .overlay(Circle().stroke(Color.black, lineWidth: 1))
+        case .thinking, .working:
+            Circle()
+                .fill(Color(red: 0.25, green: 0.68, blue: 1.0))
+                .frame(width: 6.5, height: 6.5)
+                .overlay(Circle().stroke(Color.black, lineWidth: 1))
         case .yourTurn:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 7, weight: .bold)).foregroundColor(.green)
-        default: EmptyView()
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundColor(.green)
+                .background(Circle().fill(Color.black).frame(width: 7, height: 7))
+        case .ended:
+            EmptyView()
         }
     }
 
-    /// "Claude Code, OpenCode đang chờ bạn" — Notch Crew names who is waiting; the count follows when more are live.
+    /// Tooltip / VoiceOver label naming each active agent and its own state.
     static func label(_ s: AgentSessionRules.WingSummary) -> String {
-        s.agents.map(\.displayName).joined(separator: ", ") + L10n.t(AgentSessionRules.wingLabelKey(s.activity))
+        if s.perAgent.count > 1 {
+            return s.perAgent.map { slot in
+                let count = slot.count > 1 ? " (\(slot.count))" : ""
+                return slot.kind.displayName + count + L10n.t(AgentSessionRules.wingLabelKey(slot.activity))
+            }.joined(separator: " · ")
+        }
+        return s.agents.map(\.displayName).joined(separator: ", ") + L10n.t(AgentSessionRules.wingLabelKey(s.activity))
     }
 }

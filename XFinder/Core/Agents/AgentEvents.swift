@@ -364,14 +364,24 @@ enum AgentSessionRules {
         }
     }
 
+    /// One agent kind's collapsed status on the notch wing: its own most-urgent activity and live session count.
+    struct AgentSlot: Equatable, Sendable, Identifiable {
+        var kind: AgentKind
+        var activity: Activity
+        var count: Int
+        var id: AgentKind { kind }
+    }
+
     /// The collapsed wing for every live session at once: ONE indicator showing the most urgent activity (OneNotch folds
     /// many sessions into one pet; Notch Crew names who is "waiting on you"), the agents involved most-urgent first, at
-    /// most two drawn, and the counts behind them.
+    /// most two drawn, and the counts behind them. `perAgent` carries each active agent's own activity + count so the
+    /// collapsed pill can show every running/finished agent distinctly.
     struct WingSummary: Equatable, Sendable {
         var agents: [AgentKind]
         var activity: Activity
         var live: Int
         var waiting: Int
+        var perAgent: [AgentSlot] = []
     }
 
     static func wingSummary(_ sessions: [AgentSession]) -> WingSummary? {
@@ -382,9 +392,20 @@ enum AgentSessionRules {
             return x != y ? x > y : a.updatedAt > b.updatedAt
         }
         var agents: [AgentKind] = []
-        for s in ranked where !agents.contains(s.agent) { agents.append(s.agent) }
+        var slots: [AgentSlot] = []
+        var slotIndex: [AgentKind: Int] = [:]
+        for s in ranked {
+            if let idx = slotIndex[s.agent] {
+                slots[idx].count += 1
+            } else {
+                agents.append(s.agent)
+                slotIndex[s.agent] = slots.count
+                slots.append(AgentSlot(kind: s.agent, activity: activity(of: s), count: 1))
+            }
+        }
         return WingSummary(agents: Array(agents.prefix(2)), activity: activity(of: ranked[0]),
-                           live: live.count, waiting: live.filter { activity(of: $0) == .waiting }.count)
+                           live: live.count, waiting: live.filter { activity(of: $0) == .waiting }.count,
+                           perAgent: slots)
     }
 
     /// The wing's spoken label ends with one of these (after the agents' names).

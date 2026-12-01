@@ -302,10 +302,17 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(w.agents, [.opencode, .claude], "most urgent agent first, each agent once, ended ones left out")
         XCTAssertEqual(w.live, 3)
         XCTAssertEqual(w.waiting, 1)
-        let three = [session("a", .claude, .running(tool: nil), at: 1), session("b", .codex, .running(tool: nil), at: 2),
+        XCTAssertEqual(w.perAgent, [
+            R.AgentSlot(kind: .opencode, activity: .waiting, count: 1),
+            R.AgentSlot(kind: .claude, activity: .working, count: 2),
+        ], "per-agent slots track each live agent's own highest activity and count")
+        let three = [session("a", .claude, .running(tool: nil), at: 1), session("b", .codex, .waitingForInput, at: 2),
                      session("c", .opencode, .running(tool: nil), at: 3)]
-        XCTAssertEqual(try XCTUnwrap(R.wingSummary(three)).agents.count, 2, "at most two tiles are drawn")
-        XCTAssertEqual(try XCTUnwrap(R.wingSummary(three)).agents.first, .opencode, "ties go to the most recent")
+        let wThree = try XCTUnwrap(R.wingSummary(three))
+        XCTAssertEqual(wThree.agents.count, 2, "at most two tiles in legacy agents array")
+        XCTAssertEqual(wThree.agents.first, .opencode, "ties go to the most recent")
+        XCTAssertEqual(wThree.perAgent.map(\.kind), [.opencode, .claude, .codex], "all three distinct live agents appear in perAgent")
+        XCTAssertEqual(wThree.perAgent.map(\.activity), [.thinking, .thinking, .yourTurn], "each agent keeps its own running/finished state")
         let store = try L10nFixture.load()
         for k in R.wingLabelKeys { XCTAssertFalse((store.entries[k]?.en ?? "").isEmpty, k) }
         XCTAssertEqual(Set(Activity.allCasesForTest.map(R.wingLabelKey)), Set(R.wingLabelKeys))
