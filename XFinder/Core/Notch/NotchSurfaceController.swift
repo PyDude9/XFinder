@@ -764,11 +764,11 @@ final class NotchSurfaceController {
     }
 
     func reloadStocksProvider() {
-        // Stocks Basic on Massive is the only selectable source. Old Twelve Data
-        // preferences are ignored so a stale setting cannot silently use a paid API.
         UserDefaults.standard.set(StocksAPIKey.Source.massive.rawValue,
                                   forKey: StocksAPIKey.Source.preferenceKey)
-        configureStocks(provider: StocksAPIKey.read(for: .massive).map { MassiveStocksProvider(apiKey: $0) })
+        let provider: StocksProvider = StocksAPIKey.read(for: .massive)
+            .map { MassiveStocksProvider(apiKey: $0) } ?? YahooFinanceStocksProvider()
+        configureStocks(provider: provider)
     }
 
     /// Registers a source without requesting quotes until Stocks is opened.

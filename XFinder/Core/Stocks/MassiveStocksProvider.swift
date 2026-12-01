@@ -123,3 +123,188 @@ struct MassiveStocksProvider: StocksProvider {
         let t: Double
     }
 }
+
+/// Free zero-key market data provider backed by Yahoo Finance's public chart JSON API.
+/// Used automatically when no paid Massive API key is configured so Stocks & charts work out of the box.
+struct YahooFinanceStocksProvider: StocksProvider {
+    let id = "yahoo-chart"
+    let supportedRanges: [StockChartRange] = [.oneDay, .oneWeek, .oneMonth, .threeMonths]
+    var attribution: StocksProviderAttribution {
+        .init(providerId: id, serviceName: "Yahoo Finance", noticeKey: "Giá tham khảo miễn phí")
+    }
+
+    private let now: @Sendable () -> Date
+    private let fetch: TwelveDataStocksProvider.Fetch
+
+    init(
+        now: @escaping @Sendable () -> Date = { Date() },
+        fetch: @escaping TwelveDataStocksProvider.Fetch = { request in
+            let (data, response) = try await URLSession.shared.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+    ) {
+        self.now = now
+        self.fetch = fetch
+    }
+
+    func searchSymbols(query: String) async throws -> [StockAssetDescriptor] {
+        StocksWatchlistCatalog.search(query)
+    }
+
+    func fetchQuotes(for assets: [StockAssetDescriptor]) async throws -> StocksBatchResult {
+        var quotes: [String: StockQuote] = [:]
+        var errors: [String: StocksError] = [:]
+        for asset in assets {
+            try Task.checkCancellation()
+            do {
+                quotes[asset.id] = try await quote(for: asset)
+            } catch let error as StocksError {
+                errors[asset.id] = error
+            } catch let error as URLError {
+                if error.code == .cancelled { throw CancellationError() }
+                errors[asset.id] = error.code == .timedOut ? .timeout : .networkUnavailable
+            }
+        }
+        return StocksBatchResult(quotes: quotes, errorsByAssetId: errors)
+    }
+
+    private func yahooSymbol(for asset: StockAssetDescriptor) -> String {
+        if asset.id == StocksWatchlistCatalog.shopifyNYSE.id { return "SHOP" }
+        return asset.providerCode
+    }
+
+    private func quote(for asset: StockAssetDescriptor) async throws -> StockQuote {
+        let ticker = yahooSymbol(for: asset)
+        guard !ticker.isEmpty, ticker.utf8.count <= 32,
+              ticker.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) || [45, 46, 94].contains($0) }) else {
+            throw StocksError.symbolNotFound(asset.shortTicker)
+        }
+
+        async let dailyTask = fetchChart(ticker: ticker, range: "3mo", interval: "1d")
+        async let intradayTask = try? fetchChart(ticker: ticker, range: "1d", interval: "15m")
+
+        let daily = try await dailyTask
+        let intraday = await intradayTask
+        let fetchedAt = now()
+
+        let dailyPoints = Self.extractPoints(from: daily)
+        let intradayPoints = intraday.map(Self.extractPoints(from:)) ?? []
+        guard let lastDaily = dailyPoints.last ?? intradayPoints.last else {
+            throw StocksError.invalidData
+        }
+
+        let livePrice = intraday?.meta.regularMarketPrice ?? daily.meta.regularMarketPrice ?? lastDaily.price
+        let previousClose = intraday?.meta.chartPreviousClose
+            ?? intraday?.meta.previousClose
+            ?? daily.meta.regularMarketPreviousClose
+            ?? dailyPoints.dropLast().last?.price
+
+        let quotedAt: Date = {
+            if let t = intraday?.meta.regularMarketTime ?? daily.meta.regularMarketTime {
+                return Date(timeIntervalSince1970: t)
+            }
+            return intradayPoints.last?.timestamp ?? lastDaily.timestamp
+        }()
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = asset.timeZone
+        let anchor = lastDaily.timestamp
+        let weekCutoff = calendar.date(byAdding: .day, value: -7, to: anchor) ?? anchor
+        let monthCutoff = calendar.date(byAdding: .day, value: -31, to: anchor) ?? anchor
+
+        var seriesByRange: [StockChartRange: [StockPricePoint]] = [
+            .oneWeek: dailyPoints.filter { $0.timestamp >= weekCutoff },
+            .oneMonth: dailyPoints.filter { $0.timestamp >= monthCutoff },
+            .threeMonths: dailyPoints,
+        ]
+        if intradayPoints.count >= 2 {
+            seriesByRange[.oneDay] = intradayPoints
+        } else {
+            seriesByRange[.oneDay] = Array(dailyPoints.suffix(2))
+        }
+
+        return StockQuote(
+            asset: asset,
+            price: livePrice,
+            previousClose: previousClose,
+            quotedAt: quotedAt,
+            fetchedAt: fetchedAt,
+            sessionState: asset.kind == .crypto ? .continuous24x7 : .unknown,
+            changeBasis: asset.kind == .crypto ? .rolling24Hours : .previousClose,
+            sourceName: attribution.serviceName,
+            supportedRanges: supportedRanges,
+            seriesByRange: seriesByRange
+        )
+    }
+
+    private func fetchChart(ticker: String, range: String, interval: String) async throws -> ChartResult {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "query1.finance.yahoo.com"
+        components.path = "/v8/finance/chart/\(ticker)"
+        components.queryItems = [
+            .init(name: "range", value: range),
+            .init(name: "interval", value: interval),
+        ]
+        guard let url = components.url else { throw StocksError.invalidData }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
+
+        let (data, status) = try await fetch(request)
+        switch status {
+        case 200..<300: break
+        case 404: throw StocksError.symbolNotFound(ticker)
+        case 429: throw StocksError.rateLimited
+        case 500...599: throw StocksError.networkUnavailable
+        default: throw StocksError.invalidData
+        }
+        guard let envelope = try? JSONDecoder().decode(ChartEnvelope.self, from: data),
+              let first = envelope.chart.result?.first else {
+            throw StocksError.invalidData
+        }
+        return first
+    }
+
+    private static func extractPoints(from result: ChartResult) -> [StockPricePoint] {
+        guard let timestamps = result.timestamp,
+              let closes = result.indicators?.quote?.first?.close else { return [] }
+        let count = min(timestamps.count, closes.count)
+        var points: [StockPricePoint] = []
+        points.reserveCapacity(count)
+        for i in 0..<count {
+            guard let c = closes[i], c.isFinite, c > 0 else { continue }
+            points.append(StockPricePoint(timestamp: Date(timeIntervalSince1970: timestamps[i]), price: c))
+        }
+        return points.sorted { $0.timestamp < $1.timestamp }
+    }
+
+    private struct ChartEnvelope: Decodable {
+        let chart: ChartBody
+    }
+
+    private struct ChartBody: Decodable {
+        let result: [ChartResult]?
+    }
+
+    private struct ChartResult: Decodable {
+        let meta: ChartMeta
+        let timestamp: [Double]?
+        let indicators: ChartIndicators?
+    }
+
+    private struct ChartMeta: Decodable {
+        let regularMarketPrice: Double?
+        let chartPreviousClose: Double?
+        let previousClose: Double?
+        let regularMarketPreviousClose: Double?
+        let regularMarketTime: Double?
+    }
+
+    private struct ChartIndicators: Decodable {
+        let quote: [ChartQuote]?
+    }
+
+    private struct ChartQuote: Decodable {
+        let close: [Double?]?
+    }
+}

@@ -401,6 +401,26 @@ final class StocksRulesTests: XCTestCase {
         }
         XCTAssertNotNil(store.entries[StockAssetKind.crypto.badgeKey])
     }
+
+    func testYahooFinanceStocksProviderParsesLiveChartEnvelope() async throws {
+        let btc = StocksWatchlistCatalog.bitcoinSpot
+        let now = try Date("2026-12-01T12:00:00Z", strategy: .iso8601)
+        let provider = YahooFinanceStocksProvider(now: { now }) { request in
+            XCTAssertEqual(request.url?.host, "query1.finance.yahoo.com")
+            XCTAssertEqual(request.url?.path, "/v8/finance/chart/BTC-USD")
+            let body = """
+            {"chart":{"result":[{"meta":{"regularMarketPrice":61287.15,"chartPreviousClose":59295.15,"regularMarketTime":1796126400},"timestamp":[1795953600,1796040000,1796126400],"indicators":{"quote":[{"close":[59100.0,60200.5,61287.15]}]}}]}}
+            """
+            return (Data(body.utf8), 200)
+        }
+        let batch = try await provider.fetchQuotes(for: [btc])
+        let q = try XCTUnwrap(batch.quotes[btc.id])
+        XCTAssertEqual(q.price, 61287.15)
+        XCTAssertEqual(q.previousClose, 59295.15)
+        XCTAssertEqual(q.series(for: .threeMonths).count, 3)
+        XCTAssertEqual(q.series(for: .oneDay).count, 3)
+        XCTAssertEqual(q.sourceName, "Yahoo Finance")
+    }
 }
 
 final class TwelveDataStocksProviderTests: XCTestCase {
