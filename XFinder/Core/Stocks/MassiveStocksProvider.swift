@@ -3,7 +3,7 @@ import Foundation
 /// Massive's personal Basic plans expose historical daily bars for eligible tickers.
 struct MassiveStocksProvider: StocksProvider {
     let id = "massive-daily"
-    let supportedRanges: [StockChartRange] = [.oneWeek, .oneMonth]
+    let supportedRanges: [StockChartRange] = [.oneWeek, .oneMonth, .threeMonths, .oneYear]
     var attribution: StocksProviderAttribution {
         .init(providerId: id, serviceName: "Massive", noticeKey: "Giá đóng cửa theo ngày")
     }
@@ -67,7 +67,7 @@ struct MassiveStocksProvider: StocksProvider {
         calendar.timeZone = asset.timeZone
         let fetchedAt = now()
         let today = calendar.startOfDay(for: fetchedAt)
-        guard let from = calendar.date(byAdding: .day, value: -45, to: today),
+        guard let from = calendar.date(byAdding: .day, value: -370, to: today),
               let to = calendar.date(byAdding: .day, value: -1, to: today) else { throw StocksError.invalidData }
         let dateFormat = DateFormatter()
         dateFormat.locale = Locale(identifier: "en_US_POSIX")
@@ -78,7 +78,7 @@ struct MassiveStocksProvider: StocksProvider {
         endpoint.scheme = "https"
         endpoint.host = "api.massive.com"
         endpoint.path = "/v2/aggs/ticker/\(ticker)/range/1/day/\(dateFormat.string(from: from))/\(dateFormat.string(from: to))"
-        endpoint.queryItems = [.init(name: "sort", value: "asc")]
+        endpoint.queryItems = [.init(name: "sort", value: "asc"), .init(name: "limit", value: "400")]
         guard let url = endpoint.url else { throw StocksError.invalidData }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -95,7 +95,7 @@ struct MassiveStocksProvider: StocksProvider {
         guard let response = try? JSONDecoder().decode(Response.self, from: data),
               response.ticker == ticker, let results = response.results else { throw StocksError.invalidData }
         var daily: [Date: Double] = [:]
-        for entry in results.prefix(50) where entry.c.isFinite && entry.c > 0 {
+        for entry in results.prefix(400) where entry.c.isFinite && entry.c > 0 {
             let date = Date(timeIntervalSince1970: entry.t / 1000)
             if date >= from && date < today { daily[date] = entry.c }
         }
@@ -104,13 +104,16 @@ struct MassiveStocksProvider: StocksProvider {
         guard let last = points.last else { throw StocksError.invalidData }
         let week = calendar.date(byAdding: .day, value: -6, to: last.timestamp) ?? last.timestamp
         let month = calendar.date(byAdding: .day, value: -29, to: last.timestamp) ?? last.timestamp
+        let threeMonths = calendar.date(byAdding: .day, value: -92, to: last.timestamp) ?? last.timestamp
         return StockQuote(asset: asset, price: last.price, previousClose: points.dropLast().last?.price,
                           quotedAt: last.timestamp, fetchedAt: fetchedAt,
                           sessionState: asset.kind == .crypto ? .continuous24x7 : .unknown,
                           changeBasis: asset.kind == .crypto ? .utcMidnight : .previousClose,
                           sourceName: attribution.serviceName, supportedRanges: supportedRanges,
                           seriesByRange: [.oneWeek: points.filter { $0.timestamp >= week },
-                                          .oneMonth: points.filter { $0.timestamp >= month }])
+                                          .oneMonth: points.filter { $0.timestamp >= month },
+                                          .threeMonths: points.filter { $0.timestamp >= threeMonths },
+                                          .oneYear: points])
     }
 
     private struct Response: Decodable {

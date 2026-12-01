@@ -47,6 +47,7 @@ public struct NotchStocksPage: View {
     @State private var expandedAssetID: String?
     @State private var hoveredAssetID: String?
     @State private var swipedAssetID: String?
+    @State private var hoveredDeleteAssetID: String?
     @State private var scrubbedPoint: StockPricePoint?
     @State private var scrollMonitor: Any?
     @State private var swipeAccumulatedX: CGFloat = 0
@@ -346,32 +347,9 @@ public struct NotchStocksPage: View {
         let expanded = expandedAssetID == asset.id
         let hovered = hoveredAssetID == asset.id
         let swiped = swipedAssetID == asset.id
+        let deleteHovered = hoveredDeleteAssetID == asset.id
 
-        return ZStack(alignment: .trailing) {
-            // Revealed only when user drags left with mouse or swipes left with two fingers on trackpad
-            if swiped {
-                Button {
-                    if expanded { expandedAssetID = nil }
-                    setSwiped(nil)
-                    viewModel.removeAsset(id: asset.id)
-                } label: {
-                    Image(systemName: "minus.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 34)
-                        .background(
-                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
-                                .fill(Self.appleRed.opacity(0.92))
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t("Xóa mã"))
-                .accessibilityLabel(L10n.t("Xóa mã"))
-                .padding(.trailing, 2)
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            }
-
+        return HStack(spacing: swiped ? 6 : 0) {
             HStack(spacing: 8) {
                 Button {
                     if swiped {
@@ -482,22 +460,50 @@ public struct NotchStocksPage: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .background(.white.opacity(expanded ? 0.095 : (hovered ? 0.065 : 0.04)), in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
-            .offset(x: swiped ? -36 : 0)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onEnded { value in
-                        let dx = value.translation.width
-                        let dy = value.translation.height
-                        guard abs(dx) > abs(dy) * 1.25 else { return }
-                        if dx <= -24 {
-                            setSwiped(asset.id)
-                        } else if dx >= 18, swiped {
-                            setSwiped(nil)
-                        }
-                    }
-            )
+
+            // Revealed inline on left-drag or two-finger trackpad swipe left — sparkline flex-shrinks so ticker & price never clip
+            if swiped {
+                Button {
+                    if expanded { expandedAssetID = nil }
+                    setSwiped(nil)
+                    viewModel.removeAsset(id: asset.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color(red: 1.0, green: 0.41, blue: 0.38))
+                        .frame(width: 32, height: 38)
+                        .background(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .fill(Self.appleRed.opacity(deleteHovered ? 0.28 : 0.16))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .strokeBorder(Self.appleRed.opacity(deleteHovered ? 0.55 : 0.34), lineWidth: 0.75)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("Xóa mã"))
+                .accessibilityLabel(L10n.t("Xóa mã"))
+                .onHover { over in
+                    hoveredDeleteAssetID = over ? asset.id : (hoveredDeleteAssetID == asset.id ? nil : hoveredDeleteAssetID)
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
-        .clipped()
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    guard abs(dx) > abs(dy) * 1.25 else { return }
+                    if dx <= -24 {
+                        setSwiped(asset.id)
+                    } else if dx >= 18, swiped {
+                        setSwiped(nil)
+                    }
+                }
+        )
         .onHover { over in
             hoveredAssetID = over ? asset.id : (hoveredAssetID == asset.id ? nil : hoveredAssetID)
             if !over { swipeAccumulatedX = 0 }

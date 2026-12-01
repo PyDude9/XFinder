@@ -22,16 +22,17 @@ final class AgentUsageTests: XCTestCase {
         let allRecords = AgentUsage.parseAntigravityQuotaRecords(data)
         XCTAssertEqual(allRecords.map(\.id), ["gemini-5h", "gemini-weekly"])
 
-        // antigravityWindows picks the fullest 5h and 7d/weekly bucket
+        // antigravityWindows prefers Gemini buckets for the primary 5h and 7d/weekly rings
         let windows = AgentUsage.antigravityWindows([
-            AgentUsage.AntigravityQuota(id: "gemini-5h", remaining: 0.80, resetsAt: now.addingTimeInterval(3600)),
-            AgentUsage.AntigravityQuota(id: "3p-5h", remaining: 0.35, resetsAt: now.addingTimeInterval(3600)),
-            AgentUsage.AntigravityQuota(id: "gemini-weekly", remaining: 0.78, resetsAt: now.addingTimeInterval(86_400)),
+            AgentUsage.AntigravityQuota(id: "gemini-5h", remaining: 0.96, resetsAt: now.addingTimeInterval(3600)),
+            AgentUsage.AntigravityQuota(id: "3p-5h", remaining: 1.0, resetsAt: now.addingTimeInterval(3600)),
+            AgentUsage.AntigravityQuota(id: "gemini-weekly", remaining: 0.97, resetsAt: now.addingTimeInterval(86_400)),
+            AgentUsage.AntigravityQuota(id: "3p-weekly", remaining: 0.0, resetsAt: now.addingTimeInterval(86_400)),
         ])
-        XCTAssertEqual(windows.fiveHour?.id, "3p-5h")
-        XCTAssertEqual(windows.fiveHour?.usedPercent ?? 0, 65.0, accuracy: 0.01)
+        XCTAssertEqual(windows.fiveHour?.id, "gemini-5h")
+        XCTAssertEqual(windows.fiveHour?.usedPercent ?? 0, 4.0, accuracy: 0.01)
         XCTAssertEqual(windows.sevenDay?.id, "gemini-weekly")
-        XCTAssertEqual(windows.sevenDay?.usedPercent ?? 0, 22.0, accuracy: 0.01)
+        XCTAssertEqual(windows.sevenDay?.usedPercent ?? 0, 3.0, accuracy: 0.01)
 
         // isAntigravityStatusLineInstalled detects our statusLine script in settings.json
         let settingsInstalled = Data(#"{"statusLine":{"type":"command","command":"/usr/bin/osascript -l JavaScript '/Users/x/Library/Application Support/XFinder/AI Usage/xfinder-antigravity-statusline.js'"}}"#.utf8)

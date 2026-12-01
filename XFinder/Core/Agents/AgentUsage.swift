@@ -153,15 +153,17 @@ enum AgentUsage {
         }
     }
 
-    /// Summarises Antigravity buckets into the same two rings (5h + 7d) used by Claude Code and Codex,
-    /// picking the most-used bucket in each window so tight limits are never hidden.
+    /// Summarises Antigravity buckets into the same two rings (5h + 7d) used by Claude Code and Codex.
+    /// Prefers Gemini model buckets (primary Antigravity allowance) and falls back to 3P buckets when Gemini is absent.
     static func antigravityWindows(_ buckets: [AntigravityQuota]) -> (fiveHour: AntigravityQuota?, sevenDay: AntigravityQuota?) {
-        let fiveHour = buckets
-            .filter { $0.id.localizedCaseInsensitiveContains("5h") }
-            .max { $0.usedPercent < $1.usedPercent }
-        let sevenDay = buckets
-            .filter { $0.id.localizedCaseInsensitiveContains("weekly") || $0.id.localizedCaseInsensitiveContains("7d") }
-            .max { $0.usedPercent < $1.usedPercent }
+        let fiveHourPool = buckets.filter { $0.id.localizedCaseInsensitiveContains("5h") }
+        let sevenDayPool = buckets.filter {
+            $0.id.localizedCaseInsensitiveContains("weekly") || $0.id.localizedCaseInsensitiveContains("7d")
+        }
+        let fiveHour = fiveHourPool.first(where: { $0.id.localizedCaseInsensitiveContains("gemini") })
+            ?? fiveHourPool.max { $0.usedPercent < $1.usedPercent }
+        let sevenDay = sevenDayPool.first(where: { $0.id.localizedCaseInsensitiveContains("gemini") })
+            ?? sevenDayPool.max { $0.usedPercent < $1.usedPercent }
         if fiveHour != nil || sevenDay != nil {
             return (fiveHour, sevenDay)
         }
