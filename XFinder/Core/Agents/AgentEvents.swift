@@ -89,8 +89,8 @@ enum AgentEvents {
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let payload = obj["payload"] as? [String: Any] else { return nil }
         let env = obj["env"] as? [String: Any] ?? [:]
-        let rawName = nonEmpty(payload["hook_event_name"]) ?? nonEmpty(env["event_hint"]) ?? ""
-        let sessionID = nonEmpty(payload["session_id"]) ?? nonEmpty(payload["conversation_id"]) ?? nonEmpty(env["conversation_id"]) ?? ""
+        let rawName = nonEmpty(payload["hook_event_name"]) ?? nonEmpty(payload["hookEventName"]) ?? nonEmpty(env["event_hint"]) ?? ""
+        let sessionID = nonEmpty(payload["session_id"]) ?? nonEmpty(payload["conversation_id"]) ?? nonEmpty(payload["conversationId"]) ?? nonEmpty(env["conversation_id"]) ?? ""
         // P5 review: the id becomes part of a decision FILE NAME — `../` would point outside the decisions folder.
         guard isSafeSessionID(sessionID) else { return nil }
         let received = (obj["received_at"] as? String).flatMap(Self.timestamp(_:)) ?? Date(timeIntervalSince1970: 0)
@@ -102,15 +102,17 @@ enum AgentEvents {
         if payload["cursor_version"] != nil || nonEmpty(env["bundle_id"]) == "com.todesktop.230313mzl4w4u92" {
             e.agent = .cursor
         }
-        let workspaceRoot = (payload["workspace_roots"] as? [String])?.first
+        let workspaceRoot = (payload["workspace_roots"] as? [String])?.first ?? (payload["workspacePaths"] as? [String])?.first
         e.cwd = nonEmpty(payload["cwd"]) ?? nonEmpty(workspaceRoot) ?? nonEmpty(env["pwd"])
-        e.transcriptPath = payload["transcript_path"] as? String
-        e.toolName = payload["tool_name"] as? String
-        e.toolInputSummary = (payload["tool_input"] as? [String: Any]).flatMap(summary(ofToolInput:))
+        e.transcriptPath = nonEmpty(payload["transcript_path"]) ?? nonEmpty(payload["transcriptPath"])
+        let toolCall = payload["toolCall"] as? [String: Any]
+        e.toolName = nonEmpty(payload["tool_name"]) ?? nonEmpty(toolCall?["name"])
+        let toolInput = (payload["tool_input"] as? [String: Any]) ?? (toolCall?["args"] as? [String: Any])
+        e.toolInputSummary = toolInput.flatMap(summary(ofToolInput:))
         e.notificationType = payload["notification_type"] as? String
         if e.name == .stopFailure { e.errorType = payload["error"] as? String }
         e.message = payload["message"] as? String
-        e.prompt = payload["prompt"] as? String
+        e.prompt = nonEmpty(payload["prompt"]) ?? nonEmpty(payload["lastUserInput"])
         e.dropped = (payload["xfinder_dropped"] as? Bool) ?? false
         if let p = env["ppid"] as? Int, p > 0 { e.agentPID = Int32(p) }
         let defaultBundle: String? = e.agent == .antigravity ? "com.google.antigravity" : nil
@@ -213,7 +215,7 @@ enum AgentEvents {
 
     /// The one field of a tool's input a person needs to judge a permission request, on one line, cut at 160.
     static func summary(ofToolInput input: [String: Any]) -> String? {
-        for key in ["command", "file_path", "path", "pattern", "url", "query", "prompt", "description"] {
+        for key in ["command", "CommandLine", "toolSummary", "file_path", "Path", "path", "pattern", "url", "query", "prompt", "focus", "description"] {
             if let s = input[key] as? String, !s.isEmpty {
                 let one = s.replacingOccurrences(of: "\n", with: " ⏎ ")
                 return one.count > 160 ? String(one.prefix(160)) + "…" : one

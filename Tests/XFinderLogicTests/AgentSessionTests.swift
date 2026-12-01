@@ -392,6 +392,18 @@ extension AgentSessionTests {
         XCTAssertEqual(evAgy.cwd, "/Users/wolong/github/XFinder")
         XCTAssertEqual(evAgy.terminal.bundleID, "com.google.antigravity")
 
+        // Real Antigravity PreToolUse camelCase payload (hookEventName, conversationId, toolCall.name, lastUserInput)
+        let agyTool = """
+        {"received_at":"2026-12-01T08:49:08Z","agent":"antigravity","env":{"ppid":80003,"bundle_id":"com.google.antigravity"},"payload":{"conversationId":"e0a28b2a-e3ce-4952-b01f-03c6ee47608a","cwd":"/Users/wolong/github/XFinder","hookEventName":"PreToolUse","lastUserInput":"Check Notch","toolCall":{"name":"run_command","args":{"toolSummary":"Run tests"}},"transcriptPath":"/tmp/t.jsonl"}}
+        """
+        let evAgyTool = try XCTUnwrap(AgentEvents.parse(line: agyTool))
+        XCTAssertEqual(evAgyTool.agent, .antigravity)
+        XCTAssertEqual(evAgyTool.name, .preToolUse)
+        XCTAssertEqual(evAgyTool.toolName, "run_command")
+        XCTAssertEqual(evAgyTool.toolInputSummary, "Run tests")
+        XCTAssertEqual(evAgyTool.prompt, "Check Notch")
+        XCTAssertEqual(evAgyTool.transcriptPath, "/tmp/t.jsonl")
+
         // Cursor event arriving through ~/.claude/settings.json with lowercase event + workspace_roots
         let cursorLine = """
         {"received_at":"2026-12-01T08:01:00Z","agent":"claude","env":{"ppid":888,"bundle_id":"com.todesktop.230313mzl4w4u92"},"payload":{"session_id":"cur-1","hook_event_name":"beforeSubmitPrompt","cursor_version":"3.32.10","workspace_roots":["/Users/wolong/github/XFinder"]}}
