@@ -384,11 +384,15 @@ enum AgentSessionRules {
         var perAgent: [AgentSlot] = []
     }
 
-    static func wingSummary(_ sessions: [AgentSession]) -> WingSummary? {
+    static func wingSummary(_ sessions: [AgentSession], now: Date? = nil) -> WingSummary? {
         let live = sessions.filter { activity(of: $0) != .ended }
         guard !live.isEmpty else { return nil }
+        let effective: (AgentSession) -> Activity = { s in
+            if let now { return effectiveActivity(of: s, now: now) }
+            return activity(of: s)
+        }
         let ranked = live.sorted { a, b in
-            let x = activity(of: a), y = activity(of: b)
+            let x = effective(a), y = effective(b)
             return x != y ? x > y : a.updatedAt > b.updatedAt
         }
         var agents: [AgentKind] = []
@@ -400,12 +404,26 @@ enum AgentSessionRules {
             } else {
                 agents.append(s.agent)
                 slotIndex[s.agent] = slots.count
-                slots.append(AgentSlot(kind: s.agent, activity: activity(of: s), count: 1))
+                slots.append(AgentSlot(kind: s.agent, activity: effective(s), count: 1))
             }
         }
-        return WingSummary(agents: Array(agents.prefix(2)), activity: activity(of: ranked[0]),
-                           live: live.count, waiting: live.filter { activity(of: $0) == .waiting }.count,
+        return WingSummary(agents: Array(agents.prefix(2)), activity: effective(ranked[0]),
+                           live: live.count, waiting: live.filter { effective($0) == .waiting }.count,
                            perAgent: slots)
+    }
+
+    /// A running session silent for 3+ minutes is flagged as possibly stalled so hung tools or hidden
+    /// OS permission dialogs surface before the 15-minute ended timeout.
+    static let stalledAfter: TimeInterval = 3 * 60
+
+    static func isStalled(_ s: AgentSession, now: Date) -> Bool {
+        guard case .running = s.status, !s.questionPending else { return false }
+        return now.timeIntervalSince(s.updatedAt) >= stalledAfter
+    }
+
+    static func effectiveActivity(of s: AgentSession, now: Date) -> Activity {
+        if isStalled(s, now: now) { return .waiting }
+        return activity(of: s)
     }
 
     /// The wing's spoken label ends with one of these (after the agents' names).
@@ -702,5 +720,170 @@ extension AgentSessionRules {
             .resolvingSymlinksInPath().standardizedFileURL.path + "/"
         let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
         return resolved.hasPrefix(root) && resolved.hasSuffix(".jsonl")
+    }
+}
+
+// MARK: - Approval Risk Classification (Blueprint: RiskBadge)
+
+/// Classifies pending tool approvals into High / Medium risk with localized reasons so destructive,
+/// external, or secret-touching commands stand out immediately on the notch.
+enum AgentRisk {
+    enum Level: Int, Comparable, Equatable, Sendable {
+        case medium = 1
+        case high = 2
+        static func < (a: Level, b: Level) -> Bool { a.rawValue < b.rawValue }
+
+        var badgeKey: String {
+            switch self {
+            case .high: return "Rủi ro cao"
+            case .medium: return "Rủi ro vừa"
+            }
+        }
+    }
+
+    struct Assessment: Equatable, Sendable {
+        var level: Level
+        var reasonKeys: [String]
+    }
+
+    static func assess(toolName: String, summary: String?) -> Assessment? {
+        let raw = (summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        let lower = raw.lowercased()
+        let toolLower = toolName.lowercased()
+        var highReasons: [String] = []
+        var medReasons: [String] = []
+
+        func addUnique(_ key: String, to list: inout [String]) {
+            if !list.contains(key) { list.append(key) }
+        }
+
+        // High-risk patterns: recursive delete, git force/reset, DB/disk wipe, curl|sh, sudo/777, secrets.
+        if lower.contains("rm -rf") || lower.contains("rm -fr") || lower.contains("rm -r ")
+            || (lower.contains("find ") && lower.contains(" -delete")) {
+            addUnique("Xóa tệp hoặc thư mục đệ quy", to: &highReasons)
+        }
+        if lower.contains("git push --force") || lower.contains("git push -f")
+            || lower.contains("git reset --hard") || lower.contains("git clean -fd") {
+            addUnique("Ghi đè lịch sử Git (force/reset)", to: &highReasons)
+        }
+        if lower.contains("drop table") || lower.contains("drop database")
+            || lower.contains("truncate table") || lower.contains("mkfs") || lower.contains("dd of=") {
+            addUnique("Thay đổi hoặc xóa cơ sở dữ liệu / ổ đĩa", to: &highReasons)
+        }
+        if (lower.contains("curl ") || lower.contains("wget "))
+            && (lower.contains("| sh") || lower.contains("| bash") || lower.contains("| zsh")) {
+            addUnique("Tải và chạy script trực tiếp từ mạng", to: &highReasons)
+        }
+        if lower.hasPrefix("sudo ") || lower.contains(" sudo ") || lower.contains("chmod 777") || lower.contains("chmod -r 777") {
+            addUnique("Nâng quyền quản trị hoặc mở quyền 777", to: &highReasons)
+        }
+        if lower.contains(".env") || lower.contains("/.ssh") || lower.contains("~/.ssh")
+            || lower.contains("id_rsa") || lower.contains("id_ed25519") || lower.contains("credentials") {
+            if toolLower.contains("write") || toolLower.contains("edit") || toolLower.contains("bash") || toolLower.contains("shell") {
+                addUnique("Truy cập tệp bí mật hoặc khóa xác thực", to: &highReasons)
+            }
+        }
+
+        // Medium-risk patterns: git push/commit, package install/publish, process kill/chmod, infra delete.
+        if highReasons.isEmpty {
+            if lower.contains("git push") || lower.contains("git commit") {
+                addUnique("Đẩy hoặc ghi thay đổi lên Git", to: &medReasons)
+            }
+            if lower.contains("npm publish") || lower.contains("brew install") || lower.contains("pip install") {
+                addUnique("Cài đặt hoặc xuất bản gói phần mềm", to: &medReasons)
+            }
+            if lower.contains("kill -9") || lower.contains("pkill ") || lower.contains("chmod ") || lower.contains("chown ") {
+                addUnique("Kết thúc tiến trình hoặc đổi quyền tệp", to: &medReasons)
+            }
+            if lower.contains("docker rm") || lower.contains("docker rmi")
+                || lower.contains("kubectl delete") || lower.contains("terraform destroy") {
+                addUnique("Xóa tài nguyên container hoặc hạ tầng", to: &medReasons)
+            }
+        }
+
+        if !highReasons.isEmpty { return Assessment(level: .high, reasonKeys: highReasons) }
+        if !medReasons.isEmpty { return Assessment(level: .medium, reasonKeys: medReasons) }
+        return nil
+    }
+}
+
+// MARK: - Host Terminal / IDE Recognition (Blueprint: EditorApps / bundle_ids_found)
+
+/// Maps macOS bundle IDs and `TERM_PROGRAM` values to clean host names and identifies IDE/desktop hosts
+/// vs standalone terminals so rows, tooltips, and reply buttons describe where each session runs accurately.
+enum AgentHostApps {
+    struct HostInfo: Equatable, Sendable {
+        var displayName: String
+        var isIDEOrApp: Bool
+    }
+
+    private static let byBundleID: [String: HostInfo] = [
+        // Standalone terminals
+        "com.apple.Terminal": HostInfo(displayName: "Terminal", isIDEOrApp: false),
+        "com.googlecode.iterm2": HostInfo(displayName: "iTerm2", isIDEOrApp: false),
+        "com.mitchellh.ghostty": HostInfo(displayName: "Ghostty", isIDEOrApp: false),
+        "dev.warp.Warp-Stable": HostInfo(displayName: "Warp", isIDEOrApp: false),
+        "com.github.wez.wezterm": HostInfo(displayName: "WezTerm", isIDEOrApp: false),
+        "net.kovidgoyal.kitty": HostInfo(displayName: "kitty", isIDEOrApp: false),
+        "com.cmuxterm.app": HostInfo(displayName: "cmux", isIDEOrApp: false),
+        // IDEs & Editors
+        "com.google.antigravity": HostInfo(displayName: "Antigravity", isIDEOrApp: true),
+        "com.todesktop.230313mzl4w4u92": HostInfo(displayName: "Cursor", isIDEOrApp: true),
+        "com.microsoft.VSCode": HostInfo(displayName: "VS Code", isIDEOrApp: true),
+        "com.microsoft.VSCodeInsiders": HostInfo(displayName: "VS Code Insiders", isIDEOrApp: true),
+        "com.exafunction.windsurf": HostInfo(displayName: "Windsurf", isIDEOrApp: true),
+        "dev.zed.Zed": HostInfo(displayName: "Zed", isIDEOrApp: true),
+        "com.apple.dt.Xcode": HostInfo(displayName: "Xcode", isIDEOrApp: true),
+        "com.google.android.studio": HostInfo(displayName: "Android Studio", isIDEOrApp: true),
+        "com.jetbrains.intellij": HostInfo(displayName: "IntelliJ IDEA", isIDEOrApp: true),
+        "com.jetbrains.intellij.ce": HostInfo(displayName: "IntelliJ IDEA CE", isIDEOrApp: true),
+        "com.jetbrains.pycharm": HostInfo(displayName: "PyCharm", isIDEOrApp: true),
+        "com.jetbrains.pycharm.ce": HostInfo(displayName: "PyCharm CE", isIDEOrApp: true),
+        "com.jetbrains.WebStorm": HostInfo(displayName: "WebStorm", isIDEOrApp: true),
+        "com.jetbrains.goland": HostInfo(displayName: "GoLand", isIDEOrApp: true),
+        "com.jetbrains.CLion": HostInfo(displayName: "CLion", isIDEOrApp: true),
+        "com.jetbrains.rustrover": HostInfo(displayName: "RustRover", isIDEOrApp: true),
+        "com.jetbrains.rider": HostInfo(displayName: "Rider", isIDEOrApp: true),
+        "com.jetbrains.PhpStorm": HostInfo(displayName: "PhpStorm", isIDEOrApp: true),
+        "com.jetbrains.rubymine": HostInfo(displayName: "RubyMine", isIDEOrApp: true),
+        "com.jetbrains.datagrip": HostInfo(displayName: "DataGrip", isIDEOrApp: true),
+        "com.sublimetext.4": HostInfo(displayName: "Sublime Text", isIDEOrApp: true),
+        "com.panic.Nova": HostInfo(displayName: "Nova", isIDEOrApp: true),
+        "com.barebones.bbedit": HostInfo(displayName: "BBEdit", isIDEOrApp: true),
+        // Desktop agent apps
+        "com.anthropic.claudefordesktop": HostInfo(displayName: "Claude", isIDEOrApp: true),
+        "com.openai.codex": HostInfo(displayName: "Codex", isIDEOrApp: true),
+        "com.electron.ollama": HostInfo(displayName: "Ollama", isIDEOrApp: true),
+    ]
+
+    static func info(for terminal: AgentEvents.Terminal) -> HostInfo? {
+        if terminal.entrypoint == "claude-desktop" {
+            return HostInfo(displayName: "Claude", isIDEOrApp: true)
+        }
+        if let bid = terminal.bundleID, let match = byBundleID[bid] {
+            return match
+        }
+        if let prog = terminal.termProgram?.lowercased() {
+            if prog.contains("antigravity") { return HostInfo(displayName: "Antigravity", isIDEOrApp: true) }
+            if prog.contains("cursor") { return HostInfo(displayName: "Cursor", isIDEOrApp: true) }
+            if prog.contains("vscode") { return HostInfo(displayName: "VS Code", isIDEOrApp: true) }
+            if prog.contains("jetbrains") || prog.contains("jediterm") { return HostInfo(displayName: "JetBrains", isIDEOrApp: true) }
+            if prog.contains("zed") { return HostInfo(displayName: "Zed", isIDEOrApp: true) }
+            if prog.contains("ghostty") { return HostInfo(displayName: "Ghostty", isIDEOrApp: false) }
+            if prog.contains("wezterm") { return HostInfo(displayName: "WezTerm", isIDEOrApp: false) }
+            if prog.contains("iterm") { return HostInfo(displayName: "iTerm2", isIDEOrApp: false) }
+            if prog.contains("warp") { return HostInfo(displayName: "Warp", isIDEOrApp: false) }
+            if prog.contains("apple_terminal") { return HostInfo(displayName: "Terminal", isIDEOrApp: false) }
+        }
+        return nil
+    }
+
+    static func displayName(for terminal: AgentEvents.Terminal) -> String? {
+        info(for: terminal)?.displayName ?? terminal.termProgram
+    }
+
+    static func isIDEOrDesktopApp(for terminal: AgentEvents.Terminal) -> Bool {
+        info(for: terminal)?.isIDEOrApp ?? false
     }
 }

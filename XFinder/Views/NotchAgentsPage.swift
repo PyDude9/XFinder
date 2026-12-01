@@ -26,6 +26,7 @@ private func crewSendSummary(_ p: AgentSession.PendingPermission) -> String? {
 /// routing or delivery itself.
 struct NotchAgentsPage: View {
     var model: NotchSurfaceModel
+    @State private var filterAgent: AgentKind? = nil
     @Environment(\.notchAccent) private var accent
 
     private static let m = NotchSurfaceLayout.Metrics.standard
@@ -71,18 +72,80 @@ struct NotchAgentsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    // MARK: - Header: session count (+ "needing you") left, a compact usage readout right, "+" new windowless session
+    // MARK: - Header: state tally + per-agent filter pills + usage readout + "+" new windowless session
+
+    private var activeAgentKinds: [AgentKind] {
+        var seen: [AgentKind] = []
+        for s in model.agents where !seen.contains(s.agent) { seen.append(s.agent) }
+        return seen
+    }
+
+    private var stateTally: (waiting: Int, working: Int, done: Int) {
+        let now = Date()
+        var w = 0, r = 0, d = 0
+        for s in model.agents {
+            switch AgentSessionRules.effectiveActivity(of: s, now: now) {
+            case .waiting: w += 1
+            case .thinking, .working: r += 1
+            case .yourTurn: d += 1
+            case .ended: break
+            }
+        }
+        return (w, r, d)
+    }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: XFinderTokens.Space.tight) {
-            Text(sessionCountText)
-                .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.7))
-                .lineLimit(1)
-            if model.agentsNeedingYou > 0 {
-                // number last, so one string reads right for any count ("1 need you" was the old English).
-                Text(" · \(L10n.t("Chờ bạn: "))\(model.agentsNeedingYou)")          // the separator is a glyph, not a word
-                    .font(XFinderTokens.Font.caption).foregroundColor(.orange)
+        let tally = stateTally
+        let kinds = activeAgentKinds
+        return HStack(alignment: .center, spacing: XFinderTokens.Space.tight) {
+            if tally.waiting == 0 && tally.working == 0 && tally.done == 0 {
+                Text(sessionCountText)
+                    .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.7))
                     .lineLimit(1)
+            } else {
+                HStack(spacing: 6) {
+                    if tally.waiting > 0 {
+                        Text("\(L10n.t("Chờ bạn: "))\(tally.waiting)")
+                            .font(XFinderTokens.Font.caption.weight(.medium)).foregroundColor(.orange)
+                            .monospacedDigit().lineLimit(1)
+                    }
+                    if tally.working > 0 {
+                        Text("\(L10n.t("Đang chạy: "))\(tally.working)")
+                            .font(XFinderTokens.Font.caption.weight(.medium))
+                            .foregroundColor(Color(red: 0.35, green: 0.72, blue: 1.0))
+                            .monospacedDigit().lineLimit(1)
+                    }
+                    if tally.done > 0 {
+                        Text("\(L10n.t("Xong: "))\(tally.done)")
+                            .font(XFinderTokens.Font.caption).foregroundColor(.green.opacity(0.9))
+                            .monospacedDigit().lineLimit(1)
+                    }
+                }
+            }
+            if kinds.count >= 2 {
+                HStack(spacing: 3) {
+                    ForEach(kinds, id: \.self) { kind in
+                        let selected = filterAgent == kind
+                        Button {
+                            filterAgent = selected ? nil : kind
+                        } label: {
+                            AgentBrandTile(kind: kind, size: 12)
+                                .padding(2)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(selected ? Color.white.opacity(0.20) : Color.clear)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(selected ? Color.white.opacity(0.45) : Color.clear, lineWidth: 0.75)
+                                )
+                                .opacity(filterAgent == nil || selected ? 1.0 : 0.45)
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(L10n.t("Lọc theo "))\(kind.displayName)")
+                        .accessibilityLabel("\(L10n.t("Lọc theo "))\(kind.displayName)")
+                    }
+                }
             }
             Spacer(minLength: XFinderTokens.Space.tight)
             if let usage = usageReadout {
@@ -129,14 +192,18 @@ struct NotchAgentsPage: View {
     private var crews: [CrewManager.Crew] { CrewManager.shared.crews }
 
     @ViewBuilder private var rows: some View {
-        let ungrouped = model.agents.filter { CrewManager.shared.membership(of: $0.id) == nil }
-        if crews.isEmpty && ungrouped.isEmpty {
+        let activeFilter = (filterAgent != nil && activeAgentKinds.contains(filterAgent!)) ? filterAgent : nil
+        let ungrouped = model.agents.filter { s in
+            CrewManager.shared.membership(of: s.id) == nil && (activeFilter == nil || s.agent == activeFilter)
+        }
+        let visibleCrews = activeFilter == nil ? crews : []
+        if visibleCrews.isEmpty && ungrouped.isEmpty {
             emptyState
         } else {
-            let visible = Array(ungrouped.prefix(max(0, 6 - crews.count)))
+            let visible = Array(ungrouped.prefix(max(0, 6 - visibleCrews.count)))
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: Self.m.agentRowGap) {
-                    ForEach(crews) { crew in
+                    ForEach(visibleCrews) { crew in
                         CrewRow(crew: crew, agents: model.agents)
                     }
                     ForEach(visible, id: \.listID) { s in
@@ -221,7 +288,7 @@ private struct AgentRow: View {
     private static let m = NotchSurfaceLayout.Metrics.standard
 
     var body: some View {
-        let activity = AgentSessionRules.activity(of: session)
+        let activity = AgentSessionRules.effectiveActivity(of: session, now: Date())
         VStack(alignment: .leading, spacing: 2) {
             line1
             line2
@@ -247,7 +314,7 @@ private struct AgentRow: View {
             statusMark
             if let icon = terminalIcon {
                 Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-                    .help(session.terminal.termProgram ?? "")
+                    .help(AgentHostApps.displayName(for: session.terminal) ?? "")
                     .accessibilityHidden(true)
                 Image(systemName: "chevron.right").font(.system(size: 7, weight: .semibold))
                     .foregroundColor(.white.opacity(0.35)).accessibilityHidden(true)
@@ -333,7 +400,7 @@ private struct AgentRow: View {
     }
 
     private var statusCapsule: some View {
-        let activity = AgentSessionRules.activity(of: session)
+        let activity = AgentSessionRules.effectiveActivity(of: session, now: Date())
         let fg: Color = switch activity {
         case .yourTurn: Color.green
         case .waiting: Color.orange
@@ -403,7 +470,25 @@ private struct AgentRow: View {
     }
 
     private func permissionLine(_ p: AgentSession.PendingPermission) -> some View {
-        HStack(spacing: XFinderTokens.Space.tight) {
+        let risk = AgentRisk.assess(toolName: p.toolName, summary: p.summary)
+        return HStack(spacing: XFinderTokens.Space.tight) {
+            if let risk {
+                let isHigh = risk.level == .high
+                let color: Color = isHigh ? .red : .orange
+                let detail = risk.reasonKeys.map(L10n.t).joined(separator: " · ")
+                HStack(spacing: 2.5) {
+                    Image(systemName: isHigh ? "exclamationmark.triangle.fill" : "exclamationmark.circle.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text(L10n.t(risk.level.badgeKey))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(color)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color.opacity(0.18)))
+                .help(detail)
+                .accessibilityLabel("\(L10n.t(risk.level.badgeKey)): \(detail)")
+            }
             if let crewSend = crewSendSummary(p) {
                 Text(crewSend).font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.85))
                     .lineLimit(1).truncationMode(.middle)
@@ -437,7 +522,7 @@ private struct AgentRow: View {
                 .font(.system(size: 10, design: .monospaced)).monospacedDigit()
                 .foregroundColor(.orange)
                 .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(Capsule().fill(Color.orange.opacity(0.18)))
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.orange.opacity(0.18)))
         }
     }
 
@@ -458,6 +543,9 @@ private struct AgentRow: View {
     }
 
     private var statusText: String {
+        if AgentSessionRules.isStalled(session, now: Date()) {
+            return L10n.t("Có thể bị treo")
+        }
         if case .running(let tool) = session.status, let tool {
             return L10n.t(AgentSessionRules.statusKey(session.status)) + tool
         }
@@ -472,7 +560,7 @@ private struct AgentRow: View {
     }
 
     @ViewBuilder private var statusMark: some View {
-        let a = AgentSessionRules.activity(of: session)
+        let a = AgentSessionRules.effectiveActivity(of: session, now: Date())
         if a == .thinking || a == .working || a == .waiting {
             AgentActivityGrid(tint: accent, waiting: a == .waiting, cell: 2.4, gap: 1)
                 .frame(width: 10, height: 10)
@@ -483,7 +571,7 @@ private struct AgentRow: View {
 
     /// Same colours as the wing: orange = must answer, green = your turn (was yellow, unlike the wing's check).
     private var tint: Color {
-        switch AgentSessionRules.activity(of: session) {
+        switch AgentSessionRules.effectiveActivity(of: session, now: Date()) {
         case .thinking, .working: return accent
         case .yourTurn: return .green
         case .waiting: return .orange

@@ -105,9 +105,10 @@ final class NotchSurfaceModel {
     var agentKindCount: Int { agentSummary?.perAgent.count ?? 0 }
 
     private func recomputeAgentCache() {
-        agentsNeedingYou = agents.filter { AgentSessionRules.activity(of: $0) == .waiting }.count
+        let now = Date()
+        agentsNeedingYou = agents.filter { AgentSessionRules.effectiveActivity(of: $0, now: now) == .waiting }.count
         agentActive = agentsEnabled && agents.contains { $0.status != .ended }
-        agentSummary = agentsEnabled ? AgentSessionRules.wingSummary(agents) : nil
+        agentSummary = agentsEnabled ? AgentSessionRules.wingSummary(agents, now: now) : nil
     }
     /// D0c: true for the first frame of a surface opening at the notch — the shape is drawn at the notch's
     /// own size and the controller flips this on the next run-loop turn, so the hub springs out of the notch.

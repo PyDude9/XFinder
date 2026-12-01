@@ -274,10 +274,10 @@ enum AgentTalk {
         return key
     }
 
-    /// The session lives in an app's own chat, not in a terminal: the Claude desktop app's Code tab (its hook records
-    /// entrypoint `claude-desktop` and bundle `com.anthropic.claudefordesktop` — measured on this Mac).
+    /// The session lives in an IDE or desktop app (Claude Desktop, Cursor, Antigravity, VS Code, Zed, JetBrains…)
+    /// rather than a standalone terminal emulator, so the copy button says "Chép và mở app".
     static func runsInApp(_ s: AgentSession) -> Bool {
-        s.terminal.entrypoint == "claude-desktop" || s.terminal.bundleID == "com.anthropic.claudefordesktop"
+        AgentHostApps.isIDEOrDesktopApp(for: s.terminal)
     }
 
     /// Every key this file can hand to `L10n.t` through a variable — the test resolves them all against the store.
