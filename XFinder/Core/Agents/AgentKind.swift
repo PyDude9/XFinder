@@ -44,6 +44,18 @@ enum AgentKind: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Candidate macOS desktop bundle identifiers used by the UI layer to display the real installed
+    /// application icon (falling back to `brand` when only the CLI is installed).
+    var appBundleIdentifiers: [String] {
+        switch self {
+        case .claude: return ["com.anthropic.claudefordesktop"]
+        case .codex: return ["com.openai.codex", "com.openai.chat"]
+        case .opencode: return ["ai.opencode.desktop"]
+        case .antigravity: return ["com.google.antigravity"]
+        case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        }
+    }
+
     /// Agents that install their own XFinder hook script (Cursor shares Claude's `~/.claude/settings.json` hook;
     /// OpenCode is read through `opencode api`).
     var usesHookScript: Bool {

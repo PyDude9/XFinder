@@ -1263,18 +1263,45 @@ struct AgentBrandTile: View {
     let kind: AgentKind
     var size: CGFloat = 14
 
+    @MainActor private static var resolvedIcons: [AgentKind: NSImage?] = [:]
+
+    @MainActor private static func installedAppIcon(for kind: AgentKind) -> NSImage? {
+        if let cached = resolvedIcons[kind] {
+            return cached
+        }
+        for bundleID in kind.appBundleIdentifiers {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                let icon = NSWorkspace.shared.icon(forFile: url.path)
+                resolvedIcons[kind] = icon
+                return icon
+            }
+        }
+        resolvedIcons[kind] = .some(nil)
+        return nil
+    }
+
     var body: some View {
-        let b = kind.brand
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(Color(red: b.tile.0, green: b.tile.1, blue: b.tile.2))
-            .overlay(
-                Image(systemName: b.glyph)
-                    .font(.system(size: size * 0.62, weight: .bold))
-                    .foregroundColor(b.glyphIsDark ? Color.black.opacity(0.85) : .white)
-            )
-            .frame(width: size, height: size)
-            .help(kind.displayName)
-            .accessibilityLabel(kind.displayName)
+        Group {
+            if let appIcon = Self.installedAppIcon(for: kind) {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: size + 2, height: size + 2)
+                    .frame(width: size, height: size)
+            } else {
+                let b = kind.brand
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(Color(red: b.tile.0, green: b.tile.1, blue: b.tile.2))
+                    .overlay(
+                        Image(systemName: b.glyph)
+                            .font(.system(size: size * 0.62, weight: .bold))
+                            .foregroundColor(b.glyphIsDark ? Color.black.opacity(0.85) : .white)
+                    )
+                    .frame(width: size, height: size)
+            }
+        }
+        .help(kind.displayName)
+        .accessibilityLabel(kind.displayName)
     }
 }
 

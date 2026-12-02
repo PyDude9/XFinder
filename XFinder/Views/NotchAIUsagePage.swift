@@ -86,6 +86,14 @@ struct NotchAIUsagePage: View {
     private enum Provider: CaseIterable {
         case claude, codex, antigravity
 
+        var agentKind: AgentKind {
+            switch self {
+            case .claude: .claude
+            case .codex: .codex
+            case .antigravity: .antigravity
+            }
+        }
+
         var header: (name: String, symbol: String) {
             switch self {
             case .claude: ("Claude Code", "terminal")
@@ -123,7 +131,7 @@ struct NotchAIUsagePage: View {
 
     private func columnHeader(_ provider: Provider) -> some View {
         HStack(spacing: XFinderTokens.Space.tight) {
-            Image(systemName: provider.header.symbol).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.62))
+            AgentBrandTile(kind: provider.agentKind, size: 13)
             Text(provider.header.name).font(XFinderTokens.Font.row).foregroundStyle(.white.opacity(0.95)).lineLimit(1)
         }
     }
