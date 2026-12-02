@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// XF-T28 cluster E / XF-T30 W6 — the copy/move name-collision dialog: the two sides (source vs. destination), a
-/// "Mới hơn" badge on whichever is newer, and the four resolutions (contract: Giữ cả hai default/Return, Bỏ qua,
-/// Thay thế destructive/disabled when !replaceAllowed, Dừng/Esc), plus "Áp dụng cho tất cả" — and, folder vs folder
-/// only, a "Gộp…" button that opens `MergePreviewSheet` through `FolderMergeController` (contract §2).
+/// XF-T28 cluster E / XF-T30 W6 / XF-T42 W4 — the copy/move name-collision dialog:
+/// - Single conflict (`prompt.items.count <= 1`): two-side comparison, "Mới hơn" badge, Merge option for folder-vs-folder,
+///   and `Giữ cả hai` (default/Return), `Bỏ qua`, `Thay thế` (disabled when `!replaceAllowed`), `Dừng` (Esc).
+/// - Multi-item pre-flight batch (`prompt.items.count > 1`): one consolidated conflict table before any byte is written,
+///   allowing per-item selection (`Giữ cả hai` / `Bỏ qua` / `Thay thế`) or one-click batch policy + `Tiếp tục`.
 struct ConflictSheet: View {
     let prompt: ConflictPrompt
     let queue: FileOperationQueue
@@ -14,10 +15,56 @@ struct ConflictSheet: View {
     @State private var mergePolicy: MergePolicy = .keepBoth
     @State private var isPlanningMerge = false
     @State private var showMergePreview = false
+    @State private var rowChoices: [String: ConflictChoice] = [:]
 
+    private var isBatchMode: Bool { prompt.items.count > 1 }
     private var bothFolders: Bool { prompt.source.isFolder && prompt.destination.isFolder }
+    private var anyReplaceAllowed: Bool { prompt.items.contains(where: \.replaceAllowed) }
 
     var body: some View {
+        Group {
+            if isBatchMode {
+                batchConflictBody
+            } else {
+                singleConflictBody
+            }
+        }
+        .padding(XFinderTokens.Space.section)
+        .frame(width: isBatchMode ? 560 : 440)
+        .onAppear {
+            if rowChoices.isEmpty {
+                var initial: [String: ConflictChoice] = [:]
+                for item in prompt.items {
+                    initial[item.sourcePath] = .keepBoth
+                }
+                rowChoices = initial
+            }
+            defaultFocus = true
+        }
+        .sheet(isPresented: $showMergePreview) {
+            if let plan = mergePlan {
+                MergePreviewSheet(
+                    plan: plan,
+                    initialPolicy: mergePolicy,
+                    onPolicyChange: { newPolicy in
+                        mergePolicy = newPolicy
+                        planMerge()
+                    },
+                    onConfirm: { policy, applyMergeToAll in
+                        mergePolicy = policy
+                        showMergePreview = false
+                        queue.resolveConflict(.skip, applyToAll: applyMergeToAll || applyToAll)
+                        runMerge()
+                    },
+                    onCancel: { showMergePreview = false }
+                )
+            }
+        }
+    }
+
+    // MARK: - Single conflict view
+
+    private var singleConflictBody: some View {
         VStack(alignment: .leading, spacing: XFinderTokens.Space.section) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.t("Đã có tệp trùng tên"))
@@ -71,32 +118,137 @@ struct ConflictSheet: View {
                 .focused($defaultFocus)
             }
         }
-        .padding(XFinderTokens.Space.section)
-        .frame(width: 440)
-        .onAppear { defaultFocus = true }
-        .sheet(isPresented: $showMergePreview) {
-            if let plan = mergePlan {
-                MergePreviewSheet(
-                    plan: plan,
-                    initialPolicy: mergePolicy,
-                    onPolicyChange: { newPolicy in
-                        mergePolicy = newPolicy
-                        planMerge()
-                    },
-                    onConfirm: { policy, applyMergeToAll in
-                        mergePolicy = policy
-                        showMergePreview = false
-                        // Folder-vs-folder is handled entirely by the merge run, not the ordinary copy/replace
-                        // path below it — "Bỏ qua" here just steps the queue past this one conflict so it can
-                        // move on to the next pending item (contract §2 "Gộp thư mục chạy qua cùng hàng đợi").
-                        queue.resolveConflict(.skip, applyToAll: applyMergeToAll || applyToAll)
-                        runMerge()
-                    },
-                    onCancel: { showMergePreview = false }
-                )
+    }
+
+    // MARK: - Pre-flight batch conflict table
+
+    private var batchConflictBody: some View {
+        VStack(alignment: .leading, spacing: XFinderTokens.Space.section) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.t("Đã có tệp trùng tên"))
+                        .font(XFinderTokens.Font.sectionTitle)
+                    Text(L10n.t("Chọn cách xử lý trước khi bắt đầu chép."))
+                        .font(XFinderTokens.Font.caption)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Text("\(prompt.items.count)\(L10n.t(" mục trùng tên"))")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            HStack(spacing: XFinderTokens.Space.tight) {
+                Button(L10n.t("Giữ cả hai cho tất cả")) {
+                    setAllChoices(.keepBoth)
+                }
+                Button(L10n.t("Bỏ qua tất cả")) {
+                    setAllChoices(.skip)
+                }
+                Button(L10n.t("Thay thế tất cả")) {
+                    setAllChoices(.replace)
+                }
+                .disabled(!anyReplaceAllowed)
+                Spacer()
+            }
+            .font(XFinderTokens.Font.caption)
+            .buttonStyle(.borderless)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                    ForEach(prompt.items) { item in
+                        batchConflictRow(item)
+                    }
+                }
+            }
+            .frame(maxHeight: 280)
+
+            HStack {
+                Button(L10n.t("Dừng")) {
+                    queue.resolveConflict(.stop, applyToAll: true)
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Spacer()
+
+                Button(L10n.t("Tiếp tục")) {
+                    submitBatchChoices()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .focused($defaultFocus)
             }
         }
     }
+
+    private func batchConflictRow(_ item: CopyPlanRules.ConflictItem) -> some View {
+        HStack(alignment: .center, spacing: XFinderTokens.Space.row) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text((item.sourcePath as NSString).lastPathComponent)
+                        .font(XFinderTokens.Font.row)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if item.sourceIsNewer {
+                        Text(L10n.t("Mới hơn"))
+                            .font(XFinderTokens.Font.caption)
+                            .padding(.horizontal, 4)
+                            .background(Capsule().fill(XFinderTokens.Fill.focus))
+                    }
+                }
+                HStack(spacing: 6) {
+                    Text(item.sourceIsFolder ? L10n.t("Thư mục") : ByteCountFormatter.string(fromByteCount: item.sourceSize, countStyle: .file))
+                    Text("→")
+                    Text(item.destinationIsFolder ? L10n.t("Thư mục") : ByteCountFormatter.string(fromByteCount: item.destinationSize, countStyle: .file))
+                }
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.secondary)
+            }
+            Spacer()
+            Picker("", selection: binding(for: item)) {
+                Text(L10n.t("Giữ cả hai")).tag(ConflictChoice.keepBoth)
+                Text(L10n.t("Bỏ qua")).tag(ConflictChoice.skip)
+                if item.replaceAllowed {
+                    Text(L10n.t("Thay thế")).tag(ConflictChoice.replace)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: 140)
+        }
+        .settingsRow()
+    }
+
+    private func binding(for item: CopyPlanRules.ConflictItem) -> Binding<ConflictChoice> {
+        Binding(
+            get: {
+                let current = rowChoices[item.sourcePath] ?? .keepBoth
+                return CopyPlanRules.effectiveChoice(current, replaceAllowed: item.replaceAllowed)
+            },
+            set: { newValue in
+                rowChoices[item.sourcePath] = CopyPlanRules.effectiveChoice(newValue, replaceAllowed: item.replaceAllowed)
+            }
+        )
+    }
+
+    private func setAllChoices(_ choice: ConflictChoice) {
+        var next = rowChoices
+        for item in prompt.items {
+            next[item.sourcePath] = CopyPlanRules.effectiveChoice(choice, replaceAllowed: item.replaceAllowed)
+        }
+        rowChoices = next
+    }
+
+    private func submitBatchChoices() {
+        var resolved: [String: ConflictChoice] = [:]
+        for item in prompt.items {
+            let raw = rowChoices[item.sourcePath] ?? .keepBoth
+            resolved[item.sourcePath] = CopyPlanRules.effectiveChoice(raw, replaceAllowed: item.replaceAllowed)
+        }
+        queue.resolveConflicts(resolved)
+    }
+
+    // MARK: - Folder merge
 
     /// "Gộp…": plans the merge off-main through `FolderMergeController.preview` (refused for nested folders or the same
     /// folder), re-plans when the policy changes, and runs the approved plan.
