@@ -19734,6 +19734,246 @@
     "Giới hạn tốc độ": {
       "en": "Speed limit",
       "scope": "sentence"
+    },
+    "Nhánh Git: ": {
+      "en": "Git branch: ",
+      "scope": "fragment"
+    },
+    "Trước upstream: ": {
+      "en": "Ahead of upstream: ",
+      "scope": "fragment"
+    },
+    "Sau upstream: ": {
+      "en": "Behind upstream: ",
+      "scope": "fragment"
+    },
+    "Thư mục làm việc sạch": {
+      "en": "Working tree clean",
+      "scope": "sentence"
+    },
+    "Đã stage: ": {
+      "en": "Staged: ",
+      "scope": "fragment"
+    },
+    "Đã sửa: ": {
+      "en": "Modified: ",
+      "scope": "fragment"
+    },
+    "Chưa theo dõi: ": {
+      "en": "Untracked: ",
+      "scope": "fragment"
+    },
+    "Phân tích dung lượng thư mục này": {
+      "en": "Analyze Folder Storage",
+      "scope": "sentence"
+    },
+    "Dung lượng — ": {
+      "en": "Storage — ",
+      "scope": "fragment"
+    },
+    "Lùi về thư mục cha": {
+      "en": "Back to parent folder",
+      "scope": "sentence"
+    },
+    "Bấm Quét lại để phân tích dung lượng thư mục này.": {
+      "en": "Click Rescan to analyze this folder's storage.",
+      "scope": "sentence"
+    },
+    "Thư mục này trống hoặc chỉ chứa tệp 0 byte.": {
+      "en": "This folder is empty or contains only 0-byte files.",
+      "scope": "sentence"
+    },
+    "Mở trong trình duyệt": {
+      "en": "Open in Browser",
+      "scope": "sentence"
+    },
+    "Hiệu năng": {
+      "en": "Performance",
+      "scope": "sentence"
+    },
+    "Chạy trong thư mục tạm riêng và tự dọn sạch ngay khi kết thúc, không chạm vào dữ liệu cá nhân.": {
+      "en": "Runs in an isolated temporary folder and cleans up immediately on finish without touching personal files.",
+      "scope": "sentence"
+    },
+    "Đo tốc độ liệt kê, lọc/sắp xếp, sao chép và chỉ mục": {
+      "en": "Measure directory listing, filter/sort, file copy, and index speed",
+      "scope": "sentence"
+    },
+    "Đo tốc độ trình duyệt…": {
+      "en": "Browser Speed Test…",
+      "scope": "sentence"
+    },
+    "Đo tốc độ trình duyệt tệp": {
+      "en": "File Browser Speed Test",
+      "scope": "sentence"
+    },
+    "Chạy 4 bài đo thực tế trong thư mục tạm riêng và tự dọn sạch ngay khi kết thúc.": {
+      "en": "Runs 4 real benchmarks in an isolated temporary folder and cleans up immediately upon completion.",
+      "scope": "sentence"
+    },
+    "Bài đo": {
+      "en": "Benchmark",
+      "scope": "sentence"
+    },
+    "Quy mô": {
+      "en": "Items",
+      "scope": "sentence"
+    },
+    "Chạy đo tốc độ": {
+      "en": "Run Speed Test",
+      "scope": "sentence"
+    },
+    "Sao chép Markdown": {
+      "en": "Copy Markdown",
+      "scope": "sentence"
+    },
+    "Không hoàn tất được bài đo tốc độ.": {
+      "en": "Could not complete the speed test.",
+      "scope": "sentence"
+    },
+    " mục/giây": {
+      "en": " items/s",
+      "scope": "fragment"
+    },
+    " truy vấn/giây": {
+      "en": " queries/s",
+      "scope": "fragment"
+    },
+    "Chưa bật chỉ mục": {
+      "en": "Index not active",
+      "scope": "sentence"
+    },
+    "Liệt kê 10.000 tệp (DirectoryReader)": {
+      "en": "List 10,000 files (DirectoryReader)",
+      "scope": "sentence"
+    },
+    "Lọc + sắp xếp 100.000 mục trong bộ nhớ": {
+      "en": "Filter + sort 100,000 in-memory entries",
+      "scope": "sentence"
+    },
+    "Sao chép 1.000 tệp nhỏ qua thư mục con": {
+      "en": "Copy 1,000 small files across subfolders",
+      "scope": "sentence"
+    },
+    "Độ trễ truy vấn FilenameIndex": {
+      "en": "FilenameIndex query latency",
+      "scope": "sentence"
+    },
+    "Dọn thư mục theo luật…": {
+      "en": "Organize Folder by Rules…",
+      "scope": "sentence"
+    },
+    "Dọn thư mục — ": {
+      "en": "Organize Folder — ",
+      "scope": "fragment"
+    },
+    "Dọn thư mục theo luật": {
+      "en": "Organize Folder by Rules",
+      "scope": "sentence"
+    },
+    "Xem trước mọi bước chuyển trước khi áp dụng — không bao giờ ghi đè tệp, hỗ trợ hoàn tác bằng ⌘Z.": {
+      "en": "Preview every move before applying — never overwrites files, undoable with ⌘Z.",
+      "scope": "sentence"
+    },
+    "Bộ cài đặt": {
+      "en": "Installers",
+      "scope": "sentence"
+    },
+    "Bộ cài đặt cũ (> 30 ngày)": {
+      "en": "Old Installers (> 30 days)",
+      "scope": "sentence"
+    },
+    "Luật phân loại": {
+      "en": "Organizer Rules",
+      "scope": "sentence"
+    },
+    "Thêm luật đuôi tệp": {
+      "en": "Add Extension Rule",
+      "scope": "sentence"
+    },
+    "Tên luật (tuỳ chọn)": {
+      "en": "Rule name (optional)",
+      "scope": "sentence"
+    },
+    "Đuôi tệp (vd: mp4, mov)": {
+      "en": "Extensions (e.g. mp4, mov)",
+      "scope": "sentence"
+    },
+    "Thư mục con (vd: Videos/{year})": {
+      "en": "Subfolder (e.g. Videos/{year})",
+      "scope": "sentence"
+    },
+    "Xem trước kết quả": {
+      "en": "Dry-Run Preview",
+      "scope": "sentence"
+    },
+    "Khớp ": {
+      "en": "Matched ",
+      "scope": "fragment"
+    },
+    "Tự đổi tên ": {
+      "en": "Auto-rename ",
+      "scope": "fragment"
+    },
+    "Vào Thùng rác: ": {
+      "en": "To Trash: ",
+      "scope": "fragment"
+    },
+    "Tệp nguồn": {
+      "en": "Source File",
+      "scope": "sentence"
+    },
+    "Đích dự kiến": {
+      "en": "Planned Destination",
+      "scope": "sentence"
+    },
+    "Luật": {
+      "en": "Rule",
+      "scope": "sentence"
+    },
+    "Thùng rác": {
+      "en": "Trash",
+      "scope": "sentence"
+    },
+    "Đổi tên tránh trùng": {
+      "en": "Conflict rename",
+      "scope": "sentence"
+    },
+    "Đang lập kế hoạch xem trước…": {
+      "en": "Building dry-run preview…",
+      "scope": "sentence"
+    },
+    "Không có tệp nào khớp luật đang bật.": {
+      "en": "No files match the enabled rules.",
+      "scope": "sentence"
+    },
+    "Các tệp ẩn, thư mục con và tệp không khớp sẽ được giữ nguyên.": {
+      "en": "Hidden files, subfolders, and unmatched files stay untouched.",
+      "scope": "sentence"
+    },
+    "Chế độ thủ công — tự động chạy nền mặc định tắt.": {
+      "en": "Manual mode — background auto-run is off by default.",
+      "scope": "sentence"
+    },
+    "Áp dụng dọn thư mục": {
+      "en": "Apply Folder Organization",
+      "scope": "sentence"
+    },
+    "Nhập ít nhất một phần mở rộng tệp (ví dụ: pdf, docx).": {
+      "en": "Enter at least one file extension (e.g. pdf, docx).",
+      "scope": "sentence"
+    },
+    "Tên thư mục con không hợp lệ (không dùng đường dẫn tuyệt đối hoặc ..).": {
+      "en": "Invalid subfolder name (do not use absolute paths or ..).",
+      "scope": "sentence"
+    },
+    "Không có tệp nào cần dọn.": {
+      "en": "Nothing to organize.",
+      "scope": "sentence"
+    },
+    "Không có quyền ghi vào thư mục này.": {
+      "en": "No write permission for this folder.",
+      "scope": "sentence"
     }
   }
 }

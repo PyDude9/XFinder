@@ -168,6 +168,15 @@
 		7F1A0746 /* ArchiveRecoveryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0747 /* ArchiveRecoveryStore.swift */; };
 		7F1A0744 /* ArchiveJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0745 /* ArchiveJob.swift */; };
 		7F1A0610 /* Storage/StorageTreeRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0611 /* Storage/StorageTreeRules.swift */; };
+		7F1AE510 /* Browser/GitStatusRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE511 /* Browser/GitStatusRules.swift */; };
+		7F1AE512 /* Browser/GitStatusProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE513 /* Browser/GitStatusProvider.swift */; };
+		7F1AE514 /* Storage/TreemapLayoutRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE515 /* Storage/TreemapLayoutRules.swift */; };
+		7F1AE516 /* Browser/TreemapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE517 /* Browser/TreemapView.swift */; };
+		7F1AE518 /* Browser/BrowserSpeedTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE519 /* Browser/BrowserSpeedTest.swift */; };
+		7F1AE51A /* Browser/BrowserSpeedTestSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE51B /* Browser/BrowserSpeedTestSheet.swift */; };
+		7F1AE520 /* Browser/FolderOrganizerRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE521 /* Browser/FolderOrganizerRules.swift */; };
+		7F1AE522 /* Browser/FolderOrganizerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE523 /* Browser/FolderOrganizerStore.swift */; };
+		7F1AE524 /* Browser/FolderOrganizerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1AE525 /* Browser/FolderOrganizerSheet.swift */; };
 		7F1A0601 /* Storage/StorageScanRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0603 /* Storage/StorageScanRules.swift */; };
 		7F1A0082 /* BatchRenameEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0068 /* BatchRenameEngine.swift */; };
 		7F1A0083 /* FileSearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0069 /* FileSearchEngine.swift */; };
@@ -781,6 +790,15 @@
 		7F1A0747 /* ArchiveRecoveryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Archive/ArchiveRecoveryStore.swift; sourceTree = "<group>"; };
 		7F1A0745 /* ArchiveJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Archive/ArchiveJob.swift; sourceTree = "<group>"; };
 		7F1A0611 /* Storage/StorageTreeRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage/StorageTreeRules.swift; sourceTree = "<group>"; };
+		7F1AE511 /* Browser/GitStatusRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/GitStatusRules.swift; sourceTree = "<group>"; };
+		7F1AE513 /* Browser/GitStatusProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/GitStatusProvider.swift; sourceTree = "<group>"; };
+		7F1AE515 /* Storage/TreemapLayoutRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage/TreemapLayoutRules.swift; sourceTree = "<group>"; };
+		7F1AE517 /* Browser/TreemapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/TreemapView.swift; sourceTree = "<group>"; };
+		7F1AE519 /* Browser/BrowserSpeedTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/BrowserSpeedTest.swift; sourceTree = "<group>"; };
+		7F1AE51B /* Browser/BrowserSpeedTestSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/BrowserSpeedTestSheet.swift; sourceTree = "<group>"; };
+		7F1AE521 /* Browser/FolderOrganizerRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/FolderOrganizerRules.swift; sourceTree = "<group>"; };
+		7F1AE523 /* Browser/FolderOrganizerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/FolderOrganizerStore.swift; sourceTree = "<group>"; };
+		7F1AE525 /* Browser/FolderOrganizerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/FolderOrganizerSheet.swift; sourceTree = "<group>"; };
 		7F1A0603 /* Storage/StorageScanRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage/StorageScanRules.swift; sourceTree = "<group>"; };
 		7F1A0068 /* BatchRenameEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchRenameEngine.swift; sourceTree = "<group>"; };
 		7F1A0069 /* FileSearchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSearchEngine.swift; sourceTree = "<group>"; };
@@ -1299,6 +1317,12 @@
 				7F1A0747 /* ArchiveRecoveryStore.swift */,
 				7F1A0745 /* ArchiveJob.swift */,
 				7F1A0611 /* Storage/StorageTreeRules.swift */,
+				7F1AE515 /* Storage/TreemapLayoutRules.swift */,
+				7F1AE511 /* Browser/GitStatusRules.swift */,
+				7F1AE513 /* Browser/GitStatusProvider.swift */,
+				7F1AE519 /* Browser/BrowserSpeedTest.swift */,
+				7F1AE521 /* Browser/FolderOrganizerRules.swift */,
+				7F1AE523 /* Browser/FolderOrganizerStore.swift */,
 				7F1A0068 /* BatchRenameEngine.swift */,
 				7F1A0069 /* FileSearchEngine.swift */,
 				7F1A0016 /* NulRecords.swift */,
@@ -1832,6 +1856,9 @@
 				7F1A0544 /* Browser/DragDropCoordinator.swift */,
 				7F1A0542 /* Browser/BrowserContextMenu.swift */,
 				7F1A050C /* Browser/StatusBarView.swift */,
+				7F1AE517 /* Browser/TreemapView.swift */,
+				7F1AE51B /* Browser/BrowserSpeedTestSheet.swift */,
+				7F1AE525 /* Browser/FolderOrganizerSheet.swift */,
 				7F1A050A /* Browser/PathBarView.swift */,
 				7F1A0508 /* Browser/PaneTabStripView.swift */,
 				7F1A0115 /* Browser/SearchBarView.swift */,
@@ -2146,6 +2173,15 @@
 				7F1A0746 /* ArchiveRecoveryStore.swift in Sources */,
 				7F1A0744 /* ArchiveJob.swift in Sources */,
 				7F1A0610 /* Storage/StorageTreeRules.swift in Sources */,
+				7F1AE510 /* Browser/GitStatusRules.swift in Sources */,
+				7F1AE512 /* Browser/GitStatusProvider.swift in Sources */,
+				7F1AE514 /* Storage/TreemapLayoutRules.swift in Sources */,
+				7F1AE516 /* Browser/TreemapView.swift in Sources */,
+				7F1AE518 /* Browser/BrowserSpeedTest.swift in Sources */,
+				7F1AE51A /* Browser/BrowserSpeedTestSheet.swift in Sources */,
+				7F1AE520 /* Browser/FolderOrganizerRules.swift in Sources */,
+				7F1AE522 /* Browser/FolderOrganizerStore.swift in Sources */,
+				7F1AE524 /* Browser/FolderOrganizerSheet.swift in Sources */,
 				7F1A0082 /* BatchRenameEngine.swift in Sources */,
 				7F1A0083 /* FileSearchEngine.swift in Sources */,
 				7F1A0017 /* NulRecords.swift in Sources */,
