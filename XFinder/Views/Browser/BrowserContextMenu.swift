@@ -54,6 +54,7 @@ enum BrowserContextMenu {
         add(menu, .getInfo, model: model, pane: pane)
         if single, pane.selectedEntries[0].isFolderLike {
             addAnalyzeStorageItem(menu, targetPath: pane.selectedEntries[0].path, pane: pane, disabled: inTrash)
+            addOrganizeFolderItem(menu, targetPath: pane.selectedEntries[0].path, pane: pane, disabled: inTrash)
         }
         add(menu, .rename, model: model, pane: pane)
         add(menu, .compress, model: model, pane: pane, forceDisabled: inTrash)
@@ -91,6 +92,7 @@ enum BrowserContextMenu {
         addPlain(menu, title: L10n.t("Tệp mới"), command: .newFile, model: model, pane: pane)   // XF-T40
         add(menu, .getInfo, model: model, pane: pane)
         addAnalyzeStorageItem(menu, targetPath: pane.path, pane: pane, disabled: isTrash(pane.path))
+        addOrganizeFolderItem(menu, targetPath: pane.path, pane: pane, disabled: isTrash(pane.path))
 
         menu.addItem(.separator())
         add(menu, .paste, model: model, pane: pane)
@@ -324,6 +326,25 @@ enum BrowserContextMenu {
         return item
     }
 
+    @discardableResult
+    private static func addOrganizeFolderItem(
+        _ menu: NSMenu,
+        targetPath: String,
+        pane: PaneState,
+        disabled: Bool
+    ) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: L10n.t("Dọn thư mục theo luật…"),
+            action: #selector(Dispatcher.fireOrganizeFolder(_:)),
+            keyEquivalent: ""
+        )
+        item.target = Dispatcher.shared
+        item.representedObject = Dispatcher.OrganizeFolderBox(path: targetPath, pane: pane)
+        item.isEnabled = !disabled && targetPath.hasPrefix("/") && VirtualLocation.parse(targetPath) == nil
+        menu.addItem(item)
+        return item
+    }
+
     /// `canPerform` is asked against `model`'s ACTIVE pane; a right-click on a non-active pane's row must focus that
     /// pane first for the answer (and the eventual dispatch) to be about the right selection — `Dispatcher.fire`
     /// does the same `focus` before `perform`, so the enabled state computed here and the action that later runs
@@ -380,6 +401,12 @@ private final class Dispatcher: NSObject {
         init(path: String, pane: PaneState) { self.path = path; self.pane = pane }
     }
 
+    final class OrganizeFolderBox: NSObject {
+        let path: String
+        let pane: PaneState
+        init(path: String, pane: PaneState) { self.path = path; self.pane = pane }
+    }
+
     @objc func fire(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? Box else { return }
         box.model.focus(box.pane.id)
@@ -410,6 +437,11 @@ private final class Dispatcher: NSObject {
     @objc func fireAnalyzeStorage(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? AnalyzeStorageBox else { return }
         TreemapWindowController.shared.show(folderPath: box.path, pane: box.pane)
+    }
+
+    @objc func fireOrganizeFolder(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? OrganizeFolderBox else { return }
+        FolderOrganizerWindowController.shared.show(folderPath: box.path, pane: box.pane)
     }
 }
 

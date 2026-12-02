@@ -19834,6 +19834,122 @@
     "Độ trễ truy vấn FilenameIndex": {
       "en": "FilenameIndex query latency",
       "scope": "sentence"
+    },
+    "Dọn thư mục theo luật…": {
+      "en": "Organize Folder by Rules…",
+      "scope": "sentence"
+    },
+    "Dọn thư mục — ": {
+      "en": "Organize Folder — ",
+      "scope": "fragment"
+    },
+    "Dọn thư mục theo luật": {
+      "en": "Organize Folder by Rules",
+      "scope": "sentence"
+    },
+    "Xem trước mọi bước chuyển trước khi áp dụng — không bao giờ ghi đè tệp, hỗ trợ hoàn tác bằng ⌘Z.": {
+      "en": "Preview every move before applying — never overwrites files, undoable with ⌘Z.",
+      "scope": "sentence"
+    },
+    "Bộ cài đặt": {
+      "en": "Installers",
+      "scope": "sentence"
+    },
+    "Bộ cài đặt cũ (> 30 ngày)": {
+      "en": "Old Installers (> 30 days)",
+      "scope": "sentence"
+    },
+    "Luật phân loại": {
+      "en": "Organizer Rules",
+      "scope": "sentence"
+    },
+    "Thêm luật đuôi tệp": {
+      "en": "Add Extension Rule",
+      "scope": "sentence"
+    },
+    "Tên luật (tuỳ chọn)": {
+      "en": "Rule name (optional)",
+      "scope": "sentence"
+    },
+    "Đuôi tệp (vd: mp4, mov)": {
+      "en": "Extensions (e.g. mp4, mov)",
+      "scope": "sentence"
+    },
+    "Thư mục con (vd: Videos/{year})": {
+      "en": "Subfolder (e.g. Videos/{year})",
+      "scope": "sentence"
+    },
+    "Xem trước kết quả": {
+      "en": "Dry-Run Preview",
+      "scope": "sentence"
+    },
+    "Khớp ": {
+      "en": "Matched ",
+      "scope": "fragment"
+    },
+    "Tự đổi tên ": {
+      "en": "Auto-rename ",
+      "scope": "fragment"
+    },
+    "Vào Thùng rác: ": {
+      "en": "To Trash: ",
+      "scope": "fragment"
+    },
+    "Tệp nguồn": {
+      "en": "Source File",
+      "scope": "sentence"
+    },
+    "Đích dự kiến": {
+      "en": "Planned Destination",
+      "scope": "sentence"
+    },
+    "Luật": {
+      "en": "Rule",
+      "scope": "sentence"
+    },
+    "Thùng rác": {
+      "en": "Trash",
+      "scope": "sentence"
+    },
+    "Đổi tên tránh trùng": {
+      "en": "Conflict rename",
+      "scope": "sentence"
+    },
+    "Đang lập kế hoạch xem trước…": {
+      "en": "Building dry-run preview…",
+      "scope": "sentence"
+    },
+    "Không có tệp nào khớp luật đang bật.": {
+      "en": "No files match the enabled rules.",
+      "scope": "sentence"
+    },
+    "Các tệp ẩn, thư mục con và tệp không khớp sẽ được giữ nguyên.": {
+      "en": "Hidden files, subfolders, and unmatched files stay untouched.",
+      "scope": "sentence"
+    },
+    "Chế độ thủ công — tự động chạy nền mặc định tắt.": {
+      "en": "Manual mode — background auto-run is off by default.",
+      "scope": "sentence"
+    },
+    "Áp dụng dọn thư mục": {
+      "en": "Apply Folder Organization",
+      "scope": "sentence"
+    },
+    "Nhập ít nhất một phần mở rộng tệp (ví dụ: pdf, docx).": {
+      "en": "Enter at least one file extension (e.g. pdf, docx).",
+      "scope": "sentence"
+    },
+    "Tên thư mục con không hợp lệ (không dùng đường dẫn tuyệt đối hoặc ..).": {
+      "en": "Invalid subfolder name (do not use absolute paths or ..).",
+      "scope": "sentence"
+    },
+    "Không có tệp nào cần dọn.": {
+      "en": "Nothing to organize.",
+      "scope": "sentence"
+    },
+    "Không có quyền ghi vào thư mục này.": {
+      "en": "No write permission for this folder.",
+      "scope": "sentence"
     }
   }
 }
