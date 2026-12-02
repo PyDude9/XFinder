@@ -19710,6 +19710,30 @@
     "Đã cài. Chạy phiên mới để số % hiện ra.": {
       "en": "Installed. Start a new session for % to appear.",
       "scope": "sentence"
+    },
+    "Chọn cách xử lý trước khi bắt đầu chép.": {
+      "en": "Choose how to handle conflicts before copying starts.",
+      "scope": "sentence"
+    },
+    " mục trùng tên": {
+      "en": " conflicting items",
+      "scope": "fragment"
+    },
+    "Bỏ qua tất cả": {
+      "en": "Skip all",
+      "scope": "sentence"
+    },
+    "Thay thế tất cả": {
+      "en": "Replace all",
+      "scope": "sentence"
+    },
+    "Giữ cả hai cho tất cả": {
+      "en": "Keep both for all",
+      "scope": "sentence"
+    },
+    "Giới hạn tốc độ": {
+      "en": "Speed limit",
+      "scope": "sentence"
     }
   }
 }

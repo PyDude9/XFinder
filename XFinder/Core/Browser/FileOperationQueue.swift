@@ -34,6 +34,25 @@ struct ConflictPrompt: Identifiable, Equatable {
     let destination: Side
     let replaceAllowed: Bool
     let remaining: Int
+    let items: [CopyPlanRules.ConflictItem]
+
+    init(
+        id: UUID,
+        jobID: UUID,
+        source: Side,
+        destination: Side,
+        replaceAllowed: Bool,
+        remaining: Int,
+        items: [CopyPlanRules.ConflictItem] = []
+    ) {
+        self.id = id
+        self.jobID = jobID
+        self.source = source
+        self.destination = destination
+        self.replaceAllowed = replaceAllowed
+        self.remaining = remaining
+        self.items = items
+    }
 }
 
 @MainActor
@@ -47,6 +66,20 @@ final class FileOperationQueue {
     private(set) var eta: TimeInterval?
     private(set) var recovery: [RecoveryItem] = []
     private(set) var lastErrorKey: String?
+    /// XF-T42 W4: optional runtime throughput cap in bytes/sec (`nil` = unlimited). Shared across all workers of the
+    /// active job via `JobControl`'s token bucket and sliced to `<= 150 ms` sleeps so cancel/pause responds `< 300 ms`.
+    var speedLimitBytesPerSec: Int64? = nil {
+        didSet {
+            let normalized = (speedLimitBytesPerSec ?? 0) > 0 ? speedLimitBytesPerSec : nil
+            if speedLimitBytesPerSec != normalized {
+                speedLimitBytesPerSec = normalized
+                return
+            }
+            for runtime in runtimes.values {
+                runtime.control.setSpeedLimit(normalized)
+            }
+        }
+    }
 
     /// W6: the session's Problems list (one `ProblemEntry` per finished operation that had ≥1 failing item).
     private(set) var problems = ProblemsList()
@@ -89,12 +122,18 @@ final class FileOperationQueue {
     private static let undoJournalURL = supportDirectory.appendingPathComponent("undo.json")
     private static let ioQueue = DispatchQueue(label: "com.xfinder.browser.undo-journal-io", qos: .utility)
 
+    private enum ConflictReply: Sendable {
+        case single(choice: ConflictChoice, applyToAll: Bool)
+        case batch([String: ConflictChoice])
+    }
+
     /// Per-job runtime state not part of the pure `FileJob` (threads, control flags, conflict continuations).
     private final class Runtime {
         let control = JobControl()
         var sourcesRemaining: [String] = []     // top-level sources not yet started/finished this job
         var conflictPolicy: ConflictChoice?      // set by "apply to all" after the first conflict of a job
-        var continuation: CheckedContinuation<ConflictChoice, Never>?
+        var preflightDecisions: [String: ConflictChoice] = [:]
+        var continuation: CheckedContinuation<ConflictReply, Never>?
         var startedAt = Date()
         var lastSampleBytes: Int64 = 0
         var createdForUndo: [String] = []        // copy/duplicate: paths actually created (for undo = trash them)
@@ -182,9 +221,12 @@ final class FileOperationQueue {
     func cancel(_ id: UUID) {
         guard queue.cancel(id) else { return }
         runtimes[id]?.control.requestCancel()
+        if pendingConflict?.jobID == id {
+            pendingConflict = nil
+        }
         if let runtime = runtimes[id], let continuation = runtime.continuation {
             runtime.continuation = nil
-            continuation.resume(returning: .stop)
+            continuation.resume(returning: .single(choice: .stop, applyToAll: true))
         }
     }
 
@@ -217,11 +259,25 @@ final class FileOperationQueue {
         pendingConflict = nil
         guard let continuation = runtime.continuation else { return }
         runtime.continuation = nil
-        continuation.resume(returning: choice)
+        continuation.resume(returning: .single(choice: choice, applyToAll: applyToAll))
+    }
+
+    /// XF-T42 W4: resolves a pre-flight batch conflict table in one shot (`sourcePath -> ConflictChoice`).
+    func resolveConflicts(_ decisions: [String: ConflictChoice]) {
+        guard let prompt = pendingConflict else { return }
+        guard let runtime = runtimes[prompt.jobID] else { pendingConflict = nil; return }
+        pendingConflict = nil
+        guard let continuation = runtime.continuation else { return }
+        runtime.continuation = nil
+        continuation.resume(returning: .batch(decisions))
     }
 
     func loadRecovery() {
         let entries = Self.readJournal()
+        let orphanDirs = CopyPlanRules.candidateOrphanDirectories(from: entries)
+        if !orphanDirs.isEmpty {
+            _ = CopyPlanRules.removeOrphanStagingFiles(in: orphanDirs)
+        }
         recovery = FileOperationRules.recoveryReport(entries)
         // A job whose every (job, source) pair's latest phase is `.done` or `.sourceRemoved` completed cleanly
         // before this journal was last read — its lines would otherwise only ever grow the file, since nothing else
@@ -525,6 +581,7 @@ final class FileOperationQueue {
         guard let startedID = queue.startNextIfIdle() else { return }
         guard let job = queue.jobs.first(where: { $0.id == startedID }) else { return }
         let runtime = Runtime()
+        runtime.control.setSpeedLimit(speedLimitBytesPerSec)
         runtime.sourcesRemaining = job.sources
         runtimes[startedID] = runtime
         updateEjectGuard()
@@ -546,7 +603,7 @@ final class FileOperationQueue {
         EjectGuard.shared.setBusyVolumes(busy)
     }
 
-    // MARK: - Running a job (per-item dispatch)
+    // MARK: - Running a job (per-item & parallel cross-volume dispatch)
 
     private func run(job originalJob: FileJob, runtime: Runtime) async {
         if originalJob.kind == .merge {
@@ -554,63 +611,108 @@ final class FileOperationQueue {
             return
         }
         let jobID = originalJob.id
-        var itemsDone = 0
-        var bytesDone: Int64 = 0
-        let bytesTotal = Self.totalBytes(of: originalJob.sources)
         runtime.totalItemCount = originalJob.sources.count
-        updateProgress(jobID, bytesDone: 0, itemsDone: 0, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
-        appendJournal(job: jobID, kind: originalJob.kind, source: originalJob.sources.first ?? "", destination: originalJob.destination, phase: .started)
 
-        var existingNamesCache: [String: Set<String>] = [:]
-        func existingNames(in folder: String) -> Set<String> {
-            if let cached = existingNamesCache[folder] { return cached }
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)).map(Set.init) ?? []
-            existingNamesCache[folder] = names
-            return names
+        if (originalJob.kind == .copy || originalJob.kind == .move),
+           let destinationFolder = originalJob.destination {
+            let proceed = await runPreflightConflictsIfNeeded(
+                job: originalJob,
+                destinationFolder: destinationFolder,
+                runtime: runtime
+            )
+            if !proceed {
+                _ = queue.cancel(jobID)
+            }
         }
 
-        itemLoop: for (index, source) in originalJob.sources.enumerated() {
-            runtime.currentItemIndex = index
-            guard currentState(of: jobID) != .cancelled else { break }
-            // Honor a pause requested between items: block here (off the UI) until resumed or cancelled.
-            while currentState(of: jobID) == .paused || currentState(of: jobID) == .pausing {
-                _ = queue.setPhase(jobID, .paused)
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                if currentState(of: jobID) == .cancelled { break itemLoop }
+        let bytesTotal: Int64
+        if currentState(of: jobID) != .cancelled, originalJob.kind != .trash {
+            let sourcesSnapshot = originalJob.sources
+            bytesTotal = await Task.detached(priority: .userInitiated) {
+                Self.totalBytes(of: sourcesSnapshot)
+            }.value
+        } else {
+            bytesTotal = 0
+        }
+
+        if currentState(of: jobID) != .cancelled {
+            updateProgress(jobID, bytesDone: 0, itemsDone: 0, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
+            appendJournal(job: jobID, kind: originalJob.kind, source: originalJob.sources.first ?? "", destination: originalJob.destination, phase: .started)
+        }
+
+        if currentState(of: jobID) != .cancelled,
+           (originalJob.kind == .copy || originalJob.kind == .move),
+           let destinationFolder = originalJob.destination,
+           Self.isCrossVolume(sources: originalJob.sources, destinationFolder: destinationFolder) {
+            await runCrossVolumeBatch(
+                job: originalJob,
+                destinationFolder: destinationFolder,
+                bytesTotal: bytesTotal,
+                runtime: runtime
+            )
+        } else if currentState(of: jobID) != .cancelled {
+            var itemsDone = 0
+            var bytesDone: Int64 = 0
+            var existingNamesCache: [String: Set<String>] = [:]
+            func existingNames(in folder: String) -> Set<String> {
+                if let cached = existingNamesCache[folder] { return cached }
+                let names = CopyPlanRules.directoryEntryNames(folder)
+                    ?? (try? FileManager.default.contentsOfDirectory(atPath: folder)).map(Set.init)
+                    ?? []
+                existingNamesCache[folder] = names
+                return names
             }
-            if currentState(of: jobID) == .cancelled { break }
-            if currentState(of: jobID) == .pausing || currentState(of: jobID) == .running {
-                _ = queue.setPhase(jobID, .running)
+            func reserveName(_ name: String, in folder: String) {
+                var current = existingNames(in: folder)
+                current.insert(name)
+                existingNamesCache[folder] = current
             }
 
-            let outcome = await performItem(
-                jobID: jobID, kind: originalJob.kind, source: source, destinationFolder: originalJob.destination,
-                runtime: runtime, existingNames: existingNames
-            )
-            switch outcome {
-            case .done(let bytes, let itemsCreated):
-                itemsDone += 1
-                bytesDone += bytes
-                runtime.succeededSources.append(source)
-                runtime.createdForUndo.append(contentsOf: itemsCreated)
-                updateProgress(jobID, bytesDone: bytesDone, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
-            case .skipped:
-                itemsDone += 1
-                runtime.skippedSources.append(source)
-                updateProgress(jobID, bytesDone: bytesDone, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
-            case .stopped:
-                queue.cancel(jobID)
-                break itemLoop
-            case .failed(let key, let detail):
-                // W6 (spec R45/R50): one failing item no longer aborts the whole batch — it is recorded as a
-                // `ProblemItem` and the loop moves on to the next source. The job itself still finishes as `.done`
-                // once every item has been attempted; `lastErrorKey` is kept for the (rare) case nothing in the job
-                // ever got a chance to run at all (e.g. `enqueue`'s own up-front checks), not for per-item failures.
-                let reason = ProblemReason.from(posix: Self.posixCode(fromDetail: detail))
-                runtime.failedItems.append(ProblemItem(path: source, reason: reason, systemMessage: detail, beforeWrite: true))
-                runtime.failedReasons[source] = key
-                itemsDone += 1
-                updateProgress(jobID, bytesDone: bytesDone, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
+            itemLoop: for (index, source) in originalJob.sources.enumerated() {
+                runtime.currentItemIndex = index
+                runtime.sourcesRemaining = Array(originalJob.sources.dropFirst(index + 1))
+                guard currentState(of: jobID) != .cancelled else { break }
+                // Honor a pause requested between items: block here (off the UI) until resumed or cancelled.
+                while currentState(of: jobID) == .paused || currentState(of: jobID) == .pausing {
+                    _ = queue.setPhase(jobID, .paused)
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    if currentState(of: jobID) == .cancelled { break itemLoop }
+                }
+                if currentState(of: jobID) == .cancelled { break }
+                if currentState(of: jobID) == .pausing || currentState(of: jobID) == .running {
+                    _ = queue.setPhase(jobID, .running)
+                }
+
+                let outcome = await performItem(
+                    jobID: jobID, kind: originalJob.kind, source: source, destinationFolder: originalJob.destination,
+                    baseBytesDone: bytesDone, bytesTotal: bytesTotal,
+                    runtime: runtime, existingNames: existingNames, reserveName: reserveName
+                )
+                switch outcome {
+                case .done(let bytes, let itemsCreated):
+                    itemsDone += 1
+                    bytesDone += bytes
+                    runtime.succeededSources.append(source)
+                    runtime.createdForUndo.append(contentsOf: itemsCreated)
+                    updateProgress(jobID, bytesDone: bytesDone, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
+                case .skipped:
+                    itemsDone += 1
+                    runtime.skippedSources.append(source)
+                    updateProgress(jobID, bytesDone: bytesDone, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
+                case .stopped:
+                    queue.cancel(jobID)
+                    break itemLoop
+                case .failed(let key, let detail):
+                    // W6 (spec R45/R50): one failing item no longer aborts the whole batch — it is recorded as a
+                    // `ProblemItem` and the loop moves on to the next source. The job itself still finishes as `.done`
+                    // once every item has been attempted; `lastErrorKey` is kept for the (rare) case nothing in the job
+                    // ever got a chance to run at all (e.g. `enqueue`'s own up-front checks), not for per-item failures.
+                    let reason = ProblemReason.from(posix: Self.posixCode(fromDetail: detail))
+                    runtime.failedItems.append(ProblemItem(path: source, reason: reason, systemMessage: detail, beforeWrite: true))
+                    runtime.failedReasons[source] = key
+                    itemsDone += 1
+                    updateProgress(jobID, bytesDone: bytesDone, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: originalJob.sources.count)
+                }
             }
         }
 
@@ -639,6 +741,635 @@ final class FileOperationQueue {
         completionHandlers.removeValue(forKey: jobID)?(completion)
         drainPendingUndo(for: jobID)
         startNextIfNeeded()
+    }
+
+    // MARK: - XF-T42 W4: Pre-flight batch conflict detection & parallel cross-volume execution
+
+    private func runPreflightConflictsIfNeeded(
+        job: FileJob,
+        destinationFolder: String,
+        runtime: Runtime
+    ) async -> Bool {
+        let sources = job.sources
+        let conflicts = await Task.detached(priority: .userInitiated) {
+            Self.scanPreflightConflicts(sources: sources, destinationFolder: destinationFolder)
+        }.value
+        guard !conflicts.isEmpty else { return true }
+        guard currentState(of: job.id) != .cancelled else { return false }
+
+        let first = conflicts[0]
+        let prompt = ConflictPrompt(
+            id: UUID(),
+            jobID: job.id,
+            source: ConflictPrompt.Side(
+                path: first.sourcePath,
+                size: first.sourceSize,
+                modified: first.sourceModified,
+                isFolder: first.sourceIsFolder,
+                isNewer: first.sourceIsNewer
+            ),
+            destination: ConflictPrompt.Side(
+                path: first.destinationPath,
+                size: first.destinationSize,
+                modified: first.destinationModified,
+                isFolder: first.destinationIsFolder,
+                isNewer: first.destinationIsNewer
+            ),
+            replaceAllowed: first.replaceAllowed,
+            remaining: max(0, conflicts.count - 1),
+            items: conflicts
+        )
+        pendingConflict = prompt
+        let reply = await withCheckedContinuation { continuation in
+            runtime.continuation = continuation
+        }
+        switch reply {
+        case .single(let choice, let applyToAll):
+            if choice == .stop { return false }
+            if applyToAll || conflicts.count == 1 {
+                for item in conflicts {
+                    runtime.preflightDecisions[item.sourcePath] = CopyPlanRules.effectiveChoice(
+                        choice,
+                        replaceAllowed: item.replaceAllowed
+                    )
+                }
+                if applyToAll {
+                    runtime.conflictPolicy = choice
+                }
+            } else {
+                runtime.preflightDecisions[first.sourcePath] = CopyPlanRules.effectiveChoice(
+                    choice,
+                    replaceAllowed: first.replaceAllowed
+                )
+            }
+            return true
+        case .batch(let map):
+            if map.values.contains(.stop) { return false }
+            for item in conflicts {
+                let raw = map[item.sourcePath] ?? .keepBoth
+                runtime.preflightDecisions[item.sourcePath] = CopyPlanRules.effectiveChoice(
+                    raw,
+                    replaceAllowed: item.replaceAllowed
+                )
+            }
+            return true
+        }
+    }
+
+    private nonisolated static func scanPreflightConflicts(
+        sources: [String],
+        destinationFolder: String
+    ) -> [CopyPlanRules.ConflictItem] {
+        let fm = FileManager.default
+        let standardizedDest = (destinationFolder as NSString).standardizingPath
+        let coarse = DirectoryReader.hasCoarseTimestamps(standardizedDest)
+        var candidates: [CopyPlanRules.CandidateItem] = []
+        candidates.reserveCapacity(sources.count)
+        var existingByPath: [String: CopyPlanRules.ExistingTarget] = [:]
+
+        for source in sources {
+            var srcDir: ObjCBool = false
+            guard fm.fileExists(atPath: source, isDirectory: &srcDir) else { continue }
+            let srcAttrs = try? fm.attributesOfItem(atPath: source)
+            let srcSize = (srcAttrs?[.size] as? NSNumber)?.int64Value ?? 0
+            let srcMod = (srcAttrs?[.modificationDate] as? Date) ?? .distantPast
+            candidates.append(
+                CopyPlanRules.CandidateItem(
+                    sourcePath: source,
+                    sourceSize: srcSize,
+                    sourceModified: srcMod,
+                    sourceIsFolder: srcDir.boolValue
+                )
+            )
+            let name = (source as NSString).lastPathComponent
+            let dstPath = (standardizedDest as NSString).appendingPathComponent(name)
+            if existingByPath[dstPath] == nil {
+                var dstDir: ObjCBool = false
+                if fm.fileExists(atPath: dstPath, isDirectory: &dstDir) {
+                    let dstAttrs = try? fm.attributesOfItem(atPath: dstPath)
+                    let dstSize = (dstAttrs?[.size] as? NSNumber)?.int64Value ?? 0
+                    let dstMod = (dstAttrs?[.modificationDate] as? Date) ?? .distantPast
+                    existingByPath[dstPath] = CopyPlanRules.ExistingTarget(
+                        destinationPath: dstPath,
+                        size: dstSize,
+                        modified: dstMod,
+                        isFolder: dstDir.boolValue
+                    )
+                }
+            }
+        }
+        return CopyPlanRules.detectConflicts(
+            items: candidates,
+            destinationFolder: standardizedDest,
+            coarseTimestamps: coarse,
+            existingTarget: { existingByPath[$0] }
+        )
+    }
+
+    private nonisolated static func isCrossVolume(sources: [String], destinationFolder: String) -> Bool {
+        guard let dstVol = DirectoryReader.volumeID(of: destinationFolder) else { return false }
+        for source in sources {
+            if let srcVol = DirectoryReader.volumeID(of: source), srcVol != dstVol {
+                return true
+            }
+        }
+        return false
+    }
+
+    private nonisolated static func isSlowOrNetworkVolume(_ path: String) -> Bool {
+        var fs = statfs()
+        if statfs(path, &fs) == 0 {
+            if (fs.f_flags & UInt32(MNT_LOCAL)) == 0 { return true }
+            let fsType = withUnsafePointer(to: fs.f_fstypename) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0) }
+            }.lowercased()
+            if ["msdos", "exfat", "smbfs", "nfs", "webdav", "afpfs"].contains(fsType) {
+                return true
+            }
+        }
+        if let vals = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeIsRemovableKey]),
+           vals.volumeIsRemovable == true {
+            return true
+        }
+        return false
+    }
+
+    private struct CrossVolumeTreePlan: Sendable {
+        var rootSource: String
+        var rootDestination: String
+        var directories: [CopyPlanRules.ExpandedTree.Pair]
+        var symlinks: [CopyPlanRules.ExpandedTree.Pair]
+        var files: [CopyPlanRules.TransferItem]
+    }
+
+    private struct WorkerTransferOutcome: Sendable {
+        var item: CopyPlanRules.TransferItem
+        var copiedBytes: Int64
+        var cancelled: Bool
+        var errorDetail: String?
+    }
+
+    private func runCrossVolumeBatch(
+        job: FileJob,
+        destinationFolder: String,
+        bytesTotal: Int64,
+        runtime: Runtime
+    ) async {
+        let jobID = job.id
+        let fm = FileManager.default
+        let standardizedDestFolder = (destinationFolder as NSString).standardizingPath
+        var existingNamesSet = CopyPlanRules.directoryEntryNames(standardizedDestFolder)
+            ?? (try? fm.contentsOfDirectory(atPath: standardizedDestFolder)).map(Set.init)
+            ?? []
+
+        var itemsDone = 0
+        var replaceTargets: [(index: Int, source: String, destinationPath: String, sameVolume: Bool)] = []
+        var sameVolumeFallbacks: [(index: Int, source: String)] = []
+        var crossTargets: [(index: Int, source: String, destinationPath: String)] = []
+
+        for (index, source) in job.sources.enumerated() {
+            runtime.currentItemIndex = index
+            runtime.sourcesRemaining = Array(job.sources.dropFirst(index + 1))
+            guard await waitWhilePaused(jobID) else { return }
+
+            var isDirObjC: ObjCBool = false
+            guard fm.fileExists(atPath: source, isDirectory: &isDirObjC) else {
+                let reason = ProblemReason.from(posix: ENOENT)
+                runtime.failedItems.append(ProblemItem(path: source, reason: reason, systemMessage: source, beforeWrite: true))
+                runtime.failedReasons[source] = "Thư mục không còn tồn tại"
+                itemsDone += 1
+                updateProgress(jobID, bytesDone: 0, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                continue
+            }
+            let sourceIsFolder = isDirObjC.boolValue
+            let sameVol = DirectoryReader.volumeID(of: source) != nil
+                && DirectoryReader.volumeID(of: standardizedDestFolder) != nil
+                && DirectoryReader.volumeID(of: source) == DirectoryReader.volumeID(of: standardizedDestFolder)
+            if sameVol {
+                sameVolumeFallbacks.append((index, source))
+                continue
+            }
+
+            let name = (source as NSString).lastPathComponent
+            var finalName = name
+            var destinationPath = (standardizedDestFolder as NSString).appendingPathComponent(finalName)
+
+            if fm.fileExists(atPath: destinationPath) || existingNamesSet.contains(finalName) {
+                let rawChoice: ConflictChoice
+                if let pre = runtime.preflightDecisions[source] {
+                    rawChoice = pre
+                } else {
+                    rawChoice = await resolveConflictIfNeeded(
+                        jobID: jobID, runtime: runtime, source: source,
+                        sourceIsFolder: sourceIsFolder, destinationPath: destinationPath
+                    )
+                }
+                var dstDirObjC: ObjCBool = false
+                let dstExists = fm.fileExists(atPath: destinationPath, isDirectory: &dstDirObjC)
+                let replaceAllowed = dstExists
+                    && (source as NSString).standardizingPath != (destinationPath as NSString).standardizingPath
+                    && FileOperationRules.replaceAllowed(sourceIsFolder: sourceIsFolder, destinationIsFolder: dstDirObjC.boolValue)
+                let choice = CopyPlanRules.effectiveChoice(rawChoice, replaceAllowed: replaceAllowed)
+                switch choice {
+                case .stop:
+                    _ = queue.cancel(jobID)
+                    return
+                case .skip:
+                    itemsDone += 1
+                    runtime.skippedSources.append(source)
+                    updateProgress(jobID, bytesDone: 0, itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                    continue
+                case .replace:
+                    replaceTargets.append((index, source, destinationPath, false))
+                    continue
+                case .keepBoth:
+                    finalName = FileOperationRules.keepBothName(for: name, existing: existingNamesSet)
+                    existingNamesSet.insert(finalName)
+                    destinationPath = (standardizedDestFolder as NSString).appendingPathComponent(finalName)
+                }
+            } else {
+                existingNamesSet.insert(finalName)
+            }
+            crossTargets.append((index, source, destinationPath))
+        }
+
+        // Any mixed same-volume sources keep APFS COPYFILE_CLONE / rename(2) untouched.
+        let progressTracker = ParallelProgressTracker()
+        if !sameVolumeFallbacks.isEmpty {
+            var localExisting: [String: Set<String>] = [standardizedDestFolder: existingNamesSet]
+            func existingIn(_ folder: String) -> Set<String> {
+                if let c = localExisting[folder] { return c }
+                let s = CopyPlanRules.directoryEntryNames(folder) ?? []
+                localExisting[folder] = s
+                return s
+            }
+            func reserveIn(_ n: String, in folder: String) {
+                var s = existingIn(folder)
+                s.insert(n)
+                localExisting[folder] = s
+            }
+            for entry in sameVolumeFallbacks {
+                runtime.currentItemIndex = entry.index
+                guard await waitWhilePaused(jobID) else { return }
+                let out = await performItem(
+                    jobID: jobID, kind: job.kind, source: entry.source, destinationFolder: standardizedDestFolder,
+                    baseBytesDone: progressTracker.currentBytes(), bytesTotal: bytesTotal,
+                    runtime: runtime, existingNames: existingIn, reserveName: reserveIn
+                )
+                switch out {
+                case .done(let b, let created):
+                    itemsDone += 1
+                    _ = progressTracker.add(b)
+                    runtime.succeededSources.append(entry.source)
+                    runtime.createdForUndo.append(contentsOf: created)
+                    updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                case .skipped:
+                    itemsDone += 1
+                    runtime.skippedSources.append(entry.source)
+                    updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                case .stopped:
+                    _ = queue.cancel(jobID)
+                    return
+                case .failed(let key, let detail):
+                    let reason = ProblemReason.from(posix: Self.posixCode(fromDetail: detail))
+                    runtime.failedItems.append(ProblemItem(path: entry.source, reason: reason, systemMessage: detail, beforeWrite: true))
+                    runtime.failedReasons[entry.source] = key
+                    itemsDone += 1
+                    updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                }
+            }
+        }
+
+        // Expand all cross-volume non-replace targets off-main and pre-create destination directories.
+        let control = runtime.control
+        let crossSnapshot = crossTargets
+        let expandedResults = await Task.detached(priority: .userInitiated) { () -> [(target: (index: Int, source: String, destinationPath: String), result: Result<CopyPlanRules.ExpandedTree, CopyPlanRules.TreeExpandError>)] in
+            crossSnapshot.map { target in
+                (target, CopyPlanRules.expandCrossVolumeTree(source: target.source, destination: target.destinationPath, isCancelled: { control.isCancelled }))
+            }
+        }.value
+
+        guard currentState(of: jobID) != .cancelled else { return }
+
+        var plansByRoot: [String: CrossVolumeTreePlan] = [:]
+        var rootOrder: [String] = []
+        var failedRoots: [String: String] = [:]
+        var allFilesToSchedule: [CopyPlanRules.TransferItem] = []
+
+        for pair in expandedResults {
+            let src = pair.target.source
+            let dst = pair.target.destinationPath
+            switch pair.result {
+            case .failure(let treeErr):
+                let code = treeErr.errnoCode
+                let detail = "errno \(code)"
+                runtime.failedItems.append(ProblemItem(path: src, reason: ProblemReason.from(posix: code), systemMessage: detail, beforeWrite: true))
+                runtime.failedReasons[src] = "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền."
+                itemsDone += 1
+            case .success(let tree):
+                if tree.cancelled {
+                    _ = queue.cancel(jobID)
+                    return
+                }
+                if let unreadable = tree.unreadablePaths.first {
+                    let detail = "errno \(unreadable.errnoCode)"
+                    runtime.failedItems.append(ProblemItem(path: unreadable.path, reason: ProblemReason.from(posix: unreadable.errnoCode), systemMessage: detail, beforeWrite: true))
+                    runtime.failedReasons[src] = "Không đọc được thư mục này"
+                    itemsDone += 1
+                    continue
+                }
+                appendJournal(job: jobID, kind: job.kind, source: src, destination: dst, phase: .started)
+                var dirFailed: String?
+                for dir in tree.directories {
+                    do {
+                        try fm.createDirectory(atPath: dir.destinationPath, withIntermediateDirectories: true)
+                    } catch {
+                        dirFailed = "\(error)"
+                        break
+                    }
+                }
+                if let dirFailed {
+                    try? fm.removeItem(atPath: dst)
+                    runtime.failedItems.append(ProblemItem(path: src, reason: .other, systemMessage: dirFailed, beforeWrite: false))
+                    runtime.failedReasons[src] = "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền."
+                    itemsDone += 1
+                    continue
+                }
+                var symlinkFailed: Int32?
+                for sym in tree.symlinks {
+                    try? fm.removeItem(atPath: sym.destinationPath)
+                    if copyfile(sym.sourcePath, sym.destinationPath, nil, copyfile_flags_t(COPYFILE_ALL | COPYFILE_NOFOLLOW)) != 0 {
+                        symlinkFailed = errno
+                        break
+                    }
+                }
+                if let symlinkFailed {
+                    try? fm.removeItem(atPath: dst)
+                    let detail = "copyfile errno \(symlinkFailed)"
+                    runtime.failedItems.append(ProblemItem(path: src, reason: ProblemReason.from(posix: symlinkFailed), systemMessage: detail, beforeWrite: false))
+                    runtime.failedReasons[src] = "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền."
+                    itemsDone += 1
+                    continue
+                }
+
+                let plan = CrossVolumeTreePlan(
+                    rootSource: src,
+                    rootDestination: dst,
+                    directories: tree.directories,
+                    symlinks: tree.symlinks,
+                    files: tree.files
+                )
+                plansByRoot[src] = plan
+                rootOrder.append(src)
+                allFilesToSchedule.append(contentsOf: tree.files)
+            }
+        }
+
+        let scheduledFiles = CopyPlanRules.schedule(items: allFilesToSchedule)
+        let workers = CopyPlanRules.workerCount(isSlowOrNetworkVolume: Self.isSlowOrNetworkVolume(standardizedDestFolder))
+        let totalSourcesCount = job.sources.count
+        let reportBytes: @Sendable (Int64) -> Void = { [weak self] currentBytes in
+            Task { @MainActor [weak self] in
+                guard let self, let j = self.currentJob(jobID) else { return }
+                self.updateProgress(
+                    jobID,
+                    bytesDone: min(bytesTotal > 0 ? bytesTotal : currentBytes, currentBytes),
+                    itemsDone: j.itemsDone,
+                    bytesTotal: bytesTotal,
+                    itemsTotal: totalSourcesCount
+                )
+            }
+        }
+
+        if !scheduledFiles.isEmpty {
+            await withTaskGroup(of: WorkerTransferOutcome.self) { group in
+                var nextIdx = 0
+                let initialCount = min(workers, scheduledFiles.count)
+                while nextIdx < initialCount {
+                    let item = scheduledFiles[nextIdx]
+                    nextIdx += 1
+                    group.addTask {
+                        await Self.runParallelWorkerItem(
+                            item: item,
+                            control: control,
+                            tracker: progressTracker,
+                            onCoalescedBytes: reportBytes
+                        )
+                    }
+                }
+
+                while let finished = await group.next() {
+                    if finished.cancelled {
+                        _ = queue.cancel(jobID)
+                    } else if let errDetail = finished.errorDetail {
+                        if failedRoots[finished.item.rootSource] == nil {
+                            failedRoots[finished.item.rootSource] = errDetail
+                        }
+                        let reason = ProblemReason.from(posix: Self.posixCode(fromDetail: errDetail))
+                        runtime.failedItems.append(
+                            ProblemItem(path: finished.item.sourcePath, reason: reason, systemMessage: errDetail, beforeWrite: false)
+                        )
+                    }
+
+                    // Keep UI state synced with pause requests while workers block inside JobControl.
+                    if currentState(of: jobID) == .pausing {
+                        _ = queue.setPhase(jobID, .paused)
+                    }
+
+                    if currentState(of: jobID) != .cancelled, !control.isCancelled, nextIdx < scheduledFiles.count {
+                        let nextItem = scheduledFiles[nextIdx]
+                        nextIdx += 1
+                        group.addTask {
+                            await Self.runParallelWorkerItem(
+                                item: nextItem,
+                                control: control,
+                                tracker: progressTracker,
+                                onCoalescedBytes: reportBytes
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Execute any file-level Atomic Replace items safely (staging -> optional SHA-256 -> RENAME_SWAP -> trash old).
+        for rep in replaceTargets {
+            guard await waitWhilePaused(jobID) else { break }
+            runtime.currentItemIndex = rep.index
+            let out = await performAtomicReplace(
+                jobID: jobID,
+                kind: job.kind,
+                source: rep.source,
+                destinationPath: rep.destinationPath,
+                sameVolume: rep.sameVolume,
+                baseBytesDone: progressTracker.currentBytes(),
+                bytesTotal: bytesTotal,
+                runtime: runtime
+            )
+            switch out {
+            case .done(let b, let created):
+                itemsDone += 1
+                _ = progressTracker.add(b)
+                runtime.succeededSources.append(rep.source)
+                runtime.createdForUndo.append(contentsOf: created)
+                updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+            case .skipped:
+                itemsDone += 1
+                runtime.skippedSources.append(rep.source)
+            case .stopped:
+                _ = queue.cancel(jobID)
+            case .failed(let key, let detail):
+                let reason = ProblemReason.from(posix: Self.posixCode(fromDetail: detail))
+                runtime.failedItems.append(ProblemItem(path: rep.source, reason: reason, systemMessage: detail, beforeWrite: false))
+                runtime.failedReasons[rep.source] = key
+                itemsDone += 1
+            }
+        }
+
+        if currentState(of: jobID) == .cancelled || control.isCancelled {
+            for root in rootOrder {
+                if let plan = plansByRoot[root] {
+                    try? fm.removeItem(atPath: plan.rootDestination)
+                }
+            }
+            return
+        }
+
+        // Apply directory metadata bottom-up so folder mtimes, permissions (including 0555), ACLs, and xattrs stick.
+        for root in rootOrder where failedRoots[root] == nil {
+            guard let plan = plansByRoot[root] else { continue }
+            for dir in plan.directories.reversed() {
+                _ = copyfile(dir.sourcePath, dir.destinationPath, nil, copyfile_flags_t(COPYFILE_METADATA))
+            }
+        }
+
+        if job.kind == .copy {
+            for root in rootOrder {
+                guard let plan = plansByRoot[root] else { continue }
+                if failedRoots[root] != nil {
+                    try? fm.removeItem(atPath: plan.rootDestination)
+                    runtime.failedReasons[root] = "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền."
+                    itemsDone += 1
+                } else {
+                    appendJournal(job: jobID, kind: .copy, source: root, destination: plan.rootDestination, phase: .done)
+                    runtime.succeededSources.append(root)
+                    runtime.createdForUndo.append(plan.rootDestination)
+                    itemsDone += 1
+                }
+                updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+            }
+        } else if job.kind == .move {
+            for root in rootOrder {
+                guard let plan = plansByRoot[root] else { continue }
+                if failedRoots[root] != nil {
+                    try? fm.removeItem(atPath: plan.rootDestination)
+                    runtime.failedReasons[root] = "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền."
+                    itemsDone += 1
+                    updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                    continue
+                }
+                appendJournal(job: jobID, kind: .move, source: root, destination: plan.rootDestination, phase: .copied)
+                _ = queue.setPhase(jobID, .verifying)
+
+                let verified = await Self.verifyAllMatches(plan.files, workers: workers, control: control)
+                if control.isCancelled || currentState(of: jobID) == .cancelled {
+                    try? fm.removeItem(atPath: plan.rootDestination)
+                    return
+                }
+                guard verified else {
+                    try? fm.removeItem(atPath: plan.rootDestination)
+                    runtime.failedItems.append(ProblemItem(path: root, reason: .other, systemMessage: "hash mismatch", beforeWrite: false))
+                    runtime.failedReasons[root] = "Bản sao chưa được kiểm"
+                    itemsDone += 1
+                    updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+                    continue
+                }
+
+                appendJournal(job: jobID, kind: .move, source: root, destination: plan.rootDestination, phase: .verified)
+                _ = queue.setPhase(jobID, .finishing)
+                appendJournal(job: jobID, kind: .move, source: root, destination: plan.rootDestination, phase: .trashing)
+
+                var resultingURL: NSURL?
+                do {
+                    try fm.trashItem(at: URL(fileURLWithPath: root), resultingItemURL: &resultingURL)
+                    BrowserMetadata.shared.itemMoved(from: root, to: plan.rootDestination)
+                    appendJournal(job: jobID, kind: .move, source: root, destination: plan.rootDestination, phase: .sourceRemoved)
+                    appendJournal(job: jobID, kind: .move, source: root, destination: plan.rootDestination, phase: .done)
+                } catch {
+                    appendJournal(job: jobID, kind: .move, source: root, destination: plan.rootDestination, phase: .verified)
+                }
+                _ = queue.setPhase(jobID, .running)
+                runtime.movedPairs.append((from: plan.rootDestination, to: root))
+                runtime.succeededSources.append(root)
+                itemsDone += 1
+                updateProgress(jobID, bytesDone: progressTracker.currentBytes(), itemsDone: itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
+            }
+        }
+    }
+
+    private nonisolated static func runParallelWorkerItem(
+        item: CopyPlanRules.TransferItem,
+        control: JobControl,
+        tracker: ParallelProgressTracker,
+        onCoalescedBytes: @escaping @Sendable (Int64) -> Void
+    ) async -> WorkerTransferOutcome {
+        if control.isCancelled {
+            return WorkerTransferOutcome(item: item, copiedBytes: 0, cancelled: true, errorDetail: nil)
+        }
+        if !control.waitIfPaused() {
+            return WorkerTransferOutcome(item: item, copiedBytes: 0, cancelled: true, errorDetail: nil)
+        }
+        let res = await runCopy(source: item.sourcePath, destination: item.destinationPath, clone: false, control: control) { delta in
+            if let coalesced = tracker.addAndShouldReport(delta) {
+                onCoalescedBytes(coalesced)
+            }
+        }
+        switch res {
+        case .success(let bytes):
+            onCoalescedBytes(tracker.currentBytes())
+            return WorkerTransferOutcome(item: item, copiedBytes: bytes, cancelled: false, errorDetail: nil)
+        case .cancelled:
+            try? FileManager.default.removeItem(atPath: item.destinationPath)
+            return WorkerTransferOutcome(item: item, copiedBytes: 0, cancelled: true, errorDetail: nil)
+        case .failure(let message):
+            try? FileManager.default.removeItem(atPath: item.destinationPath)
+            return WorkerTransferOutcome(item: item, copiedBytes: 0, cancelled: false, errorDetail: message)
+        }
+    }
+
+    private nonisolated static func verifyAllMatches(
+        _ files: [CopyPlanRules.TransferItem],
+        workers: Int,
+        control: JobControl
+    ) async -> Bool {
+        guard !files.isEmpty else { return true }
+        return await withTaskGroup(of: Bool.self) { group in
+            var next = 0
+            let initial = min(max(1, workers), files.count)
+            while next < initial {
+                let f = files[next]
+                next += 1
+                group.addTask {
+                    guard !control.isCancelled else { return false }
+                    return await verifyMatch(f.sourcePath, f.destinationPath)
+                }
+            }
+            var allOK = true
+            while let ok = await group.next() {
+                if !ok {
+                    allOK = false
+                }
+                if allOK, !control.isCancelled, next < files.count {
+                    let f = files[next]
+                    next += 1
+                    group.addTask {
+                        guard !control.isCancelled else { return false }
+                        return await verifyMatch(f.sourcePath, f.destinationPath)
+                    }
+                }
+            }
+            return allOK && !control.isCancelled
+        }
     }
 
     /// XF-T30 W6 — a `.merge` job: plan fresh, then one plan step per item with the same pause / cancel / progress /
@@ -782,7 +1513,8 @@ final class FileOperationQueue {
 
     private func performItem(
         jobID: UUID, kind: FileOperationKind, source: String, destinationFolder: String?,
-        runtime: Runtime, existingNames: (String) -> Set<String>
+        baseBytesDone: Int64, bytesTotal: Int64,
+        runtime: Runtime, existingNames: (String) -> Set<String>, reserveName: (String, String) -> Void
     ) async -> ItemOutcome {
         let fm = FileManager.default
         guard fm.fileExists(atPath: source) else {
@@ -802,6 +1534,7 @@ final class FileOperationQueue {
         let name = (source as NSString).lastPathComponent
         var finalName = name
         var destinationPath = (destinationFolder as NSString).appendingPathComponent(finalName)
+        var shouldAtomicReplace = false
 
         if kind == .duplicate {
             // Duplicate always lands next to the source, in the source's own folder, never "destinationFolder"
@@ -809,27 +1542,57 @@ final class FileOperationQueue {
             // but the name search must look at THAT folder's contents).
             let folder = (source as NSString).deletingLastPathComponent
             finalName = FileOperationRules.duplicateName(for: name, existing: existingNames(folder))
+            reserveName(finalName, folder)
             destinationPath = (folder as NSString).appendingPathComponent(finalName)
-        } else if fm.fileExists(atPath: destinationPath) {
-            let resolution = await resolveConflictIfNeeded(
-                jobID: jobID, runtime: runtime, source: source, sourceIsFolder: sourceIsFolder, destinationPath: destinationPath
-            )
+        } else if fm.fileExists(atPath: destinationPath) || existingNames(destinationFolder).contains(finalName) {
+            let rawResolution: ConflictChoice
+            if let pre = runtime.preflightDecisions[source] {
+                rawResolution = pre
+            } else {
+                rawResolution = await resolveConflictIfNeeded(
+                    jobID: jobID, runtime: runtime, source: source, sourceIsFolder: sourceIsFolder, destinationPath: destinationPath
+                )
+            }
+            var dstIsDirObjC: ObjCBool = false
+            let dstExists = fm.fileExists(atPath: destinationPath, isDirectory: &dstIsDirObjC)
+            let replaceAllowed = dstExists
+                && (source as NSString).standardizingPath != (destinationPath as NSString).standardizingPath
+                && FileOperationRules.replaceAllowed(sourceIsFolder: sourceIsFolder, destinationIsFolder: dstIsDirObjC.boolValue)
+            let resolution = CopyPlanRules.effectiveChoice(rawResolution, replaceAllowed: replaceAllowed)
+
             switch resolution {
             case .stop: return .stopped
             case .skip: return .skipped
             case .replace:
-                do { try fm.trashItem(at: URL(fileURLWithPath: destinationPath), resultingItemURL: nil) }
-                catch { return .failed(key: "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền.", detail: "\(error)") }
+                // XF-T42 W4: NEVER trash `destinationPath` before staging + verification finish!
+                shouldAtomicReplace = true
             case .keepBoth:
                 let folder = destinationFolder
                 finalName = FileOperationRules.keepBothName(for: name, existing: existingNames(folder))
+                reserveName(finalName, folder)
                 destinationPath = (folder as NSString).appendingPathComponent(finalName)
             }
+        } else {
+            reserveName(finalName, destinationFolder)
         }
 
         let sameVolume = DirectoryReader.volumeID(of: source) != nil
             && DirectoryReader.volumeID(of: destinationFolder) != nil
             && DirectoryReader.volumeID(of: source) == DirectoryReader.volumeID(of: destinationFolder)
+
+        if shouldAtomicReplace {
+            return await performAtomicReplace(
+                jobID: jobID,
+                kind: kind,
+                source: source,
+                destinationPath: destinationPath,
+                sameVolume: sameVolume,
+                baseBytesDone: baseBytesDone,
+                bytesTotal: bytesTotal,
+                runtime: runtime
+            )
+        }
+
         let strategy = FileOperationRules.strategy(kind: kind, sameVolume: sameVolume)
 
         switch strategy {
@@ -846,16 +1609,23 @@ final class FileOperationQueue {
                 // The two paths claim the same volume ID but the kernel disagrees (bind mount, odd filesystem) —
                 // fall through to the byte-copy + verify + trash path rather than failing outright.
                 return await copyVerifyTrashOrCopy(
-                    jobID: jobID, kind: .move, source: source, destinationPath: destinationPath, runtime: runtime
+                    jobID: jobID, kind: .move, source: source, destinationPath: destinationPath,
+                    baseBytesDone: baseBytesDone, bytesTotal: bytesTotal, runtime: runtime
                 )
             }
             return .failed(key: "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền.", detail: "errno \(err)")
 
         case .cloneOrCopy:
-            return await copyOnly(jobID: jobID, source: source, destinationPath: destinationPath, sameVolume: sameVolume, runtime: runtime)
+            return await copyOnly(
+                jobID: jobID, source: source, destinationPath: destinationPath, sameVolume: sameVolume,
+                baseBytesDone: baseBytesDone, bytesTotal: bytesTotal, runtime: runtime
+            )
 
         case .copyVerifyTrash:
-            return await copyVerifyTrashOrCopy(jobID: jobID, kind: .move, source: source, destinationPath: destinationPath, runtime: runtime)
+            return await copyVerifyTrashOrCopy(
+                jobID: jobID, kind: .move, source: source, destinationPath: destinationPath,
+                baseBytesDone: baseBytesDone, bytesTotal: bytesTotal, runtime: runtime
+            )
 
         case .trash:
             return await performTrash(jobID: jobID, source: source, runtime: runtime)
@@ -877,29 +1647,171 @@ final class FileOperationQueue {
         let srcSize = (srcAttrs?[.size] as? NSNumber)?.int64Value ?? 0
         let dstSize = (dstAttrs?[.size] as? NSNumber)?.int64Value ?? 0
         let coarse = DirectoryReader.hasCoarseTimestamps(destinationPath)
-        let replaceAllowed = FileOperationRules.replaceAllowed(sourceIsFolder: sourceIsFolder, destinationIsFolder: destIsFolder)
+        let replaceAllowed = (source as NSString).standardizingPath != (destinationPath as NSString).standardizingPath
+            && FileOperationRules.replaceAllowed(sourceIsFolder: sourceIsFolder, destinationIsFolder: destIsFolder)
+        let srcNewer = FileOperationRules.isNewer(srcModified, than: dstModified, coarseTimestamps: coarse)
+        let dstNewer = FileOperationRules.isNewer(dstModified, than: srcModified, coarseTimestamps: coarse)
 
+        let item = CopyPlanRules.ConflictItem(
+            sourcePath: source,
+            destinationPath: destinationPath,
+            sourceSize: srcSize,
+            sourceModified: srcModified,
+            sourceIsFolder: sourceIsFolder,
+            sourceIsNewer: srcNewer,
+            destinationSize: dstSize,
+            destinationModified: dstModified,
+            destinationIsFolder: destIsFolder,
+            destinationIsNewer: dstNewer,
+            replaceAllowed: replaceAllowed
+        )
         let prompt = ConflictPrompt(
             id: UUID(), jobID: jobID,
-            source: ConflictPrompt.Side(path: source, size: srcSize, modified: srcModified, isFolder: sourceIsFolder,
-                                        isNewer: FileOperationRules.isNewer(srcModified, than: dstModified, coarseTimestamps: coarse)),
-            destination: ConflictPrompt.Side(path: destinationPath, size: dstSize, modified: dstModified, isFolder: destIsFolder,
-                                             isNewer: FileOperationRules.isNewer(dstModified, than: srcModified, coarseTimestamps: coarse)),
-            replaceAllowed: replaceAllowed, remaining: runtime.sourcesRemaining.count
+            source: ConflictPrompt.Side(path: source, size: srcSize, modified: srcModified, isFolder: sourceIsFolder, isNewer: srcNewer),
+            destination: ConflictPrompt.Side(path: destinationPath, size: dstSize, modified: dstModified, isFolder: destIsFolder, isNewer: dstNewer),
+            replaceAllowed: replaceAllowed,
+            remaining: runtime.sourcesRemaining.count,
+            items: [item]
         )
         pendingConflict = prompt
-        return await withCheckedContinuation { continuation in
+        let reply = await withCheckedContinuation { continuation in
             runtime.continuation = continuation
+        }
+        switch reply {
+        case .single(let choice, _):
+            return choice
+        case .batch(let map):
+            return map[source] ?? .keepBoth
+        }
+    }
+
+    // MARK: - XF-T42 W4: Safe Atomic Replace
+
+    private func performAtomicReplace(
+        jobID: UUID,
+        kind: FileOperationKind,
+        source: String,
+        destinationPath: String,
+        sameVolume: Bool,
+        baseBytesDone: Int64,
+        bytesTotal: Int64,
+        runtime: Runtime
+    ) async -> ItemOutcome {
+        appendJournal(job: jobID, kind: kind, source: source, destination: destinationPath, phase: .started)
+        let control = runtime.control
+        let itemTracker = ParallelProgressTracker(initialBytes: baseBytesDone)
+        let needsHashVerify = (kind == .move && !sameVolume)
+        let reportItemBytes: @Sendable (Int64) -> Void = { [weak self] delta in
+            if let current = itemTracker.addAndShouldReport(delta) {
+                Task { @MainActor [weak self] in
+                    guard let self, let j = self.currentJob(jobID) else { return }
+                    self.updateProgress(
+                        jobID,
+                        bytesDone: min(bytesTotal > 0 ? bytesTotal : current, current),
+                        itemsDone: j.itemsDone,
+                        bytesTotal: bytesTotal,
+                        itemsTotal: j.sources.count
+                    )
+                }
+            }
+        }
+        let markVerifying: @Sendable () async -> Void = { [weak self] in
+            await MainActor.run { [weak self] in
+                self?.appendJournal(job: jobID, kind: kind, source: source, destination: destinationPath, phase: .copied)
+                _ = self?.queue.setPhase(jobID, .verifying)
+            }
+        }
+
+        let stageClosure: @Sendable (String) async -> CopyPlanRules.StageResult = { tmpPath in
+            let copyRes = await Self.runCopy(
+                source: source,
+                destination: tmpPath,
+                clone: sameVolume,
+                control: control,
+                onProgress: reportItemBytes
+            )
+            switch copyRes {
+            case .success(let b): return .success(bytes: b)
+            case .cancelled: return .cancelled
+            case .failure(let msg): return .failure(msg)
+            }
+        }
+        let verifyClosure: (@Sendable (String) async -> Bool)?
+        if needsHashVerify {
+            verifyClosure = { tmpPath in
+                await markVerifying()
+                return await Self.verifyMatch(source, tmpPath)
+            }
+        } else {
+            verifyClosure = nil
+        }
+
+        let replaceResult = await CopyPlanRules.executeAtomicReplace(
+            destinationPath: destinationPath,
+            stage: stageClosure,
+            verify: verifyClosure
+        )
+
+        switch replaceResult {
+        case .cancelled:
+            return .stopped
+        case .failed(let detail):
+            if detail == "hash mismatch" {
+                return .failed(key: "Bản sao chưa được kiểm", detail: detail)
+            }
+            return .failed(key: "Không di chuyển được — ứng dụng không cho phép hoặc thiếu quyền.", detail: detail)
+        case .replaced(let bytes, _, _):
+            if kind == .move {
+                appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .verified)
+                _ = queue.setPhase(jobID, .finishing)
+                appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .trashing)
+
+                if sameVolume {
+                    CopyPlanRules.removePathQuietly(source)
+                    BrowserMetadata.shared.itemMoved(from: source, to: destinationPath)
+                    appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .sourceRemoved)
+                    appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .done)
+                } else {
+                    var resultingURL: NSURL?
+                    do {
+                        try FileManager.default.trashItem(at: URL(fileURLWithPath: source), resultingItemURL: &resultingURL)
+                        BrowserMetadata.shared.itemMoved(from: source, to: destinationPath)
+                        appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .sourceRemoved)
+                        appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .done)
+                    } catch {
+                        appendJournal(job: jobID, kind: .move, source: source, destination: destinationPath, phase: .verified)
+                    }
+                }
+                _ = queue.setPhase(jobID, .running)
+                runtime.movedPairs.append((from: destinationPath, to: source))
+                return .done(bytes: bytes, createdForUndo: [])
+            } else {
+                appendJournal(job: jobID, kind: kind, source: source, destination: destinationPath, phase: .done)
+                return .done(bytes: bytes, createdForUndo: [destinationPath])
+            }
         }
     }
 
     // MARK: - copyfile(3) worker
 
-    private func copyOnly(jobID: UUID, source: String, destinationPath: String, sameVolume: Bool, runtime: Runtime) async -> ItemOutcome {
+    private func copyOnly(
+        jobID: UUID, source: String, destinationPath: String, sameVolume: Bool,
+        baseBytesDone: Int64, bytesTotal: Int64, runtime: Runtime
+    ) async -> ItemOutcome {
         appendJournal(job: jobID, kind: .copy, source: source, destination: destinationPath, phase: .started)
-        let result = await Self.runCopy(source: source, destination: destinationPath, clone: sameVolume, control: runtime.control) { [weak self] copied in
-            Task { @MainActor [weak self] in
-                self?.bumpProgress(jobID, extraBytes: copied)
+        let itemTracker = ParallelProgressTracker(initialBytes: baseBytesDone)
+        let result = await Self.runCopy(source: source, destination: destinationPath, clone: sameVolume, control: runtime.control) { [weak self] delta in
+            if let current = itemTracker.addAndShouldReport(delta) {
+                Task { @MainActor [weak self] in
+                    guard let self, let j = self.currentJob(jobID) else { return }
+                    self.updateProgress(
+                        jobID,
+                        bytesDone: min(bytesTotal > 0 ? bytesTotal : current, current),
+                        itemsDone: j.itemsDone,
+                        bytesTotal: bytesTotal,
+                        itemsTotal: j.sources.count
+                    )
+                }
             }
         }
         switch result {
@@ -917,11 +1829,24 @@ final class FileOperationQueue {
     /// Cross-volume move: copy the bytes, verify with SHA-256 on both sides, then trash the source — never remove
     /// it outright (Q-T28-4). Each phase is journaled so a crash mid-flight has an honest recovery message
     /// (`FileOperationRules.recoveryReport`).
-    private func copyVerifyTrashOrCopy(jobID: UUID, kind: FileOperationKind, source: String, destinationPath: String, runtime: Runtime) async -> ItemOutcome {
+    private func copyVerifyTrashOrCopy(
+        jobID: UUID, kind: FileOperationKind, source: String, destinationPath: String,
+        baseBytesDone: Int64, bytesTotal: Int64, runtime: Runtime
+    ) async -> ItemOutcome {
         appendJournal(job: jobID, kind: kind, source: source, destination: destinationPath, phase: .started)
-        let copyResult = await Self.runCopy(source: source, destination: destinationPath, clone: false, control: runtime.control) { [weak self] copied in
-            Task { @MainActor [weak self] in
-                self?.bumpProgress(jobID, extraBytes: copied)
+        let itemTracker = ParallelProgressTracker(initialBytes: baseBytesDone)
+        let copyResult = await Self.runCopy(source: source, destination: destinationPath, clone: false, control: runtime.control) { [weak self] delta in
+            if let current = itemTracker.addAndShouldReport(delta) {
+                Task { @MainActor [weak self] in
+                    guard let self, let j = self.currentJob(jobID) else { return }
+                    self.updateProgress(
+                        jobID,
+                        bytesDone: min(bytesTotal > 0 ? bytesTotal : current, current),
+                        itemsDone: j.itemsDone,
+                        bytesTotal: bytesTotal,
+                        itemsTotal: j.sources.count
+                    )
+                }
             }
         }
         let bytes: Int64
@@ -991,12 +1916,6 @@ final class FileOperationQueue {
         return .done(bytes: 0, createdForUndo: [])
     }
 
-    private func bumpProgress(_ jobID: UUID, extraBytes: Int64) {
-        guard let job = queue.jobs.first(where: { $0.id == jobID }) else { return }
-        let bytesTotal = Self.totalBytes(of: job.sources)
-        updateProgress(jobID, bytesDone: job.bytesDone + extraBytes, itemsDone: job.itemsDone, bytesTotal: bytesTotal, itemsTotal: job.sources.count)
-    }
-
     // MARK: - History / undo
 
     /// W6: records into the browser's own persistent `UndoJournal` (20 steps / 24 h, JSON off main) instead of the
@@ -1049,7 +1968,7 @@ final class FileOperationQueue {
 
     // MARK: - Byte totals (pre-walk)
 
-    private static func totalBytes(of sources: [String]) -> Int64 {
+    private nonisolated static func totalBytes(of sources: [String]) -> Int64 {
         var total: Int64 = 0
         for source in sources {
             total += FileWalk.totalSize(URL(fileURLWithPath: source)) ?? 0
@@ -1124,7 +2043,7 @@ final class FileOperationQueue {
 
     // MARK: - copyfile(3) static worker
 
-    private enum CopyResult {
+    private enum CopyResult: Sendable {
         case success(bytes: Int64)
         case cancelled
         case failure(String)
@@ -1132,15 +2051,17 @@ final class FileOperationQueue {
 
     /// Runs `copyfile(3)` on a background thread. `clone` passes `COPYFILE_CLONE` for a same-volume copy (measured:
     /// without it a 256 MiB copy takes ~115 ms; with it, ~0.16 ms — APFS does not clone by default). The status
-    /// callback samples `COPYFILE_STATE_COPIED` for progress, blocks on `control`'s semaphore while paused (this
-    /// callback thread blocking IS the pause — measured: a 500 ms block inside it measures 505 ms, and the copy
-    /// resumes with a byte-identical result), and returns `COPYFILE_QUIT` once cancelled, which measured leaves no
-    /// partial destination file at all (`errno == ECANCELED`, `stat()` on the destination fails).
-    private static func runCopy(
+    /// callback computes exact byte deltas from `COPYFILE_STATE_COPIED`, blocks on `control` while paused or throttled
+    /// by `speedLimitBytesPerSec`, and returns `COPYFILE_QUIT` once cancelled (`errno == ECANCELED`).
+    private nonisolated static func runCopy(
         source: String, destination: String, clone: Bool, control: JobControl, onProgress: @escaping @Sendable (Int64) -> Void
     ) async -> CopyResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
+                if control.isCancelled || !control.waitIfPaused() {
+                    continuation.resume(returning: .cancelled)
+                    return
+                }
                 try? FileManager.default.removeItem(atPath: destination)
                 guard let state = copyfile_state_alloc() else {
                     continuation.resume(returning: .failure("copyfile_state_alloc failed"))
@@ -1161,8 +2082,9 @@ final class FileOperationQueue {
                     _ = copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), p.pointee)
                 }
 
-                var isDirObjC: ObjCBool = false
-                let isDirectory = FileManager.default.fileExists(atPath: source, isDirectory: &isDirObjC) && isDirObjC.boolValue
+                var st = stat()
+                let hasStat = lstat(source, &st) == 0
+                let isDirectory = hasStat && ((st.st_mode & S_IFMT) == S_IFDIR)
                 var flags: UInt32 = UInt32(COPYFILE_ALL)
                 if clone { flags |= UInt32(COPYFILE_CLONE) }
                 if isDirectory { flags |= UInt32(COPYFILE_RECURSIVE) }
@@ -1172,8 +2094,21 @@ final class FileOperationQueue {
                 if rc == 0 {
                     var copied: off_t = 0
                     copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied)
-                    continuation.resume(returning: .success(bytes: Int64(copied)))
-                } else if savedErrno == ECANCELED {
+                    let reported = max(Int64(copied), box.totalReported)
+                    let actualBytes = (!isDirectory && hasStat) ? max(reported, Int64(st.st_size)) : reported
+                    let tailDelta = max(0, actualBytes - box.totalReported)
+                    if tailDelta > 0 {
+                        box.totalReported += tailDelta
+                        onProgress(tailDelta)
+                        if !clone, !control.throttle(bytes: tailDelta) {
+                            try? FileManager.default.removeItem(atPath: destination)
+                            continuation.resume(returning: .cancelled)
+                            return
+                        }
+                    }
+                    continuation.resume(returning: .success(bytes: actualBytes))
+                } else if savedErrno == ECANCELED || control.isCancelled {
+                    try? FileManager.default.removeItem(atPath: destination)
                     continuation.resume(returning: .cancelled)
                 } else {
                     continuation.resume(returning: .failure("copyfile errno \(savedErrno)"))
@@ -1183,7 +2118,7 @@ final class FileOperationQueue {
     }
 
     /// SHA-256 verification, 4 MiB chunks (measured ≈2.3 GB/s) — read both files off the main thread.
-    private static func verifyMatch(_ a: String, _ b: String) async -> Bool {
+    private nonisolated static func verifyMatch(_ a: String, _ b: String) async -> Bool {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let hashA = sha256(ofFileAt: a), let hashB = sha256(ofFileAt: b) else {
@@ -1209,54 +2144,152 @@ final class FileOperationQueue {
     }
 }
 
-/// Shared pause/cancel flags for one running copy, read and set from both the worker thread (via the C callback)
-/// and the main actor (pause()/resume()/cancel()). `OSAllocatedUnfairLock` guards the flags; a `DispatchSemaphore`
-/// is what actually blocks the callback thread while paused — signalling it is the only way `resume()` can wake it.
+/// Coalesces concurrent byte deltas across 4–8 worker threads so `@MainActor` progress updates fire at most ~30 Hz.
+private final class ParallelProgressTracker: Sendable {
+    private struct State {
+        var bytes: Int64
+        var lastReportUptime: TimeInterval = 0
+    }
+    private let lock: OSAllocatedUnfairLock<State>
+
+    init(initialBytes: Int64 = 0) {
+        self.lock = OSAllocatedUnfairLock(initialState: State(bytes: initialBytes))
+    }
+
+    func currentBytes() -> Int64 {
+        lock.withLock { $0.bytes }
+    }
+
+    func add(_ delta: Int64) -> Int64 {
+        lock.withLock { state in
+            if delta > 0 { state.bytes &+= delta }
+            return state.bytes
+        }
+    }
+
+    func addAndShouldReport(_ delta: Int64) -> Int64? {
+        guard delta > 0 else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        return lock.withLock { state in
+            state.bytes &+= delta
+            if now - state.lastReportUptime >= 0.03 {
+                state.lastReportUptime = now
+                return state.bytes
+            }
+            return nil
+        }
+    }
+}
+
+/// Shared pause, cancel, and token-bucket speed-limit state for one running job across 1..8 concurrent workers.
+/// `NSCondition.broadcast()` wakes every paused or throttled worker simultaneously (< 1 ms) with zero idle wakeups
+/// while paused, and `CopyPlanRules.consumeChunk` slices throttle sleeps to `<= 150 ms` so cancel/pause responds `< 300 ms`.
 final class JobControl: @unchecked Sendable {
-    private struct State { var paused = false; var cancelled = false }
-    private let lock = OSAllocatedUnfairLock<State>(initialState: State())
-    private let semaphore = DispatchSemaphore(value: 0)
+    private let condition = NSCondition()
+    private var paused = false
+    private var cancelled = false
+    private var limitBytesPerSec: Int64?
+    private var bucket = CopyPlanRules.TokenBucket()
 
-    func requestPause() { lock.withLock { $0.paused = true } }
+    func setSpeedLimit(_ bytesPerSec: Int64?) {
+        condition.lock()
+        let normalized = (bytesPerSec ?? 0) > 0 ? bytesPerSec : nil
+        limitBytesPerSec = normalized
+        bucket = CopyPlanRules.TokenBucket(initialTokensBytes: 0, now: ProcessInfo.processInfo.systemUptime)
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func requestPause() {
+        condition.lock()
+        paused = true
+        condition.unlock()
+    }
+
     func requestResume() {
-        let wasPaused = lock.withLock { state -> Bool in
-            let was = state.paused
-            state.paused = false
-            return was
-        }
-        if wasPaused { semaphore.signal() }
+        condition.lock()
+        paused = false
+        condition.broadcast()
+        condition.unlock()
     }
+
     func requestCancel() {
-        let wasPaused = lock.withLock { state -> Bool in
-            let was = state.paused
-            state.cancelled = true
-            return was
-        }
-        if wasPaused { semaphore.signal() }
+        condition.lock()
+        cancelled = true
+        paused = false
+        condition.broadcast()
+        condition.unlock()
     }
 
-    /// Called only from the copyfile callback thread. Blocks there (not the main thread) while paused; returns
-    /// `true` once it is safe to continue, `false` if cancellation won the race.
+    /// Blocks the calling worker thread while paused; returns `false` if cancelled.
     func waitIfPaused() -> Bool {
-        let (paused, cancelled) = lock.withLock { ($0.paused, $0.cancelled) }
-        if cancelled { return false }
-        if paused {
-            semaphore.wait()
-            return !(lock.withLock { $0.cancelled })
+        condition.lock()
+        defer { condition.unlock() }
+        while paused && !cancelled {
+            condition.wait()
         }
-        return true
+        return !cancelled
     }
 
-    var isCancelled: Bool { lock.withLock { $0.cancelled } }
+    /// Consumes `bytes` from the shared token bucket and sleeps in `<= 150 ms` slices (waking immediately on cancel).
+    func throttle(bytes: Int64) -> Bool {
+        guard bytes > 0 else { return !isCancelled }
+        condition.lock()
+        if cancelled {
+            condition.unlock()
+            return false
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let (_, slices) = CopyPlanRules.consumeChunk(
+            bytes: bytes,
+            limitBytesPerSec: limitBytesPerSec,
+            bucket: &bucket,
+            now: now
+        )
+        condition.unlock()
+
+        guard !slices.isEmpty else { return waitIfPaused() }
+        for slice in slices {
+            condition.lock()
+            if cancelled {
+                condition.unlock()
+                return false
+            }
+            while paused && !cancelled {
+                condition.wait()
+            }
+            if cancelled {
+                condition.unlock()
+                return false
+            }
+            let hasLimit = (limitBytesPerSec ?? 0) > 0
+            if !hasLimit {
+                condition.unlock()
+                break
+            }
+            _ = condition.wait(until: Date().addingTimeInterval(slice))
+            let wasCancelled = cancelled
+            condition.unlock()
+            if wasCancelled { return false }
+        }
+        return waitIfPaused()
+    }
+
+    var isCancelled: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return cancelled
+    }
 }
 
 /// Carries a `JobControl` plus the progress closure across the C callback boundary. A plain class, retained for the
-/// duration of one `copyfile()` call via `Unmanaged.passRetained`/`release` around it (not `@unchecked Sendable` —
-/// everything it exposes to the callback thread is immutable after init except through `JobControl`, which is
-/// itself the `Sendable`-safe shared-state type).
+/// duration of one `copyfile()` call via `Unmanaged.passRetained`/`release` around it.
 private final class CopyCallbackBox {
     let control: JobControl
     let onProgress: @Sendable (Int64) -> Void
+    var lastFileCopied: Int64 = 0
+    var totalReported: Int64 = 0
+
     init(control: JobControl, onProgress: @escaping @Sendable (Int64) -> Void) {
         self.control = control
         self.onProgress = onProgress
@@ -1264,19 +2297,25 @@ private final class CopyCallbackBox {
 }
 
 /// The C callback itself: a top-level `let` (not a closure capturing state) because `copyfile_callback_t` is a
-/// plain C function pointer — it cannot carry captures, so all state travels through the `ctx` parameter, which
-/// `runCopy` sets to the raw pointer VALUE of a retained `CopyCallbackBox` (not `&localVariable`; passing the
-/// address of a local for the callback slot itself was measured to crash — EXC_BAD_ACCESS — because copyfile then
-/// tries to call the stack address as code).
+/// plain C function pointer — all state travels through `ctx`.
 private let copyfileProgressCallback: copyfile_callback_t = { what, stage, state, src, dst, ctx in
     guard let ctx else { return COPYFILE_CONTINUE }
     let box = Unmanaged<CopyCallbackBox>.fromOpaque(ctx).takeUnretainedValue()
+    if box.control.isCancelled { return COPYFILE_QUIT }
+    if !box.control.waitIfPaused() { return COPYFILE_QUIT }
     if stage == COPYFILE_PROGRESS, let state {
         var copied: off_t = 0
         copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied)
-        box.onProgress(Int64(copied))
+        let current = Int64(copied)
+        let delta = current >= box.lastFileCopied ? (current - box.lastFileCopied) : current
+        box.lastFileCopied = current
+        if delta > 0 {
+            box.totalReported += delta
+            box.onProgress(delta)
+            if !box.control.throttle(bytes: delta) {
+                return COPYFILE_QUIT
+            }
+        }
     }
-    if box.control.isCancelled { return COPYFILE_QUIT }
-    if !box.control.waitIfPaused() { return COPYFILE_QUIT }
     return COPYFILE_CONTINUE
 }
