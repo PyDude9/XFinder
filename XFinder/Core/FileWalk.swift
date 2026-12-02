@@ -10,12 +10,20 @@ import Darwin
 enum FileWalk {
     enum Visit { case descend, skip }
 
-    /// `FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV`: never follows a link, never crosses into another volume. The root itself
-    /// is not visited. Links, unreadable folders and stat errors are never handed to `body`; `onOther` hears about them.
-    /// `onLink`, when given, hears about symbolic links instead of `onOther` — for callers where a link that is
-    /// deliberately not followed is not a gap in the result (Storage Analyzer). Without it links go to `onOther`.
+    /// `SF_DATALESS` (`0x4000_0000` in `<sys/stat.h>`): iCloud / FileProvider placeholder whose contents are not
+    /// resident on disk. Walking into a dataless directory or opening a dataless file can trigger cloud hydration.
+    static let sfDatalessFlag: UInt32 = 0x4000_0000
+
+    static func isDataless(stFlags: UInt32) -> Bool {
+        (stFlags & sfDatalessFlag) != 0
+    }
+
+    /// `FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV`: never follows a link, never crosses into another volume, and skips
+    /// `SF_DATALESS` placeholders without hydrating cloud items. The root itself is not visited. Links, unreadable
+    /// folders and stat errors are never handed to `body`; `onOther` hears about them. `onLink`, when given, hears
+    /// about symbolic links instead of `onOther`. `onDataless` hears about skipped `SF_DATALESS` files/directories.
     static func walk(_ root: URL, limit: Int, isCancelled: () -> Bool = { false }, onOther: () -> Void = {},
-                     onLink: (() -> Void)? = nil,
+                     onLink: (() -> Void)? = nil, onDataless: () -> Void = {}, onDisk: Bool = false,
                      _ body: (_ url: URL, _ isDirectory: Bool, _ size: Int64) -> Visit)
         -> (entries: Int, truncated: Bool, cancelled: Bool) {
         var argv: [UnsafeMutablePointer<CChar>?] = [strdup(root.path), nil]
@@ -31,8 +39,21 @@ enum FileWalk {
             if entries > limit { return (entries, true, false) }
             if info == FTS_SL || info == FTS_SLNONE, let onLink { onLink(); continue }
             guard info == FTS_D || info == FTS_F, let cpath = ent.pointee.fts_path else { onOther(); continue }
+            let stFlags: UInt32 = ent.pointee.fts_statp?.pointee.st_flags ?? 0
+            if Self.isDataless(stFlags: stFlags) {
+                if info == FTS_D { fts_set(fts, ent, FTS_SKIP) }
+                onDataless()
+                continue
+            }
             let isDir = info == FTS_D
-            let size = isDir ? 0 : Int64(ent.pointee.fts_statp?.pointee.st_size ?? 0)
+            let size: Int64
+            if isDir {
+                size = 0
+            } else if onDisk {
+                size = Int64(ent.pointee.fts_statp?.pointee.st_blocks ?? 0) * 512
+            } else {
+                size = Int64(ent.pointee.fts_statp?.pointee.st_size ?? 0)
+            }
             let url = URL(fileURLWithPath: String(cString: cpath), isDirectory: isDir)
             if body(url, isDir, size) == .skip, isDir { fts_set(fts, ent, FTS_SKIP) }
         }
@@ -40,15 +61,30 @@ enum FileWalk {
     }
 
     /// Total size of a file or a folder tree; nil when the root cannot be read at all (a protected container).
-    static func totalSize(_ url: URL, limit: Int = 500_000) -> Int64? {
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return nil }
-        guard isDir.boolValue else {
-            return (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
+    /// When `onDisk == true`, sums allocated 512-byte blocks (`Int64(st_blocks) * 512`) rather than logical `st_size`.
+    static func totalSize(_ url: URL, limit: Int = 500_000, onDisk: Bool = false) -> Int64? {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return nil }
+        if (st.st_flags & Self.sfDatalessFlag) != 0 {
+            return 0
+        }
+        let mode = st.st_mode & S_IFMT
+        if mode != S_IFDIR {
+            if mode == S_IFLNK {
+                // Match legacy `fileExists(atPath:isDirectory:)` behaviour when `url` itself is a symlink to a dir/file.
+                var targetStat = stat()
+                guard stat(url.path, &targetStat) == 0 else { return nil }
+                if (targetStat.st_flags & Self.sfDatalessFlag) != 0 { return 0 }
+                if (targetStat.st_mode & S_IFMT) != S_IFDIR {
+                    return onDisk ? Int64(targetStat.st_blocks) * 512 : Int64(targetStat.st_size)
+                }
+            } else {
+                return onDisk ? Int64(st.st_blocks) * 512 : Int64(st.st_size)
+            }
         }
         guard access(url.path, R_OK | X_OK) == 0 else { return nil }
         var total: Int64 = 0
-        _ = walk(url, limit: limit) { _, _, size in total += size; return .descend }
+        _ = walk(url, limit: limit, onDisk: onDisk) { _, _, size in total += size; return .descend }
         return total
     }
 }

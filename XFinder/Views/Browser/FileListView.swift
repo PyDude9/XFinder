@@ -591,6 +591,9 @@ struct FileListView: NSViewRepresentable {
             pinnedSet = Set(pinnedPaths)
             var nodes: [Node] = pinned.isEmpty ? [] : [.pinnedHeader] + pinned.map(Node.entry)
             if !pane.useGroups {
+                if pinnedSet.isEmpty {
+                    return nodes + split.rest.map(Node.entry)
+                }
                 return nodes + split.rest.filter { !pinnedSet.contains($0.path) }.map(Node.entry)
             }
             for section in pane.sections {

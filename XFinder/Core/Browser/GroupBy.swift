@@ -28,7 +28,19 @@ enum GroupBy: String, Codable, CaseIterable, Sendable {
 struct EntrySection: Equatable, Sendable {
     let titleKey: String
     let titleArg: String?
-    let entries: [DirectoryEntry]
+    let entries: IndexedEntries
+
+    init(titleKey: String, titleArg: String?, entries: IndexedEntries) {
+        self.titleKey = titleKey
+        self.titleArg = titleArg
+        self.entries = entries
+    }
+
+    init(titleKey: String, titleArg: String?, entries: [DirectoryEntry]) {
+        self.titleKey = titleKey
+        self.titleArg = titleArg
+        self.entries = IndexedEntries(entries)
+    }
 
     /// The header text every view shows: the translated key, then the verbatim argument; a label-only section (a kind,
     /// application or tag name) has an empty key and shows just the argument.
@@ -43,19 +55,26 @@ extension GroupBy {
     /// Groups `entries` (already filtered) into sections in display order, each section sorted by `sort` — rules in
     /// contract XF-T30-w2 §1 (relative dates Today / Yesterday / Previous 7 Days / Previous 30 Days / months / years,
     /// first letter, kind, application, size buckets, tags). `.none` ⇒ one section with every entry. W2 builder (pure).
-    ///
-    /// A section's displayed title is `L10n.t(titleKey)` with `titleArg` appended when present (a view concern — this
-    /// file only decides the two parts). `titleArg` is already the text to show verbatim (a locale month name via
-    /// `calendar.locale`, a 4-digit year, a kind/application/tag name) and is NEVER itself translated.
     static func sections(_ entries: [DirectoryEntry], by group: GroupBy, sort: SortOrder, foldersFirst: Bool, now: Date,
                          calendar: Calendar, kindName: (DirectoryEntry) -> String,
                          appName: (DirectoryEntry) -> String?) -> [EntrySection] {
-        func finish(_ buckets: [(key: String, arg: String?, entries: [DirectoryEntry])]) -> [EntrySection] {
+        sections(IndexedEntries(entries), by: group, sort: sort, foldersFirst: foldersFirst, now: now,
+                 calendar: calendar, kindName: kindName, appName: appName)
+    }
+
+    /// Zero-copy overload operating over `IndexedEntries`: buckets `Int32` indices into `IndexedEntries` slices of the
+    /// same `DirectoryListing` without moving or copying `DirectoryEntry` values.
+    static func sections(_ entries: IndexedEntries, by group: GroupBy, sort: SortOrder, foldersFirst: Bool, now: Date,
+                         calendar: Calendar, kindName: (DirectoryEntry) -> String,
+                         appName: (DirectoryEntry) -> String?) -> [EntrySection] {
+        let listing: DirectoryListing = entries.listing
+        func finish(_ buckets: [(key: String, arg: String?, order: ContiguousArray<Int32>)]) -> [EntrySection] {
             buckets
-                .filter { !$0.entries.isEmpty }
+                .filter { !$0.order.isEmpty }
                 .map { bucket in
-                    EntrySection(titleKey: bucket.key, titleArg: bucket.arg,
-                                 entries: EntryRules.sorted(bucket.entries, by: sort, foldersFirst: foldersFirst, kindName: kindName))
+                    let sortedOrder = listing.sortedIndices(bucket.order, by: sort, foldersFirst: foldersFirst, kindName: kindName)
+                    return EntrySection(titleKey: bucket.key, titleArg: bucket.arg,
+                                        entries: IndexedEntries(listing: listing, order: sortedOrder))
                 }
         }
 
@@ -63,8 +82,9 @@ extension GroupBy {
         case .none:
             // `.none` must still produce exactly one section (never zero) so a caller can always show
             // something, even when `entries` itself is empty.
+            let sortedOrder = listing.sortedIndices(entries.order, by: sort, foldersFirst: foldersFirst, kindName: kindName)
             return [EntrySection(titleKey: "", titleArg: nil,
-                                  entries: EntryRules.sorted(entries, by: sort, foldersFirst: foldersFirst, kindName: kindName))]
+                                  entries: IndexedEntries(listing: listing, order: sortedOrder))]
 
         case .dateLastOpened:
             return finish(dateSections(entries, dateOf: { $0.lastOpened }, now: now, calendar: calendar))
@@ -84,9 +104,17 @@ extension GroupBy {
         case .application:
             // Unresolvable application ⇒ the translated "Không rõ" group, placed last (review 2026-10-25: the raw
             // Vietnamese literal went out as an untranslated `titleArg`).
-            let known: [DirectoryEntry] = entries.filter { appName($0) != nil }
-            let unknown: [DirectoryEntry] = entries.filter { appName($0) == nil }
-            return finish(labelSections(known) { appName($0) ?? "" } + [(key: "Không rõ", arg: nil, entries: unknown)])
+            var knownOrder: ContiguousArray<Int32> = []
+            var unknownOrder: ContiguousArray<Int32> = []
+            for rawIdx in entries.order {
+                if appName(listing.entries[Int(rawIdx)]) != nil {
+                    knownOrder.append(rawIdx)
+                } else {
+                    unknownOrder.append(rawIdx)
+                }
+            }
+            let known = IndexedEntries(listing: listing, order: knownOrder)
+            return finish(labelSections(known) { appName($0) ?? "" } + [(key: "Không rõ", arg: nil, order: unknownOrder)])
 
         case .size:
             return finish(sizeSections(entries))
@@ -103,64 +131,66 @@ extension GroupBy {
     /// before `now`, by calendar day, is the OLDEST day still inside the "Previous 7/30 Days" bucket (a closed
     /// interval on whole days, matching Finder: "trong 7 ngày qua" includes the 7th day back).
     private static func dateSections(
-        _ entries: [DirectoryEntry], dateOf: (DirectoryEntry) -> Date?, now: Date, calendar: Calendar
-    ) -> [(key: String, arg: String?, entries: [DirectoryEntry])] {
+        _ entries: IndexedEntries, dateOf: (DirectoryEntry) -> Date?, now: Date, calendar: Calendar
+    ) -> [(key: String, arg: String?, order: ContiguousArray<Int32>)] {
         let today = calendar.startOfDay(for: now)
         let thisYear = calendar.component(.year, from: now)
         guard let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: today),
               let sevenDaysAgoStart = calendar.date(byAdding: .day, value: -7, to: today),
               let thirtyDaysAgoStart = calendar.date(byAdding: .day, value: -30, to: today)
         else {
-            return [(key: "Chưa có ngày", arg: nil, entries: entries)]
+            return [(key: "Chưa có ngày", arg: nil, order: entries.order)]
         }
 
-        var todayBucket: [DirectoryEntry] = []
-        var yesterdayBucket: [DirectoryEntry] = []
-        var sevenDaysBucket: [DirectoryEntry] = []
-        var thirtyDaysBucket: [DirectoryEntry] = []
-        var monthBuckets: [Int: [DirectoryEntry]] = [:]          // month (1...12) -> entries, this year
-        var yearBuckets: [Int: [DirectoryEntry]] = [:]           // year -> entries, earlier years
-        var noDateBucket: [DirectoryEntry] = []
+        var todayBucket: ContiguousArray<Int32> = []
+        var yesterdayBucket: ContiguousArray<Int32> = []
+        var sevenDaysBucket: ContiguousArray<Int32> = []
+        var thirtyDaysBucket: ContiguousArray<Int32> = []
+        var monthBuckets: [Int: ContiguousArray<Int32>] = [:]          // month (1...12) -> indices, this year
+        var yearBuckets: [Int: ContiguousArray<Int32>] = [:]           // year -> indices, earlier years
+        var noDateBucket: ContiguousArray<Int32> = []
 
-        for entry in entries {
+        let backing = entries.listing.entries
+        for rawIdx in entries.order {
+            let entry = backing[Int(rawIdx)]
             guard let date = dateOf(entry) else {
-                noDateBucket.append(entry)
+                noDateBucket.append(rawIdx)
                 continue
             }
             let day = calendar.startOfDay(for: date)
             if day >= today {
-                todayBucket.append(entry)
+                todayBucket.append(rawIdx)
             } else if day >= yesterdayStart {
-                yesterdayBucket.append(entry)
+                yesterdayBucket.append(rawIdx)
             } else if day >= sevenDaysAgoStart {
-                sevenDaysBucket.append(entry)
+                sevenDaysBucket.append(rawIdx)
             } else if day >= thirtyDaysAgoStart {
-                thirtyDaysBucket.append(entry)
+                thirtyDaysBucket.append(rawIdx)
             } else {
                 let year = calendar.component(.year, from: date)
                 if year == thisYear {
                     let month = calendar.component(.month, from: date)
-                    monthBuckets[month, default: []].append(entry)
+                    monthBuckets[month, default: []].append(rawIdx)
                 } else {
-                    yearBuckets[year, default: []].append(entry)
+                    yearBuckets[year, default: []].append(rawIdx)
                 }
             }
         }
 
-        var result: [(key: String, arg: String?, entries: [DirectoryEntry])] = [
-            (key: "Hôm nay", arg: nil, entries: todayBucket),
-            (key: "Hôm qua", arg: nil, entries: yesterdayBucket),
-            (key: "7 ngày trước", arg: nil, entries: sevenDaysBucket),
-            (key: "30 ngày trước", arg: nil, entries: thirtyDaysBucket),
+        var result: [(key: String, arg: String?, order: ContiguousArray<Int32>)] = [
+            (key: "Hôm nay", arg: nil, order: todayBucket),
+            (key: "Hôm qua", arg: nil, order: yesterdayBucket),
+            (key: "7 ngày trước", arg: nil, order: sevenDaysBucket),
+            (key: "30 ngày trước", arg: nil, order: thirtyDaysBucket),
         ]
         for month in stride(from: 12, through: 1, by: -1) {
             guard let bucket = monthBuckets[month] else { continue }
-            result.append((key: "", arg: monthName(month, calendar: calendar), entries: bucket))
+            result.append((key: "", arg: monthName(month, calendar: calendar), order: bucket))
         }
         for year in yearBuckets.keys.sorted(by: >) {
-            result.append((key: "", arg: String(year), entries: yearBuckets[year] ?? []))
+            result.append((key: "", arg: String(year), order: yearBuckets[year] ?? []))
         }
-        result.append((key: "Chưa có ngày", arg: nil, entries: noDateBucket))
+        result.append((key: "Chưa có ngày", arg: nil, order: noDateBucket))
         return result
     }
 
@@ -179,15 +209,16 @@ extension GroupBy {
 
     /// "#" for a name whose folded first byte is not a letter (digits, symbols, non-Latin scripts fold to their own
     /// lowercase form so e.g. Vietnamese "Đ" still groups under "D", not "#").
-    private static func nameSections(_ entries: [DirectoryEntry]) -> [(key: String, arg: String?, entries: [DirectoryEntry])] {
-        var buckets: [String: [DirectoryEntry]] = [:]
+    private static func nameSections(_ entries: IndexedEntries) -> [(key: String, arg: String?, order: ContiguousArray<Int32>)] {
+        var buckets: [String: ContiguousArray<Int32>] = [:]
         var order: [String] = []
-        for entry in entries {
-            let letter = firstLetterBucket(entry.name)
+        let backing = entries.listing.entries
+        for rawIdx in entries.order {
+            let letter = firstLetterBucket(backing[Int(rawIdx)].name)
             if buckets[letter] == nil { order.append(letter) }
-            buckets[letter, default: []].append(entry)
+            buckets[letter, default: []].append(rawIdx)
         }
-        return order.sorted().map { letter in (key: "", arg: letter, entries: buckets[letter] ?? []) }
+        return order.sorted().map { letter in (key: "", arg: letter, order: buckets[letter] ?? []) }
     }
 
     private static func firstLetterBucket(_ name: String) -> String {
@@ -199,60 +230,63 @@ extension GroupBy {
     // MARK: - Kind / Application (arbitrary label)
 
     private static func labelSections(
-        _ entries: [DirectoryEntry], label: (DirectoryEntry) -> String
-    ) -> [(key: String, arg: String?, entries: [DirectoryEntry])] {
-        var buckets: [String: [DirectoryEntry]] = [:]
+        _ entries: IndexedEntries, label: (DirectoryEntry) -> String
+    ) -> [(key: String, arg: String?, order: ContiguousArray<Int32>)] {
+        var buckets: [String: ContiguousArray<Int32>] = [:]
         var order: [String] = []
-        for entry in entries {
-            let name = label(entry)
+        let backing = entries.listing.entries
+        for rawIdx in entries.order {
+            let name = label(backing[Int(rawIdx)])
             if buckets[name] == nil { order.append(name) }
-            buckets[name, default: []].append(entry)
+            buckets[name, default: []].append(rawIdx)
         }
         return order.sorted { EntryRules.naturalCompare(EntryRules.foldBytes($0), EntryRules.foldBytes($1)) < 0 }
-            .map { name in (key: "", arg: name, entries: buckets[name] ?? []) }
+            .map { name in (key: "", arg: name, order: buckets[name] ?? []) }
     }
 
     // MARK: - Size
 
-    private static func sizeSections(_ entries: [DirectoryEntry]) -> [(key: String, arg: String?, entries: [DirectoryEntry])] {
-        var folders: [DirectoryEntry] = []
-        var zero: [DirectoryEntry] = []
-        var under100KB: [DirectoryEntry] = []
-        var kb100ToMB1: [DirectoryEntry] = []
-        var mb1To100: [DirectoryEntry] = []
-        var mb100ToGB1: [DirectoryEntry] = []
-        var overGB1: [DirectoryEntry] = []
+    private static func sizeSections(_ entries: IndexedEntries) -> [(key: String, arg: String?, order: ContiguousArray<Int32>)] {
+        var folders: ContiguousArray<Int32> = []
+        var zero: ContiguousArray<Int32> = []
+        var under100KB: ContiguousArray<Int32> = []
+        var kb100ToMB1: ContiguousArray<Int32> = []
+        var mb1To100: ContiguousArray<Int32> = []
+        var mb100ToGB1: ContiguousArray<Int32> = []
+        var overGB1: ContiguousArray<Int32> = []
 
         let kb: Int64 = 1024
         let mb = kb * 1024
         let gb = mb * 1024
 
-        for entry in entries {
+        let backing = entries.listing.entries
+        for rawIdx in entries.order {
+            let entry = backing[Int(rawIdx)]
             if entry.size < 0 {
-                folders.append(entry)
+                folders.append(rawIdx)
             } else if entry.size == 0 {
-                zero.append(entry)
+                zero.append(rawIdx)
             } else if entry.size < 100 * kb {
-                under100KB.append(entry)
+                under100KB.append(rawIdx)
             } else if entry.size < mb {
-                kb100ToMB1.append(entry)
+                kb100ToMB1.append(rawIdx)
             } else if entry.size < 100 * mb {
-                mb1To100.append(entry)
+                mb1To100.append(rawIdx)
             } else if entry.size < gb {
-                mb100ToGB1.append(entry)
+                mb100ToGB1.append(rawIdx)
             } else {
-                overGB1.append(entry)
+                overGB1.append(rawIdx)
             }
         }
 
         return [
-            (key: "Không byte", arg: nil, entries: zero),
-            (key: "Dưới 100 KB", arg: nil, entries: under100KB),
-            (key: "Từ 100 KB đến 1 MB", arg: nil, entries: kb100ToMB1),
-            (key: "Từ 1 đến 100 MB", arg: nil, entries: mb1To100),
-            (key: "Từ 100 MB đến 1 GB", arg: nil, entries: mb100ToGB1),
-            (key: "Trên 1 GB", arg: nil, entries: overGB1),
-            (key: "Thư mục", arg: nil, entries: folders),
+            (key: "Không byte", arg: nil, order: zero),
+            (key: "Dưới 100 KB", arg: nil, order: under100KB),
+            (key: "Từ 100 KB đến 1 MB", arg: nil, order: kb100ToMB1),
+            (key: "Từ 1 đến 100 MB", arg: nil, order: mb1To100),
+            (key: "Từ 100 MB đến 1 GB", arg: nil, order: mb100ToGB1),
+            (key: "Trên 1 GB", arg: nil, order: overGB1),
+            (key: "Thư mục", arg: nil, order: folders),
         ]
     }
 
@@ -260,21 +294,23 @@ extension GroupBy {
 
     /// A multi-tag entry appears once, in the group of the FIRST tag in its own `tags` array (the order Finder already
     /// stores per file); groups themselves are ordered by first appearance across `entries`. "Không có thẻ" is last.
-    private static func tagSections(_ entries: [DirectoryEntry]) -> [(key: String, arg: String?, entries: [DirectoryEntry])] {
-        var buckets: [String: [DirectoryEntry]] = [:]
+    private static func tagSections(_ entries: IndexedEntries) -> [(key: String, arg: String?, order: ContiguousArray<Int32>)] {
+        var buckets: [String: ContiguousArray<Int32>] = [:]
         var order: [String] = []
-        var untagged: [DirectoryEntry] = []
-        for entry in entries {
+        var untagged: ContiguousArray<Int32> = []
+        let backing = entries.listing.entries
+        for rawIdx in entries.order {
+            let entry = backing[Int(rawIdx)]
             guard let first = entry.tags?.first, !first.isEmpty else {
-                untagged.append(entry)
+                untagged.append(rawIdx)
                 continue
             }
             if buckets[first] == nil { order.append(first) }
-            buckets[first, default: []].append(entry)
+            buckets[first, default: []].append(rawIdx)
         }
-        var result: [(key: String, arg: String?, entries: [DirectoryEntry])] =
-            order.map { name in (key: "", arg: name, entries: buckets[name] ?? []) }
-        result.append((key: "Không có thẻ", arg: nil, entries: untagged))
+        var result: [(key: String, arg: String?, order: ContiguousArray<Int32>)] =
+            order.map { name in (key: "", arg: name, order: buckets[name] ?? []) }
+        result.append((key: "Không có thẻ", arg: nil, order: untagged))
         return result
     }
 }

@@ -421,6 +421,9 @@
 		7F1A0571 /* Browser/PropertyRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0570 /* Browser/PropertyRules.swift */; };
 		7F1A056F /* Browser/PropertySchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A056E /* Browser/PropertySchema.swift */; };
 		7F1A056B /* Browser/PressureRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A056A /* Browser/PressureRules.swift */; };
+		7F1A4201 /* Browser/IndexedEntries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A4200 /* Browser/IndexedEntries.swift */; };
+		7F1A4203 /* Browser/IconCacheRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A4202 /* Browser/IconCacheRules.swift */; };
+		7F1A4205 /* Browser/WatcherThrottleRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A4204 /* Browser/WatcherThrottleRules.swift */; };
 		7F1A0569 /* Browser/MainThreadHitchProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0568 /* Browser/MainThreadHitchProbe.swift */; };
 		7F1A0567 /* Browser/HitchRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0566 /* Browser/HitchRules.swift */; };
 		7F1A0565 /* Browser/DirectoryLoadCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0564 /* Browser/DirectoryLoadCoordinator.swift */; };
@@ -926,6 +929,9 @@
 		7F1A0570 /* Browser/PropertyRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/PropertyRules.swift; sourceTree = "<group>"; };
 		7F1A056E /* Browser/PropertySchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/PropertySchema.swift; sourceTree = "<group>"; };
 		7F1A056A /* Browser/PressureRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/PressureRules.swift; sourceTree = "<group>"; };
+		7F1A4200 /* Browser/IndexedEntries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/IndexedEntries.swift; sourceTree = "<group>"; };
+		7F1A4202 /* Browser/IconCacheRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/IconCacheRules.swift; sourceTree = "<group>"; };
+		7F1A4204 /* Browser/WatcherThrottleRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/WatcherThrottleRules.swift; sourceTree = "<group>"; };
 		7F1A0568 /* Browser/MainThreadHitchProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/MainThreadHitchProbe.swift; sourceTree = "<group>"; };
 		7F1A0566 /* Browser/HitchRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/HitchRules.swift; sourceTree = "<group>"; };
 		7F1A0564 /* Browser/DirectoryLoadCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser/DirectoryLoadCoordinator.swift; sourceTree = "<group>"; };
@@ -1438,6 +1444,9 @@
 				7F1A0570 /* Browser/PropertyRules.swift */,
 				7F1A056E /* Browser/PropertySchema.swift */,
 				7F1A056A /* Browser/PressureRules.swift */,
+				7F1A4200 /* Browser/IndexedEntries.swift */,
+				7F1A4202 /* Browser/IconCacheRules.swift */,
+				7F1A4204 /* Browser/WatcherThrottleRules.swift */,
 				7F1A0568 /* Browser/MainThreadHitchProbe.swift */,
 				7F1A0566 /* Browser/HitchRules.swift */,
 				7F1A0564 /* Browser/DirectoryLoadCoordinator.swift */,
@@ -2282,6 +2291,9 @@
 				7F1A0571 /* Browser/PropertyRules.swift in Sources */,
 				7F1A056F /* Browser/PropertySchema.swift in Sources */,
 				7F1A056B /* Browser/PressureRules.swift in Sources */,
+				7F1A4201 /* Browser/IndexedEntries.swift in Sources */,
+				7F1A4203 /* Browser/IconCacheRules.swift in Sources */,
+				7F1A4205 /* Browser/WatcherThrottleRules.swift in Sources */,
 				7F1A0569 /* Browser/MainThreadHitchProbe.swift in Sources */,
 				7F1A0567 /* Browser/HitchRules.swift in Sources */,
 				7F1A0565 /* Browser/DirectoryLoadCoordinator.swift in Sources */,

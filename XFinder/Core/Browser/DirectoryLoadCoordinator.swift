@@ -1,7 +1,8 @@
 import Foundation
 import os
 
-/// XF-T32 W0 — one listing + one watcher per folder, shared by every pane (contract §B).
+/// XF-T32 W0 / XF-T42 W2–W3 — one listing + one watcher per folder, shared by every pane (contract §B),
+/// with adaptive watcher entry-count feedback, fast network-mount probing, and progressive streaming delivery.
 
 /// Handle returned by `DirectoryLoadCoordinator.subscribe`. `cancel()` is idempotent; dropping the last reference
 /// cancels too.
@@ -28,6 +29,7 @@ import os
 
 @MainActor final class DirectoryLoadCoordinator {
     typealias WatcherFactory = @MainActor (String, @escaping @MainActor () -> Void, @escaping @MainActor () -> Void) -> DirectoryWatcher?
+    typealias VolumeProbe = @Sendable (String) async -> Result<Void, DirectoryReadError>
     typealias ListingHandler = @MainActor (Result<ListingDelivery, DirectoryReadError>) -> Void
     typealias GoneHandler = @MainActor () -> Void
 
@@ -42,11 +44,22 @@ import os
     private let cache: ListingDiskCache
     private let limiter: DirectoryWorkLimiter
     private let watcherFactory: WatcherFactory
+    private let volumeProbe: VolumeProbe
     private var book: LoadCoordinatorRules.SessionBook = LoadCoordinatorRules.SessionBook()
     private var sessions: [String: Session] = [:]
 
-    init(cache: ListingDiskCache, limiter: DirectoryWorkLimiter, watcherFactory: @escaping WatcherFactory) {
-        self.cache = cache; self.limiter = limiter; self.watcherFactory = watcherFactory
+    init(
+        cache: ListingDiskCache,
+        limiter: DirectoryWorkLimiter,
+        watcherFactory: @escaping WatcherFactory,
+        volumeProbe: @escaping VolumeProbe = { path in
+            await DirectoryReader.probeNetworkVolume(path, timeout: LoadCoordinatorRules.networkProbeTimeout)
+        }
+    ) {
+        self.cache = cache
+        self.limiter = limiter
+        self.watcherFactory = watcherFactory
+        self.volumeProbe = volumeProbe
     }
 
     // MARK: - Public API
@@ -106,6 +119,8 @@ import os
         var task: Task<Void, Never>?
         var isLoading: Bool = false
         var rereadPending: Bool = false
+        var activeDiskReadID: UUID?
+        var lastProgressiveCount: Int = 0
         var lastResult: Result<ListingDelivery, DirectoryReadError>?
 
         init(path: String) { self.path = path }
@@ -197,6 +212,7 @@ import os
         for decision in decisions {
             switch decision {
             case .deliverCache(let final):
+                session.watcher?.updateEntryCount(hit.entries.count)
                 let delivery: ListingDelivery = ListingDelivery(entries: hit.entries, source: .cache, token: hit.token, isFinal: final)
                 deliver(.success(delivery), to: session, started: started)
             case .readDisk:
@@ -209,17 +225,59 @@ import os
     private func readDisk(_ session: Session) async {
         let started: ContinuousClock.Instant = ContinuousClock.now
         let path: String = session.path
+
+        // Fast network-mount probe (~2 s timeout on non-`MNT_LOCAL` volumes before `stat` / `getattrlistbulk`).
+        let probeOutcome: Result<Void, DirectoryReadError> = await volumeProbe(path)
+        guard isLive(session), !Task.isCancelled else { return }
+        if case .failure(let probeError) = probeOutcome {
+            deliver(.failure(probeError), to: session, started: started)
+            if probeError == .notFound || probeError == .notDirectory {
+                Task { [cache] in await cache.invalidate(path) }
+            }
+            return
+        }
+
         // Token first: a change during the read then mismatches next time instead of hiding behind a fresh token.
         let token: ListingToken? = await Self.statToken(path)
         guard isLive(session), !Task.isCancelled else { return }
+
         let timeout: TimeInterval = Self.readTimeout
+        let hasPriorDelivery: Bool = session.lastResult != nil
+        let streamClockStart: ContinuousClock.Instant = ContinuousClock.now
+        let readID: UUID = UUID()
+        session.activeDiskReadID = readID
+        session.lastProgressiveCount = 0
+
+        let publishProgressive: @MainActor @Sendable ([DirectoryEntry]) -> Void = { [weak self, weak session] snapshot in
+            guard let self,
+                  let session,
+                  self.isLive(session),
+                  session.activeDiskReadID == readID,
+                  snapshot.count > session.lastProgressiveCount,
+                  !Task.isCancelled else { return }
+            session.lastProgressiveCount = snapshot.count
+            session.watcher?.updateEntryCount(snapshot.count)
+            let partial = ListingDelivery(entries: snapshot, source: .disk, token: nil, isFinal: false)
+            self.deliver(.success(partial), to: session, started: started)
+        }
+
         let result: Result<[DirectoryEntry], DirectoryReadError> = await limiter.run {
             if Task.isCancelled { return .failure(.other(ECANCELED)) }
-            return await DirectoryReader.list(path, timeout: timeout)
+            return await Self.streamWithTimeout(
+                path: path,
+                timeout: timeout,
+                hasPriorDelivery: hasPriorDelivery,
+                started: streamClockStart,
+                onProgressiveSnapshot: { snapshot in
+                    Task { @MainActor in publishProgressive(snapshot) }
+                }
+            )
         }
+        session.activeDiskReadID = nil
         guard isLive(session), !Task.isCancelled else { return }
         switch result {
         case .success(let entries):
+            session.watcher?.updateEntryCount(entries.count)
             let delivery: ListingDelivery = ListingDelivery(entries: entries, source: .disk, token: token, isFinal: true)
             deliver(.success(delivery), to: session, started: started)
             if let storedToken: ListingToken = token {
@@ -230,6 +288,76 @@ import os
             if error == .notFound || error == .notDirectory {
                 Task { [cache] in await cache.invalidate(path) }
             }
+        }
+    }
+
+    private struct StreamProgressState {
+        var entries: [DirectoryEntry] = []
+        var lastEmitMs: Int64? = nil
+    }
+
+    private nonisolated static func streamWithTimeout(
+        path: String,
+        timeout: TimeInterval,
+        hasPriorDelivery: Bool,
+        started: ContinuousClock.Instant,
+        onProgressiveSnapshot: @escaping @Sendable ([DirectoryEntry]) -> Void
+    ) async -> Result<[DirectoryEntry], DirectoryReadError> {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Result<[DirectoryEntry], DirectoryReadError>, Never>) in
+                let resumed = OSAllocatedUnfairLock(initialState: false)
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let progress = OSAllocatedUnfairLock(initialState: StreamProgressState())
+                    let outcome = DirectoryReader.stream(
+                        path,
+                        batchSize: LoadCoordinatorRules.streamBatchSize,
+                        isCancelled: { cancelled.withLock { $0 } },
+                        onBatch: { batch in
+                            let elapsed: Duration = ContinuousClock.now - started
+                            let elapsedMs: Int64 = elapsed.components.seconds * 1_000
+                                + elapsed.components.attoseconds / 1_000_000_000_000_000
+                            let snapshotToEmit: [DirectoryEntry]? = progress.withLock { state -> [DirectoryEntry]? in
+                                if state.entries.isEmpty { state.entries.reserveCapacity(max(256, batch.count)) }
+                                state.entries.append(contentsOf: batch)
+                                guard LoadCoordinatorRules.shouldEmitProgressiveBatch(
+                                    hasPriorDelivery: hasPriorDelivery,
+                                    accumulatedCount: state.entries.count,
+                                    elapsedMs: elapsedMs,
+                                    lastEmitMs: state.lastEmitMs
+                                ) else {
+                                    return nil
+                                }
+                                state.lastEmitMs = elapsedMs
+                                return state.entries
+                            }
+                            if let snapshotToEmit {
+                                onProgressiveSnapshot(snapshotToEmit)
+                            }
+                        }
+                    )
+                    let finalResult: Result<[DirectoryEntry], DirectoryReadError> = outcome.map { _ in
+                        progress.withLock { $0.entries }
+                    }
+                    let shouldResume = resumed.withLock { already -> Bool in
+                        guard !already else { return false }
+                        already = true
+                        return true
+                    }
+                    if shouldResume { continuation.resume(returning: finalResult) }
+                }
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
+                    cancelled.withLock { $0 = true }
+                    let shouldResume = resumed.withLock { already -> Bool in
+                        guard !already else { return false }
+                        already = true
+                        return true
+                    }
+                    if shouldResume { continuation.resume(returning: .failure(.timedOut)) }
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
         }
     }
 
@@ -257,7 +385,7 @@ import os
         switch result {
         case .success(let delivery):
             let source: String = delivery.source == .cache ? "cache" : "disk"
-            Self.log.info("\(path, privacy: .public) source=\(source, privacy: .public) count=\(delivery.entries.count) ms=\(ms)")
+            Self.log.info("\(path, privacy: .public) source=\(source, privacy: .public) count=\(delivery.entries.count) final=\(delivery.isFinal) ms=\(ms)")
         case .failure(let error):
             Self.log.info("\(path, privacy: .public) source=disk error=\(String(describing: error), privacy: .public) ms=\(ms)")
         }

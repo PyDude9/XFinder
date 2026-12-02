@@ -9,52 +9,146 @@ struct DirectoryEntry: Hashable, Sendable, Identifiable {
         case file, directory, symlink, other
     }
 
+    private static let flagIsPackage: UInt8 = 1 << 0
+    private static let flagIsHidden: UInt8 = 1 << 1
+    private static let flagHidesExtension: UInt8 = 1 << 2
+    private static let flagPathIsParent: UInt8 = 1 << 3
+    private static let flagHasInode: UInt8 = 1 << 4
+    private static let flagHasAdded: UInt8 = 1 << 5
+    private static let flagHasLastOpened: UInt8 = 1 << 6
+    private static let semanticFlagsMask: UInt8 = ~flagPathIsParent
+
     var id: String { path }
     let name: String
-    let path: String
-    let kind: Kind
-    let isPackage: Bool
-    /// `UF_HIDDEN` or a name starting with "." — matches Finder, not `FileManager`'s `._*` leak (spec §1).
-    let isHidden: Bool
+    /// Either the full path (`flagPathIsParent == 0`) or the shared enclosing folder path (`flagPathIsParent != 0`),
+    /// avoiding 100 000 heap-allocated prefix copies when `DirectoryReader` / `ListingDiskCache` builds a listing.
+    private let pathOrParent: String
+    /// Folded name stored as a `String` (inline via Swift's 15-byte SSO for typical filenames; zero heap allocation).
+    private let foldedName: String
+    /// Lowercased extension, "" when the name has none (dotfiles like ".gitignore" count as none).
+    let ext: String
     /// Logical size in bytes for a file; -1 for a directory (no "size" to add up without walking it).
     let size: Int64
     let modified: Date
     let created: Date
+    private var addedInterval: Double = 0
+    private var lastOpenedInterval: Double = 0
+    var tags: [String]? = nil
+    private var inodeRaw: UInt64 = 0
     let volumeID: Int32
+    let kind: Kind
+    private var flags: UInt8
+
+    var path: String {
+        if (flags & Self.flagPathIsParent) != 0 {
+            return Self.joinPath(parent: pathOrParent, name: name)
+        }
+        return pathOrParent
+    }
+
+    var isPackage: Bool { (flags & Self.flagIsPackage) != 0 }
+    /// `UF_HIDDEN` or a name starting with "." — matches Finder, not `FileManager`'s `._*` leak (spec §1).
+    var isHidden: Bool { (flags & Self.flagIsHidden) != 0 }
+
     /// The name folded once (case, diacritics, "đ" → "d") as UTF-8 bytes — what filter, sort and type-select compare.
-    /// Measured 2026-10-24 (-O, 100 000 entries, two thirds Vietnamese names): folding inside every filter keystroke cost
-    /// 363–440 ms and `localizedStandardCompare` sorting 735 ms; on this precomputed key: filter 1 ms, sort ~60 ms.
-    let nameKey: [UInt8]
+    var nameKey: [UInt8] { Array(foldedName.utf8) }
+
     /// XF-T30 W2 — Date Added (`ATTR_CMN_ADDEDTIME`), Date Last Opened (Spotlight `kMDItemLastUsedDate`) and Finder tags.
     /// nil = not read yet (filled lazily by `FileMetadataCache` / the reader), never "none".
-    var added: Date? = nil
-    var lastOpened: Date? = nil
-    var tags: [String]? = nil
+    var added: Date? {
+        get { (flags & Self.flagHasAdded) != 0 ? Date(timeIntervalSince1970: addedInterval) : nil }
+        set {
+            if let value: Date = newValue {
+                addedInterval = value.timeIntervalSince1970
+                flags |= Self.flagHasAdded
+            } else {
+                addedInterval = 0
+                flags &= ~Self.flagHasAdded
+            }
+        }
+    }
+
+    var lastOpened: Date? {
+        get { (flags & Self.flagHasLastOpened) != 0 ? Date(timeIntervalSince1970: lastOpenedInterval) : nil }
+        set {
+            if let value: Date = newValue {
+                lastOpenedInterval = value.timeIntervalSince1970
+                flags |= Self.flagHasLastOpened
+            } else {
+                lastOpenedInterval = 0
+                flags &= ~Self.flagHasLastOpened
+            }
+        }
+    }
+
     /// The file's own "hide extension" flag (Finder flags bit 0x0010 in `ATTR_CMN_FNDRINFO` — measured 2026-10-25:
     /// `URLResourceValues.hasHiddenExtension = true` sets exactly that bit, the extended flags stay 0).
-    var hidesExtension: Bool = false
+    var hidesExtension: Bool {
+        get { (flags & Self.flagHidesExtension) != 0 }
+        set {
+            if newValue { flags |= Self.flagHidesExtension }
+            else { flags &= ~Self.flagHidesExtension }
+        }
+    }
+
     /// XF-T30 W5a — the real on-disk file id (`ATTR_CMN_FILEID`, a `u_int64_t`), read by `DirectoryReader.list`
     /// in the same `getattrlistbulk` pass as everything else (contract W5a "real inodes via ATTR_CMN_FILEID").
     /// nil only for a `DirectoryEntry` built without going through the reader (tests, `VirtualLocations`,
     /// `BrowserWindowModel` synthetic rows) — never a sentinel like 0, which IS a valid file id on some filesystems.
-    var inode: UInt64? = nil
+    var inode: UInt64? {
+        get { (flags & Self.flagHasInode) != 0 ? inodeRaw : nil }
+        set {
+            if let value: UInt64 = newValue {
+                inodeRaw = value
+                flags |= Self.flagHasInode
+            } else {
+                inodeRaw = 0
+                flags &= ~Self.flagHasInode
+            }
+        }
+    }
 
     init(name: String, path: String, kind: Kind, isPackage: Bool, isHidden: Bool, size: Int64, modified: Date,
          created: Date, volumeID: Int32) {
         self.name = name
-        self.path = path
-        self.kind = kind
-        self.isPackage = isPackage
-        self.isHidden = isHidden
+        self.pathOrParent = path
+        self.foldedName = EntryRules.foldString(name)
+        self.ext = Self.rawExtension(of: name)
         self.size = size
         self.modified = modified
         self.created = created
         self.volumeID = volumeID
-        self.nameKey = EntryRules.foldBytes(name)
+        self.kind = kind
+        var initialFlags: UInt8 = 0
+        if isPackage { initialFlags |= Self.flagIsPackage }
+        if isHidden { initialFlags |= Self.flagIsHidden }
+        self.flags = initialFlags
     }
 
-    /// Lowercased extension, "" when the name has none (dotfiles like ".gitignore" count as none).
-    var ext: String {
+    /// Compact initializer sharing a single `parentPath` String instance and an interned lowercase extension across
+    /// every entry in a folder listing.
+    init(name: String, parentPath: String, internedExt: String, kind: Kind, isPackage: Bool, isHidden: Bool,
+         size: Int64, modified: Date, created: Date, volumeID: Int32) {
+        self.name = name
+        self.pathOrParent = parentPath
+        self.foldedName = EntryRules.foldString(name)
+        self.ext = internedExt
+        self.size = size
+        self.modified = modified
+        self.created = created
+        self.volumeID = volumeID
+        self.kind = kind
+        var initialFlags: UInt8 = Self.flagPathIsParent
+        if isPackage { initialFlags |= Self.flagIsPackage }
+        if isHidden { initialFlags |= Self.flagIsHidden }
+        self.flags = initialFlags
+    }
+
+    static func joinPath(parent: String, name: String) -> String {
+        parent.hasSuffix("/") ? parent + name : parent + "/" + name
+    }
+
+    static func rawExtension(of name: String) -> String {
         let dot = name.lastIndex(of: ".")
         guard let dot, dot != name.startIndex else { return "" }
         let start = name.index(after: dot)
@@ -62,9 +156,54 @@ struct DirectoryEntry: Hashable, Sendable, Identifiable {
         return name[start...].lowercased()
     }
 
+    func appendFoldedUTF8(into buffer: inout ContiguousArray<UInt8>) {
+        buffer.append(contentsOf: foldedName.utf8)
+    }
+
+    func tieBreakPathLessThan(_ other: DirectoryEntry) -> Bool {
+        return path < other.path
+    }
+
     /// Whether opening this entry means navigating into it, rather than launching it. A `.app` or
     /// `.pages` is a directory on disk but Finder (and this browser) treats it as a double-click target.
     var isFolderLike: Bool { kind == .directory && !isPackage }
+
+    static func == (lhs: DirectoryEntry, rhs: DirectoryEntry) -> Bool {
+        guard lhs.name == rhs.name,
+              lhs.kind == rhs.kind,
+              (lhs.flags & Self.semanticFlagsMask) == (rhs.flags & Self.semanticFlagsMask),
+              lhs.size == rhs.size,
+              lhs.modified == rhs.modified,
+              lhs.created == rhs.created,
+              lhs.volumeID == rhs.volumeID,
+              lhs.inode == rhs.inode,
+              lhs.added == rhs.added,
+              lhs.lastOpened == rhs.lastOpened,
+              lhs.tags == rhs.tags else {
+            return false
+        }
+        if (lhs.flags & Self.flagPathIsParent) != 0,
+           (rhs.flags & Self.flagPathIsParent) != 0,
+           lhs.pathOrParent == rhs.pathOrParent {
+            return true
+        }
+        return lhs.path == rhs.path
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(path)
+        hasher.combine(kind)
+        hasher.combine(flags & Self.semanticFlagsMask)
+        hasher.combine(size)
+        hasher.combine(modified)
+        hasher.combine(created)
+        hasher.combine(volumeID)
+        hasher.combine(inode)
+        hasher.combine(added)
+        hasher.combine(lastOpened)
+        hasher.combine(tags)
+    }
 }
 
 enum BrowserViewMode: String, Codable, CaseIterable, Sendable {
@@ -102,6 +241,44 @@ enum EntryRules {
     /// name the same way; callers filtering a stable list many times over should cache this per entry.
     static func foldKey(_ name: String) -> String {
         String(decoding: foldBytes(name), as: UTF8.self)
+    }
+
+    /// Zero-allocation fast path when `name` is already lowercase ASCII (shares `name` directly, or inline SSO for
+    /// `<= 15` UTF-8 bytes); otherwise folds once via `foldBytes`.
+    static func foldString(_ name: String) -> String {
+        var alreadyFoldedASCII: Bool = true
+        for b in name.utf8 {
+            if b >= 0x80 || (b >= 65 && b <= 90) {
+                alreadyFoldedASCII = false
+                break
+            }
+        }
+        if alreadyFoldedASCII { return name }
+        return String(decoding: foldBytes(name), as: UTF8.self)
+    }
+
+    static func naturalCompareBuffer(_ buf: UnsafeBufferPointer<UInt8>, _ a0: Int, _ a1: Int, _ b0: Int, _ b1: Int) -> Int {
+        naturalCompare(buf, a0, a1, b0, b1)
+    }
+
+    static func queryWords(for query: String) -> [[UInt8]] {
+        splitOnASCIIWhitespace(foldBytes(query))
+    }
+
+    static func bufferContainsBytes(_ haystack: UnsafeBufferPointer<UInt8>, start: Int, end: Int, needle: [UInt8]) -> Bool {
+        let m: Int = needle.count
+        if m == 0 { return true }
+        let len: Int = end - start
+        if m > len { return false }
+        let maxPos: Int = end - m
+        var pos: Int = start
+        while pos <= maxPos {
+            var j: Int = 0
+            while j < m && haystack[pos + j] == needle[j] { j += 1 }
+            if j == m { return true }
+            pos += 1
+        }
+        return false
     }
 
     /// `foldKey` as UTF-8 bytes, fast: ASCII is lowercased byte by byte; Latin-1, Latin Extended-A/B and Latin Extended

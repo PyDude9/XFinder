@@ -50,7 +50,7 @@ extension BrowserWindowModel {
     /// before; selecting one non-image file used to report `canPerform == true` and open a one-item "slideshow"
     /// of that document instead of greying the command out).
     static func items(for pane: PaneState) -> [URL] {
-        let source = pane.selectedEntries.isEmpty ? pane.entries : pane.selectedEntries
+        let source = pane.selectedEntries.isEmpty ? pane.entries : IndexedEntries(pane.selectedEntries)
         return source.filter(Self.isImage).map { URL(fileURLWithPath: $0.path) }
     }
 
