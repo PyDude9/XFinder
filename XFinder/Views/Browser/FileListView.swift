@@ -56,7 +56,7 @@ struct FileListView: NSViewRepresentable {
         outlineView.dataSource = context.coordinator
         outlineView.target = context.coordinator
         outlineView.doubleAction = #selector(Coordinator.doubleClicked)
-        outlineView.registerForDraggedTypes([.fileURL])
+        outlineView.registerForDraggedTypes(DragDropCoordinator.readableDraggedTypes)
         outlineView.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
         outlineView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         outlineView.menu = context.coordinator.makeContextMenu()
@@ -657,6 +657,19 @@ struct FileListView: NSViewRepresentable {
             let folder = folderState(for: path)
             guard !folder.loaded, !folder.loading else { return }
             folder.loading = true
+            if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(path) {
+                Task { [weak self] in
+                    let result = await ArchiveBrowseSession.shared.listDirectory(
+                        archivePath: archiveLoc.archivePath,
+                        innerPath: archiveLoc.innerPath
+                    )
+                    await MainActor.run {
+                        guard let self else { return }
+                        self.applyLoadedChildren(result, to: path)
+                    }
+                }
+                return
+            }
             Task { [weak self] in
                 let result = await DirectoryReader.list(path, timeout: 5)
                 await MainActor.run {
@@ -685,7 +698,9 @@ struct FileListView: NSViewRepresentable {
             case .failure:
                 folder.children = []
             }
-            BrowserMetadata.shared.load(folder: path)
+            if path.hasPrefix("/") {
+                BrowserMetadata.shared.load(folder: path)
+            }
             folder.loaded = true
             guard let outlineView, let parentEntry = findEntry(path: path) else { return }
             let wasExpanded = outlineView.isItemExpanded(Node.entry(parentEntry))
@@ -1256,7 +1271,11 @@ struct FileListView: NSViewRepresentable {
         func handleKeyDown(_ event: NSEvent) -> Bool {
             guard let characters = event.charactersIgnoringModifiers else { return false }
             if characters == "\r" || characters == "\u{3}" {
-                if pane.selection.count == 1 { model.renaming = pane.id }
+                if ArchiveTreeRules.isArchiveVirtualPath(pane.path) {
+                    for selected in pane.selectedEntries { pane.open(selected) }
+                } else if pane.selection.count == 1 {
+                    model.renaming = pane.id
+                }
                 return true
             }
             if let arrow = Self.arrowKey(for: event) {
@@ -1370,7 +1389,8 @@ struct FileListView: NSViewRepresentable {
         // MARK: - Inline rename
 
         func beginRenameIfNeeded() {
-            guard model.renaming == pane.id, renamingPath == nil,
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path),
+                  model.renaming == pane.id, renamingPath == nil,
                   let path = pane.selection.count == 1 ? pane.selection.first : nil,
                   let outlineView, let entry = findEntry(path: path) else { return }
             let row = outlineView.row(forItem: Node.entry(entry))
@@ -1424,6 +1444,9 @@ struct FileListView: NSViewRepresentable {
 
         func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
             guard let node = item as? Node, let entry = node.entry else { return nil }
+            if let promise = DragDropCoordinator.archivePromiseProvider(for: entry) {
+                return promise
+            }
             let pasteboardItem = NSPasteboardItem()
             pasteboardItem.setString(URL(fileURLWithPath: entry.path).absoluteString, forType: .fileURL)
             return pasteboardItem
@@ -1433,8 +1456,15 @@ struct FileListView: NSViewRepresentable {
 
         func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
                           proposedChildIndex index: Int) -> NSDragOperation {
-            guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: nil) else { return [] }
-            let operation = dragOperation(for: info)
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path) else {
+                springLoader.cancel()
+                return []
+            }
+            let pb = info.draggingPasteboard
+            let canReadURLs = pb.canReadObject(forClasses: [NSURL.self], options: nil)
+            let canReadPromises = pb.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+            guard canReadURLs || canReadPromises else { return [] }
+            let operation: NSDragOperation = canReadPromises ? .copy : dragOperation(for: info)
             if index == NSOutlineViewDropOnItemIndex, let node = item as? Node, let entry = node.entry, entry.isFolderLike {
                 let target: String = entry.path
                 springLoader.begin(hovering: target) { [weak self] in self?.pane.navigate(to: target) }
@@ -1447,13 +1477,19 @@ struct FileListView: NSViewRepresentable {
 
         func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
             springLoader.cancel()
-            guard let paths = draggedPaths(from: info) else { return false }
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path) else { return false }
             let destination: String
             if index == NSOutlineViewDropOnItemIndex, let node = item as? Node, let entry = node.entry, entry.isFolderLike {
                 destination = entry.path
             } else {
                 destination = pane.path
             }
+            if DragDropCoordinator.acceptFilePromises(from: info.draggingPasteboard, into: destination, onComplete: { [weak self] in
+                self?.pane.reload()
+            }) {
+                return true
+            }
+            guard let paths = draggedPaths(from: info) else { return false }
             model.drop(paths, into: destination, copy: copyFlag(for: info))
             return true
         }

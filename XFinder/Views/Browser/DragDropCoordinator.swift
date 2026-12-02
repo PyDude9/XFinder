@@ -1,11 +1,71 @@
 import AppKit
+import UniformTypeIdentifiers
 
-/// XF-T30 W2 — drag-and-drop rules shared by the four views and the sidebar: default verb by volume, ⌥ copy / ⌘ move,
-/// file promises, stacked drag image with a count, Finder-style drop highlight, spring-loaded folders on the system's
-/// timing, Escape / leaving the window reverts. W2 builder (menu).
+/// XF-T30 W2 / XF-T42-W5a — drag-and-drop rules shared by the four views and the sidebar: default verb by volume,
+/// ⌥ copy / ⌘ move, `NSFilePromiseProvider` lazy drag-out from open archives, stacked drag image with a count,
+/// Finder-style drop highlight, spring-loaded folders on the system's timing, Escape / leaving the window reverts.
 @MainActor
 enum DragDropCoordinator {
     enum Verb: Equatable { case copy, move, none }
+
+    /// Pasteboard types accepted by Browser views: plain `.fileURL` plus `NSFilePromiseReceiver` types so dragging
+    /// an archive entry from one pane into a disk folder in another pane works alongside Finder/Desktop drops.
+    static var readableDraggedTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    }
+
+    /// Creates an `NSFilePromiseProvider` when `entry` lives inside a virtual archive folder (`XF-T42-W5a`).
+    /// Returns `nil` for ordinary disk entries so callers continue writing plain `.fileURL` items.
+    static func archivePromiseProvider(for entry: DirectoryEntry) -> NSFilePromiseProvider? {
+        guard let loc = ArchiveTreeRules.parseArchiveVirtualPath(entry.path),
+              !loc.innerPath.isEmpty
+        else {
+            return nil
+        }
+        let uti: String
+        if entry.kind == .directory {
+            uti = UTType.folder.identifier
+        } else if !entry.ext.isEmpty, let resolved = UTType(filenameExtension: entry.ext) {
+            uti = resolved.identifier
+        } else {
+            uti = UTType.data.identifier
+        }
+        let provider = NSFilePromiseProvider(fileType: uti, delegate: ArchiveFilePromiseDelegate.shared)
+        provider.userInfo = ArchivePromisePayload(
+            archivePath: loc.archivePath,
+            innerPath: loc.innerPath,
+            fileName: ArchiveEngine.archiveName(entry.name),
+            isDirectory: entry.kind == .directory
+        )
+        return provider
+    }
+
+    /// Receives promised files dropped onto a real disk `destinationFolder` (for example, dragging from an open
+    /// archive in one XFinder pane into a disk folder in another pane).
+    static func acceptFilePromises(
+        from pasteboard: NSPasteboard,
+        into destinationFolder: String,
+        onComplete: @escaping @MainActor () -> Void
+    ) -> Bool {
+        guard !ArchiveTreeRules.isArchiveVirtualPath(destinationFolder),
+              VirtualLocation.parse(destinationFolder) == nil,
+              let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver],
+              !receivers.isEmpty
+        else {
+            return false
+        }
+        let destURL = URL(fileURLWithPath: destinationFolder, isDirectory: true)
+        let queue = ArchiveFilePromiseDelegate.workQueue
+        let tracker = PromiseCompletionTracker(expected: receivers.count, onComplete: onComplete)
+        for receiver in receivers {
+            receiver.receivePromisedFiles(atDestination: destURL, options: [:], operationQueue: queue) { @Sendable _, _ in
+                Task { @MainActor in
+                    tracker.noteOneFinished()
+                }
+            }
+        }
+        return true
+    }
 
     /// The operation a drop of `sources` onto `folder` performs with `modifiers` held — same rule
     /// `BrowserWindowModel.drop(_:into:copy:)` itself applies when the drop actually lands, kept here too so every
@@ -131,6 +191,83 @@ enum DragDropCoordinator {
             timer?.invalidate()
             timer = nil
             pendingPath = nil
+        }
+    }
+}
+
+// MARK: - XF-T42-W5a: Off-main NSFilePromiseProvider for Archive Drag-Out
+
+@MainActor
+private final class PromiseCompletionTracker {
+    private let expected: Int
+    private var finished: Int = 0
+    private var onComplete: (@MainActor () -> Void)?
+
+    init(expected: Int, onComplete: @escaping @MainActor () -> Void) {
+        self.expected = expected
+        self.onComplete = onComplete
+    }
+
+    func noteOneFinished() {
+        finished += 1
+        if finished >= expected {
+            let callback = onComplete
+            onComplete = nil
+            callback?()
+        }
+    }
+}
+
+private struct ArchivePromisePayload: Sendable {
+    let archivePath: String
+    let innerPath: String
+    let fileName: String
+    let isDirectory: Bool
+}
+
+private final class ArchiveFilePromiseDelegate: NSObject, NSFilePromiseProviderDelegate, Sendable {
+    static let shared = ArchiveFilePromiseDelegate()
+
+    static let workQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.xfinder.browser.archive-promise"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
+
+    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        guard let payload = filePromiseProvider.userInfo as? ArchivePromisePayload,
+              !payload.fileName.isEmpty
+        else {
+            return "extracted"
+        }
+        return payload.fileName
+    }
+
+    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue {
+        Self.workQueue
+    }
+
+    func filePromiseProvider(
+        _ filePromiseProvider: NSFilePromiseProvider,
+        writePromiseTo url: URL,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        guard let payload = filePromiseProvider.userInfo as? ArchivePromisePayload else {
+            completionHandler(CocoaError(.fileReadUnknown))
+            return
+        }
+        do {
+            _ = try SystemArchiveReader.extractSingleEntrySync(
+                archivePath: payload.archivePath,
+                entryPath: payload.innerPath,
+                destinationURL: url,
+                allowDirectory: true
+            )
+            completionHandler(nil)
+        } catch {
+            completionHandler(error)
         }
     }
 }

@@ -82,7 +82,7 @@ extension BrowserWindowModel {
     /// Every folder a tab navigates to (Go ▸ Recent Folders). Virtual locations are not recorded — `PaneState.navigate`
     /// calls this unconditionally, so the virtual-path guard lives here rather than at every call site.
     static func noteRecentFolder(_ path: String) {
-        guard VirtualLocation.parse(path) == nil else { return }
+        guard VirtualLocation.parse(path) == nil, !ArchiveTreeRules.isArchiveVirtualPath(path) else { return }
         var recent = BrowserSettings.recentFolders
         recent.note(path)
         BrowserSettings.recentFolders = recent
@@ -120,8 +120,9 @@ extension BrowserWindowModel {
 
     /// The volume to eject: the selected entries' volume if there is a selection, else the active tab's own volume.
     private func ejectTargetVolume() -> URL? {
-        let candidatePath: String = active.selectedEntries.first?.path ?? active.path
-        guard VirtualLocation.parse(candidatePath) == nil else { return nil }
+        let rawCandidate: String = active.selectedEntries.first?.path ?? active.path
+        guard VirtualLocation.parse(rawCandidate) == nil else { return nil }
+        let candidatePath: String = ArchiveTreeRules.parseArchiveVirtualPath(rawCandidate)?.archivePath ?? rawCandidate
         guard let mountPath: String = DirectoryReader.volumePath(of: candidatePath), mountPath != "/" else { return nil }
         return URL(fileURLWithPath: mountPath)
     }

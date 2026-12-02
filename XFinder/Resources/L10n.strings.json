@@ -19974,6 +19974,26 @@
     "Không có quyền ghi vào thư mục này.": {
       "en": "No write permission for this folder.",
       "scope": "sentence"
+    },
+    "Duyệt nội dung tệp nén": {
+      "en": "Browse Archive Contents",
+      "scope": "sentence"
+    },
+    "Mở bằng ứng dụng mặc định": {
+      "en": "Open with Default App",
+      "scope": "sentence"
+    },
+    "Chọn một tệp trong tệp nén để xem nhanh": {
+      "en": "Select a file inside the archive to Quick Look",
+      "scope": "sentence"
+    },
+    "Không xem trước được mục trong tệp nén": {
+      "en": "Could not preview this archive item",
+      "scope": "sentence"
+    },
+    "Không giải nén được mục đã chọn": {
+      "en": "Could not extract the selected item",
+      "scope": "sentence"
     }
   }
 }

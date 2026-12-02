@@ -41,7 +41,7 @@ struct FileIconView: NSViewRepresentable {
         collectionView.register(SectionHeaderView.self,
                                 forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
                                 withIdentifier: SectionHeaderView.identifier)
-        collectionView.registerForDraggedTypes([.fileURL])
+        collectionView.registerForDraggedTypes(DragDropCoordinator.readableDraggedTypes)
         collectionView.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
         collectionView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         collectionView.menu = context.coordinator.makeContextMenu()
@@ -484,7 +484,11 @@ struct FileIconView: NSViewRepresentable {
         func handleKeyDown(_ event: NSEvent) -> Bool {
             guard let characters = event.charactersIgnoringModifiers else { return false }
             if characters == "\r" || characters == "\u{3}" {
-                if pane.selection.count == 1 { model.renaming = pane.id }
+                if ArchiveTreeRules.isArchiveVirtualPath(pane.path) {
+                    for selected in pane.selectedEntries { pane.open(selected) }
+                } else if pane.selection.count == 1 {
+                    model.renaming = pane.id
+                }
                 return true
             }
             guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
@@ -506,7 +510,8 @@ struct FileIconView: NSViewRepresentable {
         // MARK: - Inline rename
 
         func beginRenameIfNeeded() {
-            guard model.renaming == pane.id, renamingPath == nil,
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path),
+                  model.renaming == pane.id, renamingPath == nil,
                   let path = pane.selection.count == 1 ? pane.selection.first : nil,
                   let indexPath = indexPath(forPath: path),
                   let item = collectionView?.item(at: indexPath) as? IconItem else { return }
@@ -545,6 +550,9 @@ struct FileIconView: NSViewRepresentable {
 
         func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
             guard let entry = entry(at: indexPath) else { return nil }
+            if let promise = DragDropCoordinator.archivePromiseProvider(for: entry) {
+                return promise
+            }
             let item = NSPasteboardItem()
             item.setString(URL(fileURLWithPath: entry.path).absoluteString, forType: .fileURL)
             return item
@@ -558,28 +566,42 @@ struct FileIconView: NSViewRepresentable {
         func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo,
                              proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                              dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-            guard draggingInfo.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: nil) else { return [] }
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path) else {
+                springLoader.cancel()
+                return []
+            }
+            let pb = draggingInfo.draggingPasteboard
+            let canReadURLs = pb.canReadObject(forClasses: [NSURL.self], options: nil)
+            let canReadPromises = pb.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+            guard canReadURLs || canReadPromises else { return [] }
+            let op: NSDragOperation = canReadPromises ? .copy : dragOperation(for: draggingInfo)
             let indexPath = proposedDropIndexPath.pointee as IndexPath
             if proposedDropOperation.pointee == .on, let entry = entry(at: indexPath), entry.isFolderLike {
                 let target: String = entry.path
                 springLoader.begin(hovering: target) { [weak self] in self?.pane.navigate(to: target) }
-                return dragOperation(for: draggingInfo)
+                return op
             }
             springLoader.cancel()
             proposedDropOperation.pointee = .before
-            return dragOperation(for: draggingInfo)
+            return op
         }
 
         func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
                              indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
             springLoader.cancel()
-            guard let paths = draggedPaths(from: draggingInfo) else { return false }
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path) else { return false }
             let destination: String
             if dropOperation == .on, let entry = entry(at: indexPath), entry.isFolderLike {
                 destination = entry.path
             } else {
                 destination = pane.path
             }
+            if DragDropCoordinator.acceptFilePromises(from: draggingInfo.draggingPasteboard, into: destination, onComplete: { [weak self] in
+                self?.pane.reload()
+            }) {
+                return true
+            }
+            guard let paths = draggedPaths(from: draggingInfo) else { return false }
             model.drop(paths, into: destination, copy: copyFlag(for: draggingInfo))
             return true
         }

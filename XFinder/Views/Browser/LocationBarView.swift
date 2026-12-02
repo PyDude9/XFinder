@@ -28,7 +28,11 @@ struct LocationBarView: View {
         .frame(height: 24)
         .onChange(of: model.editingLocation) { _, newValue in
             if newValue == pane.id {
-                typedPath = pane.path
+                if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(pane.path) {
+                    typedPath = archiveLoc.innerPath
+                } else {
+                    typedPath = pane.path
+                }
                 completionBase = nil
                 fieldFocused = true
             }
@@ -39,7 +43,16 @@ struct LocationBarView: View {
 
     private var breadcrumb: some View {
         GeometryReader { proxy in
-            let segments = BrowserPath.segments(of: pane.path, rootName: Self.rootName)
+            let segments: [BrowserPath.Segment] = {
+                if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(pane.path) {
+                    return ArchiveTreeRules.locationBarSegments(
+                        archivePath: archiveLoc.archivePath,
+                        innerPath: archiveLoc.innerPath,
+                        rootName: Self.rootName
+                    )
+                }
+                return BrowserPath.segments(of: pane.path, rootName: Self.rootName)
+            }()
             let maxVisible = max(Self.minVisibleSegments, Int(proxy.size.width / 90))
             let display = BrowserPath.collapse(count: segments.count, maxVisible: maxVisible)
 
@@ -118,7 +131,26 @@ struct LocationBarView: View {
     private func applyTabCompletion() {
         let base = completionBase ?? typedPath
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let resolved = BrowserPath.resolve(typed: base, current: pane.path, home: home)
+        let resolved = ArchiveTreeRules.resolveTypedLocation(typed: base, current: pane.path, home: home)
+        if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(resolved) {
+            let parentInner = (archiveLoc.innerPath as NSString).deletingLastPathComponent
+            let cleanParent = parentInner == "." ? "" : parentInner
+            Task { @MainActor in
+                let children = await ArchiveBrowseSession.shared.listSubfolders(
+                    archivePath: archiveLoc.archivePath,
+                    innerPath: cleanParent,
+                    showHidden: pane.showHidden
+                )
+                guard case .success(let names) = children else { return }
+                let matches = BrowserPath.completions(typed: base, children: names)
+                guard !matches.isEmpty else { return }
+                completionBase = base
+                let lastSlash = base.lastIndex(of: "/")
+                let prefixPath = lastSlash.map { String(base[...$0]) } ?? ""
+                typedPath = prefixPath + (matches.count == 1 ? matches[0] : BrowserPath.commonPrefix(matches))
+            }
+            return
+        }
         let parent = (resolved as NSString).deletingLastPathComponent
         Task { @MainActor in
             let children = await DirectoryReader.subfolders(of: parent.isEmpty ? "/" : parent, showHidden: pane.showHidden, timeout: 2)
@@ -138,7 +170,7 @@ struct LocationBarView: View {
 
     private func commitTypedPath() {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let resolved = BrowserPath.resolve(typed: typedPath, current: pane.path, home: home)
+        let resolved = ArchiveTreeRules.resolveTypedLocation(typed: typedPath, current: pane.path, home: home)
         pane.navigate(to: resolved)
         model.editingLocation = nil
     }
@@ -196,7 +228,16 @@ private struct ChevronMenuButton: NSViewRepresentable {
             let path = self.path
             let showHidden = pane.showHidden
             Task { @MainActor [weak self] in
-                let result = await DirectoryReader.subfolders(of: path, showHidden: showHidden, timeout: 2)
+                let result: Result<[String], DirectoryReadError>
+                if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(path) {
+                    result = await ArchiveBrowseSession.shared.listSubfolders(
+                        archivePath: archiveLoc.archivePath,
+                        innerPath: archiveLoc.innerPath,
+                        showHidden: showHidden
+                    )
+                } else {
+                    result = await DirectoryReader.subfolders(of: path, showHidden: showHidden, timeout: 2)
+                }
                 guard let self else { return }
                 menu.removeAllItems()
                 switch result {
@@ -204,7 +245,14 @@ private struct ChevronMenuButton: NSViewRepresentable {
                     for name in names.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
                         let item = NSMenuItem(title: name, action: #selector(Coordinator.select(_:)), keyEquivalent: "")
                         item.target = self
-                        item.representedObject = (path as NSString).appendingPathComponent(name)
+                        if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(path) {
+                            let childInner = archiveLoc.innerPath.isEmpty ? name : archiveLoc.innerPath + "/" + name
+                            item.representedObject = ArchiveTreeRules.encodeLocation(
+                                .archive(archivePath: archiveLoc.archivePath, innerPath: childInner)
+                            )
+                        } else {
+                            item.representedObject = (path as NSString).appendingPathComponent(name)
+                        }
                         menu.addItem(item)
                     }
                 case .success:
@@ -244,12 +292,19 @@ private struct BrowserPathContextMenu: ViewModifier {
                 }
             }
             Button(L10n.t("Sao chép đường dẫn")) {
+                let copyText: String
+                if let loc = ArchiveTreeRules.parseArchiveVirtualPath(path) {
+                    copyText = loc.innerPath.isEmpty ? loc.archivePath : "\(loc.archivePath)!/\(loc.innerPath)"
+                } else {
+                    copyText = path
+                }
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
-                pasteboard.setString(path, forType: .string)
+                pasteboard.setString(copyText, forType: .string)
             }
             Button(L10n.t("Hiện trong Finder")) {
-                NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+                let revealPath = ArchiveTreeRules.parseArchiveVirtualPath(path)?.archivePath ?? path
+                NSWorkspace.shared.selectFile(revealPath, inFileViewerRootedAtPath: "")
             }
         }
     }
