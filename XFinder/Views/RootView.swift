@@ -102,6 +102,8 @@ struct DetailHostView: View {
                 DuplicateFinderDetailView()
             case .folderLock:
                 FolderLockDetailView()
+            case .deviceHub:
+                DeviceHubDetailView()
             case .sync:
                 FolderSyncDetailView()
             case .remoteConnect:

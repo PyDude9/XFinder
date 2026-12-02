@@ -2892,6 +2892,13 @@ final class NotchSurfaceController {
             acknowledgeHydration()
         case .hydrateSnooze(let minutes):
             snoozeHydration(minutes: minutes)
+        case .revealFile(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .stopDeviceRing:
+            DeviceHubController.shared.stopLocalRing(reason: 1)
+        case .copyOTP(let code):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(code, forType: .string)
         }
     }
 

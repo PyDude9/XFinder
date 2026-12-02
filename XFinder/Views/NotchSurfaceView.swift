@@ -169,6 +169,7 @@ struct NotchSurfaceView: View {
     var model: NotchSurfaceModel
     @State private var store = DropTrayStore.shared
     @State private var fileQueue = FileOperationQueue.shared
+    @State private var deviceHub = DeviceHubController.shared
     @State private var isTargeted = false
     @State private var isAirDropTargeted = false
     @State private var pillHovered = false
@@ -1451,6 +1452,9 @@ struct NotchSurfaceView: View {
         case .handOff(_, let target): Text("\(L10n.t("Chuyển sang "))\(target.displayName)…")
         case .hydrateAck: Text(L10n.t("Đã uống"))
         case .hydrateSnooze: Text(L10n.t("Hoãn 10 phút"))
+        case .revealFile: Text(L10n.t("Hiện trong Finder"))
+        case .stopDeviceRing: Text(L10n.t("Đã tìm thấy"))
+        case .copyOTP: Text(L10n.t("Chép mã"))
         }
     }
 
@@ -1731,8 +1735,45 @@ struct NotchSurfaceView: View {
                     .buttonStyle(.bordered).controlSize(.mini)
             }
             .frame(height: 28)
+        } else if let undo = deviceHub.pendingQuickSendUndo {
+            HStack(spacing: XFinderTokens.Space.tight + 2) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(accent)
+                Text("\(L10n.t("Đang gửi tới "))\(undo.peerName)…")
+                    .font(XFinderTokens.Font.caption)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button(L10n.t("Hoàn tác")) { deviceHub.cancelPendingQuickSend() }
+                    .buttonStyle(.bordered).controlSize(.mini)
+            }
+            .frame(height: 28)
         } else {
-            ref29DashedZoneActionStrip(isWide: isWide, resolved: resolved, batchActions: batchActions)
+            HStack(spacing: 6) {
+                ref29DashedZoneActionStrip(isWide: isWide, resolved: resolved, batchActions: batchActions)
+                if !deviceHub.onlineDropPeers.isEmpty {
+                    ForEach(deviceHub.onlineDropPeers.prefix(2)) { peer in
+                        Button {
+                            let urls = resolved.targets.map { URL(fileURLWithPath: $0.path) }
+                            deviceHub.scheduleTrayQuickSend(urls: urls, to: peer)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: DeviceHubRules.sfSymbol(platform: Int(peer.platform), formFactor: Int(peer.formFactor)))
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(peer.name)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white.opacity(0.92))
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Capsule().fill(accent.opacity(0.28)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(L10n.t("Gửi tới "))\(peer.name)")
+                    }
+                }
+            }
         }
     }
 

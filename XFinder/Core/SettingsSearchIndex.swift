@@ -86,6 +86,8 @@ enum SettingsSearchIndex {
             return ["tương thích media", "media compatibility", "codec", "mkv", "hevc", "av1", "ffmpeg", "video", "audio"]
         case .finderUtils:
             return ["tiện ích finder", "finder utilities", "tệp ẩn", "hidden files", "đường dẫn", "copy path", "eject"]
+        case .deviceHub:
+            return ["liên kết thiết bị", "device link", "devicehub", "ferret", "iphone", "android", "ghép đôi", "pair", "qr", "otp", "clipboard", "airdrop", "wake on lan", "handoff"]
         case .sync:
             return ["đồng bộ", "sync", "folder sync", "mirror", "sao lưu thư mục", "rsync"]
         case .remoteConnect:

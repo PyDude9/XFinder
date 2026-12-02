@@ -137,6 +137,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         LinkPreviewFetcher.shared.applySettings()             // D4b: backfills only when the opt-in is on
         LiveActivityMonitor.shared.applySettings()   // B4: after the surface exists
         QuickSearchPanelController.shared.applySettings()
+        DeviceHubController.shared.applySettings()
         VoiceManager.shared.setup()
         // No permission prompts at launch: first-run setup (`OnboardingView`) asks for exactly the
         // permissions the chosen features need, and the Permissions tab asks on demand.
@@ -220,6 +221,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotchLocalChatModel.shared.shutdown()
         LocalAppUsageTracker.shared.shutdown()
         NotchScratchpadStore.shared.flush()
+        DeviceHubController.shared.shutdownForQuit()
         DiagnosticsCenter.shared.markQuit()
         BrowserWindowController.shared.saveSessionForQuit()   // XF-T28: windows, panes, folders, Back history
         ClipboardLibraryStore.shared.relockAll()
@@ -266,6 +268,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     // XF-T36: an explicit destination — the file just landed in the tray, so show the tray
                     // whatever `notch.clickOpens` says (that rule is for badge / peek clicks only).
                     NotchSurfaceController.shared.reveal(page: .files)
+                }
+            }
+        case "device-send":
+            if let path {
+                Task { @MainActor in
+                    let fileURL = URL(fileURLWithPath: path)
+                    let hub = DeviceHubController.shared
+                    if hub.isEnabled, let firstPeer = hub.onlineDropPeers.first {
+                        hub.sendFiles([fileURL], toDeviceID: firstPeer.id)
+                    } else {
+                        DropTrayStore.shared.add(urls: [fileURL])
+                        AppState.shared.navigate(to: .deviceHub)
+                    }
+                }
+            }
+        case "device-pair":
+            let uri = comps.queryItems?.first(where: { $0.name == "uri" })?.value ?? ""
+            Task { @MainActor in
+                AppState.shared.navigate(to: .deviceHub)
+                if !uri.isEmpty {
+                    DeviceHubController.shared.pairUsingOfferURI(uri)
                 }
             }
         case "settings":

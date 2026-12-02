@@ -1,0 +1,6 @@
+[package]
+name = "xf-devicehub"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

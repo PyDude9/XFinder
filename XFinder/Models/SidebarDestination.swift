@@ -54,6 +54,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     case mediaCompat
     case finderUtils
     // KẾT NỐI
+    case deviceHub
     case sync
     case remoteConnect
     case quickShare
@@ -159,6 +160,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .quickLookPage: return "Quick Look"
         case .mediaCompat: return "Tương thích media"
         case .finderUtils: return "Tiện ích Finder"
+        case .deviceHub: return "Liên kết thiết bị"
         case .sync: return "Đồng bộ"
         case .remoteConnect: return "Kết nối từ xa"
         case .quickShare: return "Chia sẻ nhanh"
@@ -218,6 +220,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .quickLookPage: return "eye.fill"
         case .mediaCompat: return "play.rectangle.fill"
         case .finderUtils: return "wrench.and.screwdriver.fill"
+        case .deviceHub: return "laptopcomputer.and.iphone"
         case .sync: return "arrow.triangle.2.circlepath"
         case .remoteConnect: return "display.2"
         case .quickShare: return "square.and.arrow.up"
@@ -246,7 +249,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     var tile: SidebarTile {
         switch self {
         case .dashboard, .storage, .menuIcons, .finderKeyboard, .actionHistory, .folderLock, .finderUtils, .about: return .gray
-        case .features, .snapZones, .duplicateFinder: return .indigo
+        case .features, .snapZones, .duplicateFinder, .deviceHub: return .indigo
         case .shortcuts, .finderSearch, .quickShare, .quickLookPage, .fileBrowser, .websiteAnalytics: return .cyan
         case .aiSearch, .smartSelect, .aiAgents: return .purple
         case .system, .notchInterface, .windowPreview, .finderActions, .remoteConnect: return .blue
@@ -279,7 +282,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
             ("FINDER & TÌM KIẾM", [.fileBrowser, .finderKeyboard, .finderActions, .finderSearch,
                                    .batchRename, .junkCleanup, .actionHistory]),
             ("CÔNG CỤ", [.voiceTyping, .smartSelect, .capture, .clipboard, .settingsClipboard, .notes, .compress, .pdfTools, .folderLock, .duplicateFinder]),
-            ("KẾT NỐI", [.sync, .remoteConnect, .quickShare, .ports]),
+            ("KẾT NỐI", [.deviceHub, .sync, .remoteConnect, .quickShare, .ports]),
             ("TIỆN ÍCH", [.finderUtils, .quickLookPage, .uninstaller]),
         ]
     }

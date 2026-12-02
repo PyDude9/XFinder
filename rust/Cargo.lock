@@ -7,10 +7,15 @@ name = "xf-core-types"
 version = "0.1.0"
 
 [[package]]
+name = "xf-devicehub"
+version = "0.1.0"
+
+[[package]]
 name = "xf-ffi"
 version = "0.1.0"
 dependencies = [
  "xf-core-types",
+ "xf-devicehub",
  "xf-l10n",
 ]
 

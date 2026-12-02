@@ -254,6 +254,12 @@
 		7F1A00BB /* Detail/FolderSyncDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00BA /* Detail/FolderSyncDetailView.swift */; };
 		7F1A00BD /* RemoteConnectController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00BC /* RemoteConnectController.swift */; };
 		7F1A00BF /* QuickShareController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00BE /* QuickShareController.swift */; };
+		7F1A0FA1 /* DeviceHub/DeviceHubRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0FA0 /* DeviceHub/DeviceHubRules.swift */; };
+		7F1A0FA3 /* DeviceHub/DeviceHubRustBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0FA2 /* DeviceHub/DeviceHubRustBridge.swift */; };
+		7F1A0FA5 /* DeviceHub/DeviceKeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0FA4 /* DeviceHub/DeviceKeychainStore.swift */; };
+		7F1A0FA7 /* DeviceHub/DeviceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0FA6 /* DeviceHub/DeviceSession.swift */; };
+		7F1A0FA9 /* DeviceHub/DeviceHubController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0FA8 /* DeviceHub/DeviceHubController.swift */; };
+		7F1A0FAB /* Detail/DeviceHubDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A0FAA /* Detail/DeviceHubDetailView.swift */; };
 		7F1A00C1 /* Detail/RemoteConnectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00C0 /* Detail/RemoteConnectDetailView.swift */; };
 		7F1A00C3 /* Detail/QuickShareDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00C2 /* Detail/QuickShareDetailView.swift */; };
 		7F1A00C5 /* EdgeNotesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1A00C4 /* EdgeNotesViews.swift */; };
@@ -1132,6 +1138,12 @@
 		7F1A00BA /* Detail/FolderSyncDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Detail/FolderSyncDetailView.swift; sourceTree = "<group>"; };
 		7F1A00BC /* RemoteConnectController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConnectController.swift; sourceTree = "<group>"; };
 		7F1A00BE /* QuickShareController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickShareController.swift; sourceTree = "<group>"; };
+		7F1A0FA0 /* DeviceHub/DeviceHubRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceHub/DeviceHubRules.swift; sourceTree = "<group>"; };
+		7F1A0FA2 /* DeviceHub/DeviceHubRustBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceHub/DeviceHubRustBridge.swift; sourceTree = "<group>"; };
+		7F1A0FA4 /* DeviceHub/DeviceKeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceHub/DeviceKeychainStore.swift; sourceTree = "<group>"; };
+		7F1A0FA6 /* DeviceHub/DeviceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceHub/DeviceSession.swift; sourceTree = "<group>"; };
+		7F1A0FA8 /* DeviceHub/DeviceHubController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceHub/DeviceHubController.swift; sourceTree = "<group>"; };
+		7F1A0FAA /* Detail/DeviceHubDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Detail/DeviceHubDetailView.swift; sourceTree = "<group>"; };
 		7F1A00C0 /* Detail/RemoteConnectDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Detail/RemoteConnectDetailView.swift; sourceTree = "<group>"; };
 		7F1A00C2 /* Detail/QuickShareDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Detail/QuickShareDetailView.swift; sourceTree = "<group>"; };
 		7F1A00C4 /* EdgeNotesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeNotesViews.swift; sourceTree = "<group>"; };
@@ -1612,6 +1624,11 @@
 				7F1A00A4 /* SnapZoneController.swift */,
 				7F1A00C6 /* CloudSyncController.swift */,
 				7F1A00BE /* QuickShareController.swift */,
+				7F1A0FA0 /* DeviceHub/DeviceHubRules.swift */,
+				7F1A0FA2 /* DeviceHub/DeviceHubRustBridge.swift */,
+				7F1A0FA4 /* DeviceHub/DeviceKeychainStore.swift */,
+				7F1A0FA6 /* DeviceHub/DeviceSession.swift */,
+				7F1A0FA8 /* DeviceHub/DeviceHubController.swift */,
 				7F1A00BC /* RemoteConnectController.swift */,
 				7F1A00B8 /* FolderSyncController.swift */,
 				7F1A00B4 /* FolderLockController.swift */,
@@ -1887,6 +1904,7 @@
 				7F1A00A8 /* Detail/FinderActionsDetailView.swift */,
 				7F1A00A6 /* Detail/MenuIconsDetailView.swift */,
 				7F1A00C2 /* Detail/QuickShareDetailView.swift */,
+				7F1A0FAA /* Detail/DeviceHubDetailView.swift */,
 				7F1A00C0 /* Detail/RemoteConnectDetailView.swift */,
 				7F1A00BA /* Detail/FolderSyncDetailView.swift */,
 				7F1A00B6 /* Detail/FolderLockDetailView.swift */,
@@ -2011,6 +2029,11 @@
 				"$(SRCROOT)/rust/crates/xf-core-types/src/lib.rs",
 				"$(SRCROOT)/rust/crates/xf-l10n/build.rs",
 				"$(SRCROOT)/rust/crates/xf-l10n/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-devicehub/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-devicehub/src/crypto.rs",
+				"$(SRCROOT)/rust/crates/xf-devicehub/src/noise.rs",
+				"$(SRCROOT)/rust/crates/xf-devicehub/src/proto.rs",
+				"$(SRCROOT)/rust/crates/xf-devicehub/src/features.rs",
 				"$(SRCROOT)/rust/crates/xf-ffi/src/lib.rs",
 				"$(SRCROOT)/XFinder/Resources/L10n.strings.json",
 			);
@@ -2529,6 +2552,12 @@
 				7F1A00A5 /* SnapZoneController.swift in Sources */,
 				7F1A00C7 /* CloudSyncController.swift in Sources */,
 				7F1A00BF /* QuickShareController.swift in Sources */,
+				7F1A0FA1 /* DeviceHub/DeviceHubRules.swift in Sources */,
+				7F1A0FA3 /* DeviceHub/DeviceHubRustBridge.swift in Sources */,
+				7F1A0FA5 /* DeviceHub/DeviceKeychainStore.swift in Sources */,
+				7F1A0FA7 /* DeviceHub/DeviceSession.swift in Sources */,
+				7F1A0FA9 /* DeviceHub/DeviceHubController.swift in Sources */,
+				7F1A0FAB /* Detail/DeviceHubDetailView.swift in Sources */,
 				7F1A00BD /* RemoteConnectController.swift in Sources */,
 				7F1A00B9 /* FolderSyncController.swift in Sources */,
 				7F1A00B5 /* FolderLockController.swift in Sources */,

@@ -10,3 +10,4 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 xf-core-types = { path = "../xf-core-types" }
 xf-l10n = { path = "../xf-l10n" }
+xf-devicehub = { path = "../xf-devicehub" }

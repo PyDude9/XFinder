@@ -68,6 +68,7 @@
 	<key>NSBonjourServiceTypes</key>
 	<array>
 		<string>_xfinder._tcp</string>
+		<string>_ferret._tcp</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>XFinder hiện sự kiện hôm nay và sự kiện kế tiếp trên notch. Dữ liệu lịch không rời khỏi máy.</string>

@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/xf-core-types",
     "crates/xf-l10n",
+    "crates/xf-devicehub",
     "crates/xf-ffi",
 ]
 

@@ -24,6 +24,82 @@ enum QuickShareRules {
         return "http://\(address):\(port)/\(token)"
     }
 
+    // MARK: Streaming & HTTP Range (`206 Partial Content`)
+
+    static let streamChunkSize = 262_144 // 256 KiB
+
+    enum RangeDecision: Equatable {
+        case full
+        case partial(start: UInt64, endInclusive: UInt64)
+        case unsatisfiable
+    }
+
+    /// Parses a single `Range: bytes=start-end` / `bytes=start-` / `bytes=-suffix` header against `fileSize`.
+    static func parseRange(fromRequest request: String, fileSize: UInt64) -> RangeDecision {
+        var rawHeader: Substring?
+        for line in request.split(separator: "\r\n") {
+            let lower = line.lowercased()
+            if lower.hasPrefix("range:") {
+                rawHeader = line.dropFirst(6)
+                break
+            }
+        }
+        guard let raw = rawHeader?.trimmingCharacters(in: .whitespaces) else { return .full }
+        guard raw.lowercased().hasPrefix("bytes=") else { return .full }
+        let spec = raw.dropFirst(6).trimmingCharacters(in: .whitespaces)
+        // Multi-range (`bytes=0-99,200-299`) falls back to full stream so Safari/curl still succeed cleanly.
+        if spec.contains(",") { return .full }
+        let parts = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return .full }
+        guard fileSize > 0 else { return .unsatisfiable }
+
+        let lhs = String(parts[0]).trimmingCharacters(in: .whitespaces)
+        let rhs = String(parts[1]).trimmingCharacters(in: .whitespaces)
+        if lhs.isEmpty {
+            // Suffix range `bytes=-N`
+            guard let suffix = UInt64(rhs), suffix > 0 else { return .unsatisfiable }
+            let start = suffix >= fileSize ? 0 : (fileSize - suffix)
+            return .partial(start: start, endInclusive: fileSize - 1)
+        }
+        guard let start = UInt64(lhs) else { return .unsatisfiable }
+        if start >= fileSize { return .unsatisfiable }
+        if rhs.isEmpty {
+            return .partial(start: start, endInclusive: fileSize - 1)
+        }
+        guard let end = UInt64(rhs), end >= start else { return .unsatisfiable }
+        return .partial(start: start, endInclusive: min(end, fileSize - 1))
+    }
+
+    static func fileResponseHeader(filename: String, fileSize: UInt64, range: RangeDecision) -> (header: String, offset: UInt64, length: UInt64) {
+        let disp = contentDisposition(filename: filename)
+        switch range {
+        case .full:
+            let hdr = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "Accept-Ranges: bytes\r\n"
+                + "Content-Disposition: \(disp)\r\n"
+                + "Content-Length: \(fileSize)\r\n"
+                + "Connection: close\r\n\r\n"
+            return (hdr, 0, fileSize)
+        case .partial(let start, let end):
+            let len = (end - start) + 1
+            let hdr = "HTTP/1.1 206 Partial Content\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "Accept-Ranges: bytes\r\n"
+                + "Content-Range: bytes \(start)-\(end)/\(fileSize)\r\n"
+                + "Content-Disposition: \(disp)\r\n"
+                + "Content-Length: \(len)\r\n"
+                + "Connection: close\r\n\r\n"
+            return (hdr, start, len)
+        case .unsatisfiable:
+            let hdr = "HTTP/1.1 416 Range Not Satisfiable\r\n"
+                + "Content-Range: bytes */\(fileSize)\r\n"
+                + "Content-Length: 0\r\n"
+                + "Connection: close\r\n\r\n"
+            return (hdr, 0, 0)
+        }
+    }
+
     /// `attachment; filename="<ascii fallback>"; filename*=UTF-8''<percent-encoded>` — no byte of the name can end the header.
     static func contentDisposition(filename: String) -> String {
         let fallback = String(filename.unicodeScalars.map { s -> Character in

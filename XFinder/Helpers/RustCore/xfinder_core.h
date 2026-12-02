@@ -9,6 +9,16 @@
 extern "C" {
 #endif
 
+typedef struct XfByteBuf {
+    uint8_t * _Nullable ptr;
+    size_t len;
+    size_t cap;
+} XfByteBuf;
+
+typedef struct XfNoiseSession XfNoiseSession;
+
+void xf_buf_free(XfByteBuf buf);
+
 /// Static NUL-terminated version string of `libxfinder_core`.
 const char * _Nonnull xf_core_version(void);
 
@@ -16,12 +26,187 @@ const char * _Nonnull xf_core_version(void);
 size_t xf_l10n_entry_count(void);
 
 /// Zero-allocation English lookup for a UTF-8 Vietnamese key slice.
-/// Returns `true` when found and writes static UTF-8 pointer + byte length to `out_ptr` / `out_len`.
 bool xf_l10n_lookup_en(
     const uint8_t * _Nullable vi_ptr,
     size_t vi_len,
     const uint8_t * _Nullable * _Nonnull out_ptr,
     size_t * _Nonnull out_len
+);
+
+// --- DeviceHub Rust Core (`xf-devicehub`) ---
+
+bool xf_dh_x25519_pubkey(
+    const uint8_t * _Nonnull secret_32,
+    uint8_t * _Nonnull out_pub_32
+);
+
+bool xf_dh_device_id(
+    const uint8_t * _Nonnull pubkey_32,
+    uint8_t * _Nonnull out_ascii_16
+);
+
+bool xf_dh_sha256(
+    const uint8_t * _Nullable data_ptr,
+    size_t data_len,
+    uint8_t * _Nonnull out_32
+);
+
+bool xf_dh_sas_six_digits(
+    const uint8_t * _Nonnull handshake_hash_32,
+    const uint8_t * _Nonnull req_nonce_16,
+    const uint8_t * _Nonnull ans_nonce_16,
+    uint8_t * _Nonnull out_ascii_6
+);
+
+bool xf_dh_verify_sas_commitment(
+    const uint8_t * _Nullable revealed_ptr,
+    size_t revealed_len,
+    const uint8_t * _Nullable commit_ptr,
+    size_t commit_len
+);
+
+bool xf_dh_offer_proof(
+    const uint8_t * _Nonnull secret_16,
+    const uint8_t * _Nonnull handshake_hash_32,
+    bool is_response,
+    uint8_t * _Nonnull out_mac_32
+);
+
+bool xf_dh_verify_offer_proof(
+    const uint8_t * _Nonnull secret_16,
+    const uint8_t * _Nonnull handshake_hash_32,
+    bool is_response,
+    const uint8_t * _Nullable proof_ptr,
+    size_t proof_len
+);
+
+XfNoiseSession * _Nullable xf_noise_new(
+    bool is_initiator,
+    const uint8_t * _Nonnull static_priv_32,
+    const uint8_t * _Nonnull ephemeral_priv_32
+);
+
+void xf_noise_free(XfNoiseSession * _Nullable session);
+
+bool xf_noise_write_handshake(
+    XfNoiseSession * _Nonnull session,
+    XfByteBuf * _Nonnull out_frame
+);
+
+bool xf_noise_read_handshake(
+    XfNoiseSession * _Nonnull session,
+    const uint8_t * _Nullable record_ptr,
+    size_t record_len
+);
+
+bool xf_noise_is_transport(const XfNoiseSession * _Nullable session);
+
+bool xf_noise_remote_pubkey(
+    const XfNoiseSession * _Nonnull session,
+    uint8_t * _Nonnull out_pub_32
+);
+
+bool xf_noise_handshake_hash(
+    const XfNoiseSession * _Nonnull session,
+    uint8_t * _Nonnull out_hash_32
+);
+
+bool xf_noise_seal_envelope(
+    XfNoiseSession * _Nonnull session,
+    const uint8_t * _Nullable env_ptr,
+    size_t env_len,
+    bool paired,
+    XfByteBuf * _Nonnull out_tcp_bytes
+);
+
+bool xf_noise_feed_transport_record(
+    XfNoiseSession * _Nonnull session,
+    const uint8_t * _Nullable record_ptr,
+    size_t record_len,
+    bool paired
+);
+
+bool xf_noise_pop_envelope(
+    XfNoiseSession * _Nonnull session,
+    XfByteBuf * _Nonnull out_env
+);
+
+bool xf_dh_encode_udp_announce(
+    const uint8_t * _Nullable id_ptr,
+    size_t id_len,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    uint32_t platform,
+    uint32_t form_factor,
+    uint32_t port,
+    bool is_reply,
+    XfByteBuf * _Nonnull out_pkt
+);
+
+bool xf_dh_decode_udp_announce_json(
+    const uint8_t * _Nullable pkt_ptr,
+    size_t pkt_len,
+    XfByteBuf * _Nonnull out_json
+);
+
+bool xf_dh_make_pair_uri(
+    const uint8_t * _Nullable id_ptr,
+    size_t id_len,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    const uint8_t * _Nullable host_ptr,
+    size_t host_len,
+    uint32_t port,
+    const uint8_t * _Nonnull pubkey_32,
+    const uint8_t * _Nonnull secret_16,
+    uint64_t expires_at_ms,
+    XfByteBuf * _Nonnull out_uri
+);
+
+bool xf_dh_parse_pair_uri_json(
+    const uint8_t * _Nullable uri_ptr,
+    size_t uri_len,
+    XfByteBuf * _Nonnull out_json
+);
+
+bool xf_dh_sanitize_drop_path(
+    const uint8_t * _Nullable folder_ptr,
+    size_t folder_len,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    XfByteBuf * _Nonnull out_rel_path
+);
+
+bool xf_dh_wol_magic_packet(
+    const uint8_t * _Nullable mac_ptr,
+    size_t mac_len,
+    uint8_t * _Nonnull out_102
+);
+
+bool xf_dh_is_safe_handoff_uri(
+    const uint8_t * _Nullable uri_ptr,
+    size_t uri_len
+);
+
+bool xf_dh_extract_otp(
+    const uint8_t * _Nullable title_ptr,
+    size_t title_len,
+    const uint8_t * _Nullable body_ptr,
+    size_t body_len,
+    XfByteBuf * _Nonnull out_code
+);
+
+bool xf_dh_is_vpn_hijacking_lan(
+    const uint8_t * _Nullable ip_ptr,
+    size_t ip_len,
+    const uint8_t * _Nullable iface_ptr,
+    size_t iface_len
+);
+
+bool xf_dh_anonymize_ipv4(
+    const uint8_t * _Nullable ip_ptr,
+    size_t ip_len,
+    XfByteBuf * _Nonnull out_ip
 );
 
 #ifdef __cplusplus

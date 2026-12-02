@@ -42,6 +42,10 @@ final class ClipboardManager {
     /// Sliding window (10s) deduplication cache.
     private var recentHashes: [(hash: String, date: Date)] = []
 
+    /// Outbound / Inbound bridge for `DeviceHubController` (Ferret v1 `clipboard` sync).
+    var onOutboundClip: ((DeviceHubRules.OutboundClip) -> Void)?
+    private var syncGate = DeviceHubRules.ClipboardSyncGate()
+
     private func isDuplicateContent(_ string: String) -> Bool {
         let hash = SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
         let now = Date()
@@ -383,6 +387,19 @@ final class ClipboardManager {
             )
             addToHistory(record)
             ClipboardSounds.playCopy()
+            if data.count <= DeviceHubRules.maxImageClipBytes {
+                let cHash = DeviceHubRules.clipContentHash(kind: .image, payload: data)
+                if !syncGate.shouldSuppressOutbound(hash: cHash, now: Date()) {
+                    onOutboundClip?(DeviceHubRules.OutboundClip(
+                        kind: .image,
+                        text: "",
+                        imageBytes: data,
+                        imageMime: pb.data(forType: .png) != nil ? "image/png" : "image/tiff",
+                        contentHash: cHash,
+                        createdAtMs: Int64(Date().timeIntervalSince1970 * 1000)
+                    ))
+                }
+            }
             if enableOCR, let payload = stored.payload {
                 let rid = record.id
                 Task.detached(priority: .background) {
@@ -481,8 +498,100 @@ final class ClipboardManager {
             )
             addToHistory(record)
             ClipboardSounds.playCopy()
+            let utf8Bytes = Data(text.utf8)
+            if utf8Bytes.count <= DeviceHubRules.maxTextClipBytes {
+                let wireKind: DeviceHubRules.ClipKind = (kind == .link) ? .url : .text
+                let cHash = DeviceHubRules.clipContentHash(kind: wireKind, payload: utf8Bytes)
+                if !syncGate.shouldSuppressOutbound(hash: cHash, now: Date()) {
+                    onOutboundClip?(DeviceHubRules.OutboundClip(
+                        kind: wireKind,
+                        text: text,
+                        imageBytes: Data(),
+                        imageMime: "",
+                        contentHash: cHash,
+                        createdAtMs: Int64(Date().timeIntervalSince1970 * 1000)
+                    ))
+                }
+            }
             return
         }
+    }
+
+    // MARK: - DeviceHub Remote Clipboard Integration
+
+    func stashOfflineOutboundClip(_ clip: DeviceHubRules.OutboundClip) {
+        syncGate.storeOfflineGrace(clip, now: Date())
+    }
+
+    func popPendingOfflineClip() -> DeviceHubRules.OutboundClip? {
+        syncGate.popValidOfflineGrace(now: Date())
+    }
+
+    /// Applies an inbound clip from a paired Ferret device without triggering an outbound echo loop.
+    func applyRemoteClip(_ clip: DeviceHubRules.InboundClip) {
+        let now = Date()
+        let payload = clip.kind == .image ? clip.imageBytes : Data(clip.text.utf8)
+        let computedHash = clip.contentHash.count == 32
+            ? clip.contentHash
+            : DeviceHubRules.clipContentHash(kind: clip.kind, payload: payload)
+        syncGate.recordInbound(hash: computedHash, now: now)
+
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        switch clip.kind {
+        case .image:
+            guard !clip.imageBytes.isEmpty else { return }
+            pb.setData(clip.imageBytes, forType: .png)
+            lastChangeCount = pb.changeCount
+            guard !clip.sensitive, !isPaused else {
+                scheduleAutoClear()
+                return
+            }
+            if let stored = ClipboardImageStore.store(clip.imageBytes, in: ClipboardPayloadStore.baseDir(), stamp: ClipboardPayloadStore.stamp()) {
+                let record = ClipboardRecord(
+                    type: .image,
+                    sourceBundleID: "com.xfinder.devicehub",
+                    sourceAppName: clip.sourceDeviceName,
+                    textSnippet: clip.sourceDeviceName,
+                    thumbnailPath: stored.thumb,
+                    payloadPath: stored.payload,
+                    metadata: [
+                        "width": "\(stored.width)",
+                        "height": "\(stored.height)",
+                        "dimensions": "\(stored.width)×\(stored.height)",
+                        "deviceID": clip.sourceDeviceID,
+                    ]
+                )
+                addToHistory(record)
+            }
+        default:
+            guard !clip.text.isEmpty else { return }
+            pb.setString(clip.text, forType: .string)
+            if clip.kind == .url {
+                pb.setString(clip.text, forType: .URL)
+            }
+            lastChangeCount = pb.changeCount
+            guard !clip.sensitive, !isPaused else {
+                scheduleAutoClear()
+                return
+            }
+            let localKind = ClipboardClassifier.classify(text: clip.text)
+            let payloadPath = ClipboardText.needsPayload(clip.text) ? ClipboardPayloadStore.storeText(clip.text) : nil
+            let record = ClipboardRecord(
+                type: localKind,
+                sourceBundleID: "com.xfinder.devicehub",
+                sourceAppName: clip.sourceDeviceName,
+                textSnippet: ClipboardText.preview(clip.text),
+                payloadPath: payloadPath,
+                metadata: [
+                    "length": "\(clip.text.count)",
+                    "url": localKind == .link ? clip.text.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+                    "deviceID": clip.sourceDeviceID,
+                ]
+            )
+            addToHistory(record)
+        }
+        scheduleAutoClear()
     }
 
     private func applyOCR(_ id: UUID, text: String) {
