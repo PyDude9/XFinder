@@ -20,13 +20,11 @@ extension BrowserWindowModel {
     }
 
     func canPerformPreviewCommand(_ command: BrowserCommand) -> Bool {
-        if ArchiveTreeRules.isArchiveVirtualPath(active.path) {
-            return false
-        }
         switch command {
         case .togglePreview:
             return true
         case .slideshow:
+            guard !ArchiveTreeRules.isArchiveVirtualPath(active.path) else { return false }
             return !PreviewSlideshow.items(for: active).isEmpty
         default:
             return false
@@ -59,8 +57,25 @@ extension BrowserWindowModel {
             return
         }
         activeModel = model
+        dataSource.hostWindow = BrowserWindowController.shared.window(for: model)
         presentSelection(of: model, makeKey: true)
         observeSelection(of: model)
+    }
+
+    func bind(to panel: QLPreviewPanel, model: BrowserWindowModel) {
+        activeModel = model
+        dataSource.hostWindow = BrowserWindowController.shared.window(for: model)
+        panel.dataSource = dataSource
+        panel.delegate = dataSource
+        presentSelection(of: model, makeKey: false)
+        observeSelection(of: model)
+    }
+
+    func unbind(from panel: QLPreviewPanel) {
+        if panel.dataSource === dataSource {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
     }
 
     private func presentSelection(of model: BrowserWindowModel, makeKey: Bool) {
@@ -68,7 +83,6 @@ extension BrowserWindowModel {
         let gen = generation
         let pane = model.active
         guard let entry = pane.selectedEntries.first,
-              !entry.isFolderLike,
               let loc = ArchiveTreeRules.parseArchiveVirtualPath(entry.path),
               !loc.innerPath.isEmpty
         else {
@@ -77,6 +91,23 @@ extension BrowserWindowModel {
                 panel.reloadData()
             } else if makeKey {
                 model.banner = "Chọn một tệp trong tệp nén để xem nhanh"
+            }
+            return
+        }
+
+        if entry.isFolderLike {
+            // For a virtual folder inside an archive, show the archive itself in Quick Look rather than doing nothing.
+            if let panel = QLPreviewPanel.shared() {
+                dataSource.items = [URL(fileURLWithPath: loc.archivePath)]
+                panel.dataSource = dataSource
+                panel.delegate = dataSource
+                if makeKey {
+                    panel.updateController()
+                    panel.reloadData()
+                    panel.makeKeyAndOrderFront(nil)
+                } else {
+                    panel.reloadData()
+                }
             }
             return
         }
@@ -95,9 +126,13 @@ extension BrowserWindowModel {
                 else { return }
                 self.dataSource.items = [extractedURL]
                 panel.dataSource = self.dataSource
-                panel.reloadData()
+                panel.delegate = self.dataSource
                 if makeKey {
+                    panel.updateController()
+                    panel.reloadData()
                     panel.makeKeyAndOrderFront(nil)
+                } else {
+                    panel.reloadData()
                 }
             } catch {
                 guard self.generation == gen, let model else { return }
@@ -171,12 +206,29 @@ extension BrowserWindowModel {
 /// main-actor type conforming to a non-isolated protocol — same reason `BrowserQuickLookController` (owned by
 /// `BrowserWindowController.swift`) and `ClipboardQLController` are not `@MainActor` either. `items` is written
 /// and read only from the main thread in practice (every caller above is `@MainActor`).
-private final class SlideshowDataSource: NSObject, QLPreviewPanelDataSource {
+private final class SlideshowDataSource: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate, @unchecked Sendable {
     var items: [URL] = []
+    nonisolated(unsafe) weak var hostWindow: NSWindow?
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { items.count }
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
         guard items.indices.contains(index) else { return nil }
         return items[index] as QLPreviewItem
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        guard let event, event.type == .keyDown else { return false }
+        switch event.keyCode {
+        case 123, 124, 125, 126:
+            let win = hostWindow
+            MainActor.assumeIsolated {
+                if let current = NSApp.currentEvent {
+                    win?.firstResponder?.keyDown(with: current)
+                }
+            }
+            return true
+        default:
+            return false
+        }
     }
 }

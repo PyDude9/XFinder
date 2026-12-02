@@ -491,10 +491,15 @@ struct FileIconView: NSViewRepresentable {
                 }
                 return true
             }
+            let now = Date()
+            if event.keyCode == 49, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               !typeSelect.isActive(at: now) {
+                return model.perform(.quickLook)
+            }
             guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let scalar = characters.unicodeScalars.first, CharacterSet.alphanumerics.contains(scalar) || characters == " "
             else { return false }
-            let buffer = typeSelect.type(characters, at: Date())
+            let buffer = typeSelect.type(characters, at: now)
             let names = pane.entries.map(\.name)
             guard let index = EntryRules.TypeSelect.match(prefix: buffer, in: names) else { return false }
             select(path: pane.entries[index].path)

@@ -564,6 +564,13 @@ enum EntryRules {
             last = nil
         }
 
+        /// True only while an in-progress type-select prefix is still within `timeout`, so a bare
+        /// Space press triggers Quick Look instead of type-selecting `" "` and jumping to row 0.
+        func isActive(at now: Date) -> Bool {
+            guard !buffer.isEmpty, let last else { return false }
+            return now.timeIntervalSince(last) <= Self.timeout
+        }
+
         /// Appends `chars` to the buffer, or starts over with just `chars` if `timeout` has elapsed
         /// since the previous keystroke. Returns the buffer as it stands after this call.
         mutating func type(_ chars: String, at now: Date) -> String {

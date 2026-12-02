@@ -438,4 +438,20 @@ final class ArchiveTreeRulesTests: XCTestCase {
         }
         XCTAssertEqual(Set(second.map(\.name)), ["v2-a.txt", "v2-b.txt"])
     }
+
+    func testBareSpaceDoesNotTriggerTypeSelectUnlessPrefixIsActive() {
+        var ts = EntryRules.TypeSelect()
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+        // Fresh state: Space must route to Quick Look (`!isActive`) instead of type-selecting row 0.
+        XCTAssertFalse(ts.isActive(at: t0))
+
+        // Mid-word typing ("my"): Space within 1.0s continues type-select ("my ").
+        _ = ts.type("m", at: t0)
+        _ = ts.type("y", at: t0.addingTimeInterval(0.2))
+        XCTAssertTrue(ts.isActive(at: t0.addingTimeInterval(0.5)))
+
+        // After timeout (> 1.0s): Space routes to Quick Look again.
+        XCTAssertFalse(ts.isActive(at: t0.addingTimeInterval(1.5)))
+    }
 }

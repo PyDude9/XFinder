@@ -24,6 +24,7 @@ struct FileGalleryView: View {
         .background(XFinderTokens.Fill.window)
         .onKeyPress(.leftArrow) { GalleryStrip.moveSelection(pane: pane, by: -1); return .handled }
         .onKeyPress(.rightArrow) { GalleryStrip.moveSelection(pane: pane, by: 1); return .handled }
+        .onKeyPress(.space) { _ = model.perform(.quickLook); return .handled }
     }
 }
 

@@ -1281,10 +1281,15 @@ struct FileListView: NSViewRepresentable {
             if let arrow = Self.arrowKey(for: event) {
                 return handleArrow(arrow, option: event.modifierFlags.contains(.option))
             }
+            let now = Date()
+            if event.keyCode == 49, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               !typeSelect.isActive(at: now) {
+                return model.perform(.quickLook)
+            }
             guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let scalar = characters.unicodeScalars.first, CharacterSet.alphanumerics.contains(scalar) || characters == " "
             else { return false }
-            let buffer = typeSelect.type(characters, at: Date())
+            let buffer = typeSelect.type(characters, at: now)
             let names = rootNodes().compactMap { $0.entry?.name }
             guard let index = EntryRules.TypeSelect.match(prefix: buffer, in: names) else { return false }
             selectEntryNamed(at: index, in: names)

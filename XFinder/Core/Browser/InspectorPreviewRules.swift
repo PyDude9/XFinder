@@ -25,8 +25,8 @@ enum InspectorPreviewRules {
     static func kind(extension ext: String) -> Kind? {
         let ext = ext.lowercased()
         if ["md", "markdown", "mdown"].contains(ext) { return .markdown }
-        if ["swift", "py", "js", "ts", "tsx", "jsx", "json", "sh", "zsh", "bash", "c", "h", "cpp", "rs", "go", "java", "css", "html", "xml", "yaml", "yml", "toml", "sql"].contains(ext) { return .code }
-        if ["txt", "log", "csv"].contains(ext) { return .plain }
+        if ["swift", "py", "js", "ts", "tsx", "jsx", "json", "sh", "zsh", "bash", "c", "h", "cpp", "rs", "go", "java", "css", "html", "xml", "yaml", "yml", "toml", "sql", "pine"].contains(ext) { return .code }
+        if ["txt", "log", "csv", "tsv", "ini", "conf", "cfg", "env"].contains(ext) { return .plain }
         return nil
     }
     static func decode(_ data: Data) -> ReadResult {

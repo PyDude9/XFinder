@@ -1125,9 +1125,9 @@ enum BrowserSheet: String, Identifiable {
             case .newFolder, .newFile, .newFolderWithSelection, .rename, .batchRename, .duplicate, .moveToTrash,
                  .paste, .pasteMove, .cut, .copy, .makeAlias, .showOriginal, .compress, .addToSidebar,
                  .addToDropTray, .share, .downloadNow, .removeDownload, .moveToOtherPane, .viewColumns,
-                 .showViewOptions, .togglePreview, .slideshow, .find, .saveSearch:
+                 .showViewOptions, .slideshow, .find, .saveSearch:
                 return false
-            case .openEnclosing, .showInFinder, .getInfo:
+            case .openEnclosing, .showInFinder, .getInfo, .togglePreview:
                 return true
             case .copyPath:
                 return true
