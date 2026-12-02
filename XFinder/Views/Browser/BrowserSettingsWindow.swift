@@ -510,6 +510,7 @@ private struct AdvancedSettingsTab: View {
     @AppStorage("fileBrowser.foldersFirst") private var foldersFirst = false
     @AppStorage("fileBrowser.search.defaultScope") private var searchScope = "mac"
     @AppStorage("fileBrowser.defaultView") private var defaultView = "list"
+    @State private var showingSpeedTest = false
 
     var body: some View {
         SettingsSection(title: L10n.t("Hiển thị tệp")) {
@@ -552,6 +553,24 @@ private struct AdvancedSettingsTab: View {
                 .fixedSize()
             }
             .settingsRow()
+        }
+
+        SettingsSection(title: L10n.t("Hiệu năng"),
+                        footer: L10n.t("Chạy trong thư mục tạm riêng và tự dọn sạch ngay khi kết thúc, không chạm vào dữ liệu cá nhân.")) {
+            HStack {
+                Text(L10n.t("Đo tốc độ liệt kê, lọc/sắp xếp, sao chép và chỉ mục"))
+                    .font(XFinderTokens.Font.rowValue)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button(L10n.t("Đo tốc độ trình duyệt…")) {
+                    showingSpeedTest = true
+                }
+                .controlSize(.small)
+            }
+            .settingsRow()
+        }
+        .sheet(isPresented: $showingSpeedTest) {
+            BrowserSpeedTestSheet()
         }
     }
 }

@@ -19710,6 +19710,130 @@
     "Đã cài. Chạy phiên mới để số % hiện ra.": {
       "en": "Installed. Start a new session for % to appear.",
       "scope": "sentence"
+    },
+    "Nhánh Git: ": {
+      "en": "Git branch: ",
+      "scope": "fragment"
+    },
+    "Trước upstream: ": {
+      "en": "Ahead of upstream: ",
+      "scope": "fragment"
+    },
+    "Sau upstream: ": {
+      "en": "Behind upstream: ",
+      "scope": "fragment"
+    },
+    "Thư mục làm việc sạch": {
+      "en": "Working tree clean",
+      "scope": "sentence"
+    },
+    "Đã stage: ": {
+      "en": "Staged: ",
+      "scope": "fragment"
+    },
+    "Đã sửa: ": {
+      "en": "Modified: ",
+      "scope": "fragment"
+    },
+    "Chưa theo dõi: ": {
+      "en": "Untracked: ",
+      "scope": "fragment"
+    },
+    "Phân tích dung lượng thư mục này": {
+      "en": "Analyze Folder Storage",
+      "scope": "sentence"
+    },
+    "Dung lượng — ": {
+      "en": "Storage — ",
+      "scope": "fragment"
+    },
+    "Lùi về thư mục cha": {
+      "en": "Back to parent folder",
+      "scope": "sentence"
+    },
+    "Bấm Quét lại để phân tích dung lượng thư mục này.": {
+      "en": "Click Rescan to analyze this folder's storage.",
+      "scope": "sentence"
+    },
+    "Thư mục này trống hoặc chỉ chứa tệp 0 byte.": {
+      "en": "This folder is empty or contains only 0-byte files.",
+      "scope": "sentence"
+    },
+    "Mở trong trình duyệt": {
+      "en": "Open in Browser",
+      "scope": "sentence"
+    },
+    "Hiệu năng": {
+      "en": "Performance",
+      "scope": "sentence"
+    },
+    "Chạy trong thư mục tạm riêng và tự dọn sạch ngay khi kết thúc, không chạm vào dữ liệu cá nhân.": {
+      "en": "Runs in an isolated temporary folder and cleans up immediately on finish without touching personal files.",
+      "scope": "sentence"
+    },
+    "Đo tốc độ liệt kê, lọc/sắp xếp, sao chép và chỉ mục": {
+      "en": "Measure directory listing, filter/sort, file copy, and index speed",
+      "scope": "sentence"
+    },
+    "Đo tốc độ trình duyệt…": {
+      "en": "Browser Speed Test…",
+      "scope": "sentence"
+    },
+    "Đo tốc độ trình duyệt tệp": {
+      "en": "File Browser Speed Test",
+      "scope": "sentence"
+    },
+    "Chạy 4 bài đo thực tế trong thư mục tạm riêng và tự dọn sạch ngay khi kết thúc.": {
+      "en": "Runs 4 real benchmarks in an isolated temporary folder and cleans up immediately upon completion.",
+      "scope": "sentence"
+    },
+    "Bài đo": {
+      "en": "Benchmark",
+      "scope": "sentence"
+    },
+    "Quy mô": {
+      "en": "Items",
+      "scope": "sentence"
+    },
+    "Chạy đo tốc độ": {
+      "en": "Run Speed Test",
+      "scope": "sentence"
+    },
+    "Sao chép Markdown": {
+      "en": "Copy Markdown",
+      "scope": "sentence"
+    },
+    "Không hoàn tất được bài đo tốc độ.": {
+      "en": "Could not complete the speed test.",
+      "scope": "sentence"
+    },
+    " mục/giây": {
+      "en": " items/s",
+      "scope": "fragment"
+    },
+    " truy vấn/giây": {
+      "en": " queries/s",
+      "scope": "fragment"
+    },
+    "Chưa bật chỉ mục": {
+      "en": "Index not active",
+      "scope": "sentence"
+    },
+    "Liệt kê 10.000 tệp (DirectoryReader)": {
+      "en": "List 10,000 files (DirectoryReader)",
+      "scope": "sentence"
+    },
+    "Lọc + sắp xếp 100.000 mục trong bộ nhớ": {
+      "en": "Filter + sort 100,000 in-memory entries",
+      "scope": "sentence"
+    },
+    "Sao chép 1.000 tệp nhỏ qua thư mục con": {
+      "en": "Copy 1,000 small files across subfolders",
+      "scope": "sentence"
+    },
+    "Độ trễ truy vấn FilenameIndex": {
+      "en": "FilenameIndex query latency",
+      "scope": "sentence"
     }
   }
 }
