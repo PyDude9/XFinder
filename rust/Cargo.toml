@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/xf-core-types",
+    "crates/xf-l10n",
+    "crates/xf-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

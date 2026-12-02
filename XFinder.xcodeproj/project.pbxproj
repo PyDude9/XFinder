@@ -1925,6 +1925,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 7F1A0030 /* Build configuration list for PBXNativeTarget "XFinder" */;
 			buildPhases = (
+				7F1A0F90 /* Build Rust Core */,
 				7F1A001D /* Sources */,
 				7F1A00DF /* Resources */,
 				7F1A0233 /* Build Now Playing helper */,
@@ -1998,6 +1999,31 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		7F1A0F90 /* Build Rust Core */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/rust/Cargo.toml",
+				"$(SRCROOT)/rust/crates/xf-core-types/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-l10n/build.rs",
+				"$(SRCROOT)/rust/crates/xf-l10n/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-ffi/src/lib.rs",
+				"$(SRCROOT)/XFinder/Resources/L10n.strings.json",
+			);
+			name = "Build Rust Core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libxfinder_core.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nexport PATH=\"/opt/homebrew/bin:$HOME/.cargo/bin:/usr/local/bin:$PATH\"\nmkdir -p \"$DERIVED_FILE_DIR/rust-target\"\ncargo build --manifest-path \"$SRCROOT/rust/Cargo.toml\" --release -p xf-ffi --target aarch64-apple-darwin --target-dir \"$DERIVED_FILE_DIR/rust-target\"\ncp -f \"$DERIVED_FILE_DIR/rust-target/aarch64-apple-darwin/release/libxfinder_core.a\" \"$DERIVED_FILE_DIR/libxfinder_core.a\"\n";
+		};
 		7F1A0233 /* Build Now Playing helper */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -2853,6 +2879,10 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(DERIVED_FILE_DIR)/libxfinder_core.a",
+				);
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OBJC_BRIDGING_HEADER = "XFinder/XFinder-Bridging-Header.h";
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -2867,7 +2897,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CONFIGURATION_BUILD_DIR = build;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 723H5P27SV;
+				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				EXECUTABLE_NAME = XFinder;
 				INFOPLIST_FILE = XFinder/Info.plist;
@@ -2876,13 +2908,19 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(DERIVED_FILE_DIR)/libxfinder_core.a",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.xfinder.app;
 				PRODUCT_NAME = XFinder;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
 				);
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "XFinder/XFinder-Bridging-Header.h";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 			};
