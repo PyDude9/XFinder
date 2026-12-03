@@ -24,8 +24,13 @@ use xf_devicehub::noise::{
     EnvelopeStreamReassembler, HandshakeRole, NoiseHandshake, NoiseTransport,
 };
 use xf_devicehub::proto::{Announce, FormFactor, PairingOffer, Platform};
+use xf_fs_index::{
+    cheap_match_folded, fold_vietnamese, fuzzy_score_folded, match_folded, natural_compare,
+    SoANameArena,
+};
+use xf_state::{classify_text, looks_like_credit_card, matches_clipboard_query};
 
-static VERSION_CSTR: &[u8] = concat!("0.2.0", "\0").as_bytes();
+static VERSION_CSTR: &[u8] = concat!("0.3.0", "\0").as_bytes();
 
 /// Owned Rust byte buffer returned across FFI; free with `xf_buf_free`.
 #[repr(C)]
@@ -792,6 +797,262 @@ pub unsafe extern "C" fn xf_dh_anonymize_ipv4(
     true
 }
 
+// ============================================================================
+// File Browser SoA Index & Matcher (`xf-fs-index`)
+// ============================================================================
+
+pub struct XfFsArena {
+    inner: SoANameArena,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct XfFsRankedHit {
+    pub id: u32,
+    pub tier: u8,
+    pub score: i32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_fold_utf8(
+    in_ptr: *const u8,
+    in_len: usize,
+    out_folded: *mut XfByteBuf,
+) -> bool {
+    if out_folded.is_null() {
+        return false;
+    }
+    let Some(s) = (unsafe { read_str(in_ptr, in_len) }) else {
+        return false;
+    };
+    unsafe {
+        *out_folded = XfByteBuf::from_vec(fold_vietnamese(s));
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_natural_compare(
+    a_ptr: *const u8,
+    a_len: usize,
+    b_ptr: *const u8,
+    b_len: usize,
+) -> i32 {
+    let a = unsafe { read_slice(a_ptr, a_len) }.unwrap_or(&[]);
+    let b = unsafe { read_slice(b_ptr, b_len) }.unwrap_or(&[]);
+    match natural_compare(a, b) {
+        core::cmp::Ordering::Less => -1,
+        core::cmp::Ordering::Equal => 0,
+        core::cmp::Ordering::Greater => 1,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_match_folded(
+    query_ptr: *const u8,
+    query_len: usize,
+    name_ptr: *const u8,
+    name_len: usize,
+    out_tier: *mut u8,
+    out_score: *mut i32,
+) -> bool {
+    if out_tier.is_null() || out_score.is_null() {
+        return false;
+    }
+    let Some(q) = (unsafe { read_slice(query_ptr, query_len) }) else {
+        return false;
+    };
+    let Some(n) = (unsafe { read_slice(name_ptr, name_len) }) else {
+        return false;
+    };
+    let Some(m) = match_folded(q, n) else {
+        return false;
+    };
+    unsafe {
+        *out_tier = m.tier as u8;
+        *out_score = m.score;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_cheap_match_folded(
+    query_ptr: *const u8,
+    query_len: usize,
+    name_ptr: *const u8,
+    name_len: usize,
+    out_tier: *mut u8,
+    out_score: *mut i32,
+) -> bool {
+    if out_tier.is_null() || out_score.is_null() {
+        return false;
+    }
+    let Some(q) = (unsafe { read_slice(query_ptr, query_len) }) else {
+        return false;
+    };
+    let Some(n) = (unsafe { read_slice(name_ptr, name_len) }) else {
+        return false;
+    };
+    let Some(m) = cheap_match_folded(q, n) else {
+        return false;
+    };
+    unsafe {
+        *out_tier = m.tier as u8;
+        *out_score = m.score;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_fuzzy_score_folded(
+    query_ptr: *const u8,
+    query_len: usize,
+    name_ptr: *const u8,
+    name_len: usize,
+    out_score: *mut i32,
+) -> bool {
+    if out_score.is_null() {
+        return false;
+    }
+    let Some(q) = (unsafe { read_slice(query_ptr, query_len) }) else {
+        return false;
+    };
+    let Some(n) = (unsafe { read_slice(name_ptr, name_len) }) else {
+        return false;
+    };
+    let Some(score) = fuzzy_score_folded(q, n) else {
+        return false;
+    };
+    unsafe {
+        *out_score = score;
+    }
+    true
+}
+
+#[no_mangle]
+pub extern "C" fn xf_fs_arena_new(capacity: usize, avg_name_bytes: usize) -> *mut XfFsArena {
+    Box::into_raw(Box::new(XfFsArena {
+        inner: SoANameArena::with_capacity(capacity, avg_name_bytes),
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_arena_free(arena: *mut XfFsArena) {
+    if !arena.is_null() {
+        unsafe {
+            let _ = Box::from_raw(arena);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_arena_clear(arena: *mut XfFsArena) {
+    if !arena.is_null() {
+        unsafe {
+            (*arena).inner.clear();
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_arena_push_raw(
+    arena: *mut XfFsArena,
+    id: u32,
+    name_ptr: *const u8,
+    name_len: usize,
+) {
+    if arena.is_null() {
+        return;
+    }
+    if let Some(s) = unsafe { read_str(name_ptr, name_len) } {
+        unsafe {
+            (*arena).inner.push_raw(id, s);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_fs_arena_rank(
+    arena: *const XfFsArena,
+    query_folded_ptr: *const u8,
+    query_folded_len: usize,
+    limit: usize,
+    fuzzy_budget: usize,
+    out_hits_ptr: *mut XfFsRankedHit,
+    out_hits_cap: usize,
+    out_tier_ended: *mut bool,
+) -> usize {
+    if arena.is_null() || out_tier_ended.is_null() {
+        return 0;
+    }
+    let Some(q) = (unsafe { read_slice(query_folded_ptr, query_folded_len) }) else {
+        unsafe { *out_tier_ended = false };
+        return 0;
+    };
+    let effective_limit = limit.min(out_hits_cap);
+    let (hits, ended) = unsafe { (*arena).inner.rank(q, effective_limit, fuzzy_budget) };
+    unsafe {
+        *out_tier_ended = ended;
+    }
+    if hits.is_empty() || out_hits_ptr.is_null() {
+        return 0;
+    }
+    let n = hits.len().min(out_hits_cap);
+    for (i, h) in hits.into_iter().take(n).enumerate() {
+        unsafe {
+            *out_hits_ptr.add(i) = XfFsRankedHit {
+                id: h.id,
+                tier: h.tier as u8,
+                score: h.score,
+            };
+        }
+    }
+    n
+}
+
+// ============================================================================
+// Clipboard & State Engine (`xf-state`)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_clip_looks_like_credit_card(
+    text_ptr: *const u8,
+    text_len: usize,
+) -> bool {
+    let Some(s) = (unsafe { read_str(text_ptr, text_len) }) else {
+        return false;
+    };
+    looks_like_credit_card(s)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_clip_classify_text(text_ptr: *const u8, text_len: usize) -> u8 {
+    let Some(s) = (unsafe { read_str(text_ptr, text_len) }) else {
+        return 0;
+    };
+    classify_text(s) as u8
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_clip_matches_query(
+    query_ptr: *const u8,
+    query_len: usize,
+    snippet_ptr: *const u8,
+    snippet_len: usize,
+    ocr_ptr: *const u8,
+    ocr_len: usize,
+    title_ptr: *const u8,
+    title_len: usize,
+) -> bool {
+    let Some(q) = (unsafe { read_str(query_ptr, query_len) }) else {
+        return true;
+    };
+    let snippet = unsafe { read_str(snippet_ptr, snippet_len) }.unwrap_or("");
+    let ocr = unsafe { read_str(ocr_ptr, ocr_len) }.unwrap_or("");
+    let title = unsafe { read_str(title_ptr, title_len) }.unwrap_or("");
+    matches_clipboard_query(q, snippet, ocr, title)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -866,6 +1127,73 @@ mod tests {
 
             xf_noise_free(init);
             xf_noise_free(resp);
+        }
+    }
+
+    #[test]
+    fn ffi_fs_index_and_clip_state_roundtrip() {
+        unsafe {
+            let vi = "Báo cáo Đề án 2026.pdf";
+            let mut folded = XfByteBuf::empty();
+            assert!(xf_fs_fold_utf8(vi.as_ptr(), vi.len(), &mut folded));
+            let folded_slice = slice::from_raw_parts(folded.ptr, folded.len);
+            assert_eq!(folded_slice, b"bao cao de an 2026.pdf");
+
+            let mut tier = 99u8;
+            let mut score = 0i32;
+            let q = b"de an";
+            assert!(xf_fs_match_folded(
+                q.as_ptr(),
+                q.len(),
+                folded_slice.as_ptr(),
+                folded_slice.len(),
+                &mut tier,
+                &mut score
+            ));
+            assert_eq!(tier, 2); // WordPrefix
+            xf_buf_free(folded);
+
+            let arena = xf_fs_arena_new(4, 24);
+            let n1 = "file10.txt";
+            let n2 = "file2.txt";
+            xf_fs_arena_push_raw(arena, 100, n1.as_ptr(), n1.len());
+            xf_fs_arena_push_raw(arena, 200, n2.as_ptr(), n2.len());
+            let mut hits = [XfFsRankedHit {
+                id: 0,
+                tier: 0,
+                score: 0,
+            }; 4];
+            let mut ended = false;
+            let count = xf_fs_arena_rank(
+                arena,
+                b"file".as_ptr(),
+                4,
+                4,
+                4,
+                hits.as_mut_ptr(),
+                hits.len(),
+                &mut ended,
+            );
+            assert_eq!(count, 2);
+            assert_eq!(hits[0].id, 200); // file2 < file10 by natural_compare!
+            assert_eq!(hits[1].id, 100);
+            xf_fs_arena_free(arena);
+
+            let card = "4532 0151 1283 0366";
+            assert!(xf_clip_looks_like_credit_card(card.as_ptr(), card.len()));
+
+            let cq = "hop dong";
+            let cs = "Phụ lục Hợp đồng";
+            assert!(xf_clip_matches_query(
+                cq.as_ptr(),
+                cq.len(),
+                cs.as_ptr(),
+                cs.len(),
+                ptr::null(),
+                0,
+                ptr::null(),
+                0
+            ));
         }
     }
 }

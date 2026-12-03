@@ -74,9 +74,12 @@ final class NotchClipboardModel {
         if !parsed.text.isEmpty {
             let q = parsed.text
             list = list.filter { r in
-                (r.textSnippet?.localizedCaseInsensitiveContains(q) ?? false)
-                    || (r.ocrText?.localizedCaseInsensitiveContains(q) ?? false)
-                    || (r.customTitle?.localizedCaseInsensitiveContains(q) ?? false)
+                ClipboardClassifier.matchesSearchQuery(
+                    q,
+                    snippet: r.textSnippet,
+                    ocr: r.ocrText,
+                    title: r.customTitle
+                )
             }
         }
         if scope == .suggestions {
@@ -409,8 +412,8 @@ struct NotchClipboardView: View {
         return NotchClipCardView(record: record, selected: selected, stackIndex: stackIndex, now: now,
                                  width: Self.cardWidth, height: Self.cardHeight)
             .frame(width: Self.cardWidth)
-            .onDrag { NSItemProvider(object: record.id.uuidString as NSString) }   // D1 #3: drop on a board chip
             .onTapGesture { select(record) }
+            .onDrag { NSItemProvider(object: record.id.uuidString as NSString) }   // D1 #3: drop on a board chip
             .contextMenu { contextMenu(record) }
             .help("\(record.type.titleVI) · \(record.sourceAppName ?? "") · \(NotchClipCardView.ageLabel(record.timestamp, now: now))")
     }

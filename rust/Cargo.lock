@@ -16,9 +16,22 @@ version = "0.1.0"
 dependencies = [
  "xf-core-types",
  "xf-devicehub",
+ "xf-fs-index",
  "xf-l10n",
+ "xf-state",
 ]
+
+[[package]]
+name = "xf-fs-index"
+version = "0.1.0"
 
 [[package]]
 name = "xf-l10n"
 version = "0.1.0"
+
+[[package]]
+name = "xf-state"
+version = "0.1.0"
+dependencies = [
+ "xf-fs-index",
+]

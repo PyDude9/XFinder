@@ -4,6 +4,8 @@ members = [
     "crates/xf-core-types",
     "crates/xf-l10n",
     "crates/xf-devicehub",
+    "crates/xf-fs-index",
+    "crates/xf-state",
     "crates/xf-ffi",
 ]
 

@@ -209,6 +209,98 @@ bool xf_dh_anonymize_ipv4(
     XfByteBuf * _Nonnull out_ip
 );
 
+// --- File Browser SoA Index & Matcher (`xf-fs-index`) ---
+
+typedef struct XfFsArena XfFsArena;
+
+typedef struct XfFsRankedHit {
+    uint32_t id;
+    uint8_t tier;
+    int32_t score;
+} XfFsRankedHit;
+
+bool xf_fs_fold_utf8(
+    const uint8_t * _Nullable in_ptr,
+    size_t in_len,
+    XfByteBuf * _Nonnull out_folded
+);
+
+int32_t xf_fs_natural_compare(
+    const uint8_t * _Nullable a_ptr,
+    size_t a_len,
+    const uint8_t * _Nullable b_ptr,
+    size_t b_len
+);
+
+bool xf_fs_match_folded(
+    const uint8_t * _Nullable query_ptr,
+    size_t query_len,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    uint8_t * _Nonnull out_tier,
+    int32_t * _Nonnull out_score
+);
+
+bool xf_fs_cheap_match_folded(
+    const uint8_t * _Nullable query_ptr,
+    size_t query_len,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    uint8_t * _Nonnull out_tier,
+    int32_t * _Nonnull out_score
+);
+
+bool xf_fs_fuzzy_score_folded(
+    const uint8_t * _Nullable query_ptr,
+    size_t query_len,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    int32_t * _Nonnull out_score
+);
+
+XfFsArena * _Nonnull xf_fs_arena_new(size_t capacity, size_t avg_name_bytes);
+void xf_fs_arena_free(XfFsArena * _Nullable arena);
+void xf_fs_arena_clear(XfFsArena * _Nullable arena);
+void xf_fs_arena_push_raw(
+    XfFsArena * _Nonnull arena,
+    uint32_t id,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len
+);
+size_t xf_fs_arena_rank(
+    const XfFsArena * _Nonnull arena,
+    const uint8_t * _Nullable query_folded_ptr,
+    size_t query_folded_len,
+    size_t limit,
+    size_t fuzzy_budget,
+    XfFsRankedHit * _Nullable out_hits_ptr,
+    size_t out_hits_cap,
+    bool * _Nonnull out_tier_ended
+);
+
+// --- Clipboard & State Engine (`xf-state`) ---
+
+bool xf_clip_looks_like_credit_card(
+    const uint8_t * _Nullable text_ptr,
+    size_t text_len
+);
+
+uint8_t xf_clip_classify_text(
+    const uint8_t * _Nullable text_ptr,
+    size_t text_len
+);
+
+bool xf_clip_matches_query(
+    const uint8_t * _Nullable query_ptr,
+    size_t query_len,
+    const uint8_t * _Nullable snippet_ptr,
+    size_t snippet_len,
+    const uint8_t * _Nullable ocr_ptr,
+    size_t ocr_len,
+    const uint8_t * _Nullable title_ptr,
+    size_t title_len
+);
+
 #ifdef __cplusplus
 }
 #endif

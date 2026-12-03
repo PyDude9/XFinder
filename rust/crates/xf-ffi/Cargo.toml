@@ -11,3 +11,5 @@ crate-type = ["staticlib", "rlib"]
 xf-core-types = { path = "../xf-core-types" }
 xf-l10n = { path = "../xf-l10n" }
 xf-devicehub = { path = "../xf-devicehub" }
+xf-fs-index = { path = "../xf-fs-index" }
+xf-state = { path = "../xf-state" }

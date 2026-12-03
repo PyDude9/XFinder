@@ -2034,6 +2034,8 @@
 				"$(SRCROOT)/rust/crates/xf-devicehub/src/noise.rs",
 				"$(SRCROOT)/rust/crates/xf-devicehub/src/proto.rs",
 				"$(SRCROOT)/rust/crates/xf-devicehub/src/features.rs",
+				"$(SRCROOT)/rust/crates/xf-fs-index/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-state/src/lib.rs",
 				"$(SRCROOT)/rust/crates/xf-ffi/src/lib.rs",
 				"$(SRCROOT)/XFinder/Resources/L10n.strings.json",
 			);

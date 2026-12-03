@@ -238,4 +238,89 @@ enum NotchClipboardRules {
         }
         return .contentRow(idleMaxWidth: 165, activeMinWidth: 165, activeMaxWidth: 260)
     }
+
+    // MARK: - Click-to-paste focus handoff & multi-file payload rules
+
+    enum PasteTarget: Equatable, Sendable {
+        case external(Int32)
+        case xfinderWindow
+        case none
+    }
+
+    /// Captures the paste target PID whenever the Notch transitions from closed/peek to expanded
+    /// (hover, click, or hotkey). Preserves an explicit hotkey session PID set right before reveal.
+    static func capturedTargetPIDOnOpen(
+        existingSessionPID: Int32?,
+        frontmostPID: Int32?,
+        lastExternalPID: Int32?,
+        ownPID: Int32,
+        hasKeyRegularOwnWindow: Bool
+    ) -> Int32? {
+        if let existingSessionPID, existingSessionPID > 0 {
+            return existingSessionPID
+        }
+        if let frontmostPID, frontmostPID > 0 {
+            if frontmostPID != ownPID {
+                return frontmostPID
+            }
+            if hasKeyRegularOwnWindow {
+                return ownPID
+            }
+        }
+        if let lastExternalPID, lastExternalPID > 0, lastExternalPID != ownPID {
+            return lastExternalPID
+        }
+        return nil
+    }
+
+    /// Resolves where a clicked/Return-activated Clipboard card should synthesize ⌘V.
+    static func resolvePasteTarget(
+        sessionTargetPID: Int32?,
+        frontmostPID: Int32?,
+        lastExternalPID: Int32?,
+        ownPID: Int32,
+        hasKeyRegularOwnWindow: Bool
+    ) -> PasteTarget {
+        if let pid = sessionTargetPID, pid > 0 {
+            if pid != ownPID {
+                return .external(pid)
+            }
+            if hasKeyRegularOwnWindow {
+                return .xfinderWindow
+            }
+        }
+        if let front = frontmostPID, front > 0 {
+            if front != ownPID {
+                return .external(front)
+            }
+            if hasKeyRegularOwnWindow {
+                return .xfinderWindow
+            }
+        }
+        if let last = lastExternalPID, last > 0, last != ownPID {
+            return .external(last)
+        }
+        return .none
+    }
+
+    /// Encodes multiple copied file paths into `metadata["paths"]` without losing ordering.
+    static func encodeFilePaths(_ paths: [String]) -> String {
+        paths.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// Decodes all copied file paths from `metadata["paths"]`, falling back to single-file legacy fields.
+    static func decodeFilePaths(encoded: String?, fallbackSinglePath: String?) -> [String] {
+        if let encoded, !encoded.isEmpty {
+            let parts = encoded
+                .split(omittingEmptySubsequences: true, whereSeparator: \.isNewline)
+                .map(String.init)
+            if !parts.isEmpty {
+                return parts
+            }
+        }
+        if let single = fallbackSinglePath, !single.isEmpty {
+            return [single]
+        }
+        return []
+    }
 }

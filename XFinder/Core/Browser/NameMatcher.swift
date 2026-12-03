@@ -31,7 +31,20 @@ enum NameMatcher {
     /// "Báo cáo".decomposedStringWithCanonicalMapping round-tripping back to the original NFC string).
     /// W5a builder (pure): implement (delegate to `EntryRules.foldBytes`).
     static func fold(_ s: String) -> [UInt8] {
-        EntryRules.foldBytes(s.precomposedStringWithCanonicalMapping)
+        #if !SWIFT_PACKAGE
+        var copy = s
+        return copy.withUTF8 { utf8 in
+            var buf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+            guard xf_fs_fold_utf8(utf8.baseAddress, utf8.count, &buf) else {
+                return EntryRules.foldBytes(s.precomposedStringWithCanonicalMapping)
+            }
+            defer { xf_buf_free(buf) }
+            guard let ptr = buf.ptr, buf.len > 0 else { return [] }
+            return Array(UnsafeBufferPointer(start: ptr, count: buf.len))
+        }
+        #else
+        return EntryRules.foldBytes(s.precomposedStringWithCanonicalMapping)
+        #endif
     }
 
     /// Indices (into `name`) that start a "word": index 0; right after a separator byte; and any letter→digit or
@@ -56,6 +69,18 @@ enum NameMatcher {
     /// wordPrefix: query starts a word inside name (after space, -, _, ., or a lowercase→digit / letter↔digit boundary);
     /// substring: anywhere; fuzzy: every query byte appears in order. Empty query ⇒ nil. W5a builder (pure): implement.
     static func match(query: [UInt8], name: [UInt8]) -> NameMatch? {
+        #if !SWIFT_PACKAGE
+        guard !query.isEmpty else { return nil }
+        var rawTier: UInt8 = 0
+        var score: Int32 = 0
+        let hit = query.withUnsafeBufferPointer { qBuf in
+            name.withUnsafeBufferPointer { nBuf in
+                xf_fs_match_folded(qBuf.baseAddress, qBuf.count, nBuf.baseAddress, nBuf.count, &rawTier, &score)
+            }
+        }
+        guard hit, let tier = MatchTier(rawValue: Int(rawTier)) else { return nil }
+        return NameMatch(tier: tier, score: Int(score))
+        #else
         if let cheap = cheapMatch(query: query, name: name) { return cheap }
         guard !query.isEmpty else { return nil }
         // fuzzy: every query byte appears in order (subsequence), with bonuses for matching at a word start and for
@@ -64,12 +89,25 @@ enum NameMatcher {
             return NameMatch(tier: .fuzzy, score: fuzzyScore)
         }
         return nil
+        #endif
     }
 
     /// `match` restricted to the tiers cheaper than fuzzy (exact/prefix/wordPrefix/substring), nil if none of them
     /// hit — used directly by `rank` so a candidate that needs the (budgeted) fuzzy pass only runs `fuzzyScore` once,
     /// not once here (and discarded) plus once more in `rank`'s own budgeted fuzzy attempt.
     private static func cheapMatch(query: [UInt8], name: [UInt8]) -> NameMatch? {
+        #if !SWIFT_PACKAGE
+        guard !query.isEmpty else { return nil }
+        var rawTier: UInt8 = 0
+        var score: Int32 = 0
+        let hit = query.withUnsafeBufferPointer { qBuf in
+            name.withUnsafeBufferPointer { nBuf in
+                xf_fs_cheap_match_folded(qBuf.baseAddress, qBuf.count, nBuf.baseAddress, nBuf.count, &rawTier, &score)
+            }
+        }
+        guard hit, let tier = MatchTier(rawValue: Int(rawTier)) else { return nil }
+        return NameMatch(tier: tier, score: Int(score))
+        #else
         guard !query.isEmpty else { return nil }
         if query == name { return NameMatch(tier: .exact, score: 0) }
         if name.count >= query.count && Array(name[0..<query.count]) == query {
@@ -91,6 +129,7 @@ enum NameMatcher {
             return NameMatch(tier: .substring, score: -at)
         }
         return nil
+        #endif
     }
 
     /// Naive substring search (names are short; no need for a smarter algorithm here).
@@ -108,6 +147,15 @@ enum NameMatcher {
     /// matches that land on a word start (+3) and matches immediately following the previous match (+2, "liền
     /// mạch"), and penalizes the gap before the first match (closer to the front of the name is better).
     private static func fuzzyScore(query: [UInt8], name: [UInt8]) -> Int? {
+        #if !SWIFT_PACKAGE
+        var score: Int32 = 0
+        let hit = query.withUnsafeBufferPointer { qBuf in
+            name.withUnsafeBufferPointer { nBuf in
+                xf_fs_fuzzy_score_folded(qBuf.baseAddress, qBuf.count, nBuf.baseAddress, nBuf.count, &score)
+            }
+        }
+        return hit ? Int(score) : nil
+        #else
         let starts = wordStarts(name)
         var qi = 0
         var lastMatched = -2
@@ -126,6 +174,7 @@ enum NameMatcher {
         guard qi == query.count else { return nil }
         score -= firstMatch
         return score
+        #endif
     }
 
     struct Ranked<ID: Hashable & Sendable>: Sendable {

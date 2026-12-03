@@ -205,4 +205,112 @@ final class NotchClipboardRulesTests: XCTestCase {
             .header(maxWidth: 162)
         )
     }
+
+    func testCapturedTargetPIDOnOpenHandlesHoverHotkeyAndOwnRegularWindows() {
+        // Hover/click open while typing in external chat app (e.g. Chrome/ChatGPT/Telegram pid 4242)
+        XCTAssertEqual(
+            R.capturedTargetPIDOnOpen(
+                existingSessionPID: nil,
+                frontmostPID: 4242,
+                lastExternalPID: 1111,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            4242
+        )
+        // Hotkey open preserves explicitly captured PID
+        XCTAssertEqual(
+            R.capturedTargetPIDOnOpen(
+                existingSessionPID: 5150,
+                frontmostPID: 9000,
+                lastExternalPID: 1111,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            5150
+        )
+        // Hover open while typing inside XFinder's own regular window (e.g. LocalChat / Browser)
+        XCTAssertEqual(
+            R.capturedTargetPIDOnOpen(
+                existingSessionPID: nil,
+                frontmostPID: 9000,
+                lastExternalPID: 1111,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: true
+            ),
+            9000
+        )
+        // Hover open while XFinder is active without a regular key window falls back to last external app
+        XCTAssertEqual(
+            R.capturedTargetPIDOnOpen(
+                existingSessionPID: nil,
+                frontmostPID: 9000,
+                lastExternalPID: 7777,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            7777
+        )
+    }
+
+    func testResolvePasteTargetPrefersSessionThenFrontmostThenLastExternal() {
+        XCTAssertEqual(
+            R.resolvePasteTarget(
+                sessionTargetPID: 4242,
+                frontmostPID: 4242,
+                lastExternalPID: nil,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            .external(4242)
+        )
+        XCTAssertEqual(
+            R.resolvePasteTarget(
+                sessionTargetPID: nil,
+                frontmostPID: 3131,
+                lastExternalPID: nil,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            .external(3131)
+        )
+        XCTAssertEqual(
+            R.resolvePasteTarget(
+                sessionTargetPID: 9000,
+                frontmostPID: 9000,
+                lastExternalPID: 3131,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: true
+            ),
+            .xfinderWindow
+        )
+        XCTAssertEqual(
+            R.resolvePasteTarget(
+                sessionTargetPID: nil,
+                frontmostPID: 9000,
+                lastExternalPID: 3131,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            .external(3131)
+        )
+        XCTAssertEqual(
+            R.resolvePasteTarget(
+                sessionTargetPID: nil,
+                frontmostPID: nil,
+                lastExternalPID: nil,
+                ownPID: 9000,
+                hasKeyRegularOwnWindow: false
+            ),
+            .none
+        )
+    }
+
+    func testMultiFilePathsRoundTripAndLegacySingleFileFallback() {
+        let paths = ["/Users/test/a.pdf", "/Users/test/report 2.xlsx", "/Users/test/photo.png"]
+        let encoded = R.encodeFilePaths(paths)
+        XCTAssertEqual(R.decodeFilePaths(encoded: encoded, fallbackSinglePath: "/Users/test/a.pdf"), paths)
+        XCTAssertEqual(R.decodeFilePaths(encoded: nil, fallbackSinglePath: "/Users/test/only.zip"), ["/Users/test/only.zip"])
+        XCTAssertEqual(R.decodeFilePaths(encoded: "", fallbackSinglePath: nil), [])
+    }
 }

@@ -1832,10 +1832,24 @@ final class NotchSurfaceController {
             model.imageConvert?.handleSurfaceClosed()
         }
         model.showingAllHiddenRecovery = machine.showingAllHiddenRecovery
-        if case .expanded = machine.state {
+        let wasExpanded: Bool = { if case .expanded = before.state { return true }; return false }()
+        let isExpanded: Bool = { if case .expanded = machine.state { return true }; return false }()
+        if !wasExpanded && isExpanded {
+            model.clipboard.targetPID = captureClipboardTargetPIDOnOpen(existing: model.clipboard.targetPID)
+        }
+        if isExpanded {
         } else {
             model.traySelection.clear()
             model.isPinned = false
+            if wasExpanded {
+                model.clipboard.targetPID = nil
+                // When collapsing while Dynamic Island wings keep the panel visible, ordering out first
+                // forces WindowServer to return keyWindow to the user's underlying app before `render()`
+                // re-shows the collapsed wing passively via `orderFrontRegardless()`.
+                if panel?.isKeyWindow == true {
+                    panel?.orderOut(nil)
+                }
+            }
         }
         if case .itemsChanged = event {
             model.traySelection.prune(validIDs: Set(DropTrayStore.shared.items.map(\.id)))
@@ -2234,18 +2248,46 @@ final class NotchSurfaceController {
     // MARK: - Clipboard page (B5; D0: the ⌘⇧V shelf lives here)
 
     private var clipboardKeyMonitor: Any?
+    private var isPastingFromNotch = false
     private let quickLook = ClipboardQLController()
+
+    private var hasRegularOwnWindowVisible: Bool {
+        NSApp.isActive && NSApp.windows.contains { $0.isVisible && !($0 is NSPanel) }
+    }
+
+    private func captureClipboardTargetPIDOnOpen(existing: pid_t?) -> pid_t? {
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return NotchClipboardRules.capturedTargetPIDOnOpen(
+            existingSessionPID: existing,
+            frontmostPID: frontPID,
+            lastExternalPID: ClipboardManager.shared.lastExternalPID,
+            ownPID: mine,
+            hasKeyRegularOwnWindow: hasRegularOwnWindowVisible
+        )
+    }
+
+    private func currentClipboardPasteTarget() -> NotchClipboardRules.PasteTarget {
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return NotchClipboardRules.resolvePasteTarget(
+            sessionTargetPID: model.clipboard.targetPID,
+            frontmostPID: frontPID,
+            lastExternalPID: ClipboardManager.shared.lastExternalPID,
+            ownPID: mine,
+            hasKeyRegularOwnWindow: hasRegularOwnWindowVisible
+        )
+    }
 
     /// The surface's master switch, for the ⌘⇧V router in `ClipboardShelfController`.
     var isEnabled: Bool { enabled }
 
     /// ⌘⇧V, routed here while `clipboard.hotkeySurface` is "notch": toggles the clipboard page. The app
     /// to paste back into is captured NOW, before anything appears (the shelf's `targetPID` rule);
-    /// pressing the hotkey from inside XFinder falls back to the last external app.
+    /// pressing the hotkey from inside XFinder falls back to the last external app (or XFinder's own regular window).
     func toggleClipboardFromHotkey() {
         if case .expanded(.clipboard) = state { dismiss(); return }
-        let front = NSWorkspace.shared.frontmostApplication
-        let pid = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? ClipboardManager.shared.lastExternalPID : front?.processIdentifier
+        let pid = captureClipboardTargetPIDOnOpen(existing: nil)
         model.clipboard.beginSession(lockOn: ClipboardShelfController.shared.touchIDLockEnabled, targetPID: pid)
         reveal(page: .clipboard)
     }
@@ -2328,12 +2370,16 @@ final class NotchSurfaceController {
 
     func pasteFromClipboardPage(_ record: ClipboardRecord, plainText: Bool = false) {
         guard !record.isLocked else { openLibraryForLocked(record); return }
-        let pid = model.clipboard.targetPID ?? ClipboardManager.shared.lastExternalPID
+        let target = currentClipboardPasteTarget()
         ClipboardManager.shared.incrementUsage(record.id)
-        if ClipboardShelfController.shared.autoPasteAfterSelection, WindowManager.isTrusted {
+        if ClipboardShelfController.shared.autoPasteAfterSelection, WindowManager.isTrusted, target != .none {
+            isPastingFromNotch = true
             dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                ClipboardPasteEngine.paste(record: record, to: pid, plainText: plainText)
+            panel?.orderOut(nil)
+            _ = ClipboardPasteEngine.paste(record: record, toTarget: target, plainText: plainText) { [weak self] in
+                guard let self else { return }
+                self.isPastingFromNotch = false
+                self.render()
             }
         } else {
             ClipboardPasteEngine.writeToPasteboard(record: record, plainText: plainText)
@@ -2342,7 +2388,26 @@ final class NotchSurfaceController {
         }
     }
 
-    func pasteNextFromStack() { ClipboardManager.shared.pasteNextManually() }
+    func pasteNextFromStack() {
+        guard ClipboardManager.shared.pasteStack.active,
+              let next = ClipboardManager.shared.pasteStack.popNext() else { return }
+        let target = currentClipboardPasteTarget()
+        ClipboardManager.shared.incrementUsage(next.id)
+        if WindowManager.isTrusted, target != .none {
+            isPastingFromNotch = true
+            dismiss()
+            panel?.orderOut(nil)
+            _ = ClipboardPasteEngine.paste(record: next, toTarget: target) { [weak self] in
+                guard let self else { return }
+                self.isPastingFromNotch = false
+                self.render()
+            }
+        } else {
+            ClipboardPasteEngine.writeToPasteboard(record: next)
+            ClipboardSounds.playCopy()
+            model.clipboard.notice = "Đã sao chép — dán bằng ⌘V."
+        }
+    }
 
     /// Space: the system Quick Look panel for clips that have a file (images, files, long text payloads).
     /// A short text clip has nothing to preview and says so, instead of a silent key press.
@@ -2611,7 +2676,7 @@ final class NotchSurfaceController {
     /// window passes clicks through (measured with `NSWindow.windowNumber(at:)` before this shipped).
     private func render() {
         guard let panel else { return }
-        guard enabled, !isSystemSleeping else { hideSurface(panel); return }
+        guard enabled, !isSystemSleeping, !isPastingFromNotch else { hideSurface(panel); return }
         guard let screen = resolveSurfaceScreen(busy: surfaceIsBusy) else {
             hideSurface(panel)
             return

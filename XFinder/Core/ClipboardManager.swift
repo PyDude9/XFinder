@@ -90,6 +90,9 @@ final class ClipboardManager {
     private let fileManager = FileManager.default
 
     private init() {
+        if let front = NSWorkspace.shared.frontmostApplication {
+            noteAppActivation(pid: front.processIdentifier, policy: front.activationPolicy)
+        }
         loadPinboards()
         currentPinboardID = pinboards.first?.id
         setupEventDrivenMonitoring()
@@ -116,6 +119,15 @@ final class ClipboardManager {
                 Task { @MainActor in
                     self?.noteAppActivation(pid: pid, policy: policy)
                     self?.wakeAndCheck()
+                }
+            },
+            nc.addObserver(forName: NSWorkspace.didDeactivateApplicationNotification,
+                           object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let pid = app?.processIdentifier
+                let policy = app?.activationPolicy
+                Task { @MainActor in
+                    self?.noteAppActivation(pid: pid, policy: policy)
                 }
             },
             center.addObserver(forName: NSApplication.didBecomeActiveNotification,
@@ -317,10 +329,12 @@ final class ClipboardManager {
         }
 
         if let first = fileURLs.first {
-            guard !isDuplicateContent(first.path) else { return }
+            let encodedPaths = NotchClipboardRules.encodeFilePaths(fileURLs.map(\.path))
+            guard !isDuplicateContent(encodedPaths) else { return }
 
             let ext = first.pathExtension.lowercased()
-            if captureImages && imageExtensions.contains(ext),
+            if fileURLs.count == 1,
+               captureImages && imageExtensions.contains(ext),
                let stored = ClipboardImageStore.storeThumbnail(ofFile: first, in: ClipboardPayloadStore.baseDir(), stamp: ClipboardPayloadStore.stamp())
                    ?? ClipboardPayloadStore.storeSVGThumbnail(ofFile: first) {
                 let w = stored.width, h = stored.height
@@ -353,13 +367,17 @@ final class ClipboardManager {
                 return
             }
 
-            // Non-image file
+            // Single non-image file or multi-file copy (preserves all paths for paste-back)
             let record = ClipboardRecord(
                 type: .file,
                 sourceBundleID: bundleID, sourceAppName: appName,
                 textSnippet: fileURLs.count > 1 ? "\(first.lastPathComponent) (+\(fileURLs.count - 1))" : first.lastPathComponent,
                 payloadPath: first.path,
-                metadata: ["path": first.path, "count": "\(fileURLs.count)"]
+                metadata: [
+                    "path": first.path,
+                    "paths": encodedPaths,
+                    "count": "\(fileURLs.count)"
+                ]
             )
             addToHistory(record)
             ClipboardSounds.playCopy()
