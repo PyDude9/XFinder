@@ -603,6 +603,25 @@ struct SystemArchiveReader {
             changedNanos: Int64(opened.st_ctimespec.tv_nsec)
         )
 
+        let defaultModified = Date(
+            timeIntervalSince1970: TimeInterval(opened.st_mtimespec.tv_sec)
+                + TimeInterval(opened.st_mtimespec.tv_nsec) / 1_000_000_000
+        )
+
+        #if !SWIFT_PACKAGE
+        // Fast random-access Rust Central Directory path (`xf-archive`) for `.zip`: reads only the tail
+        // EOCD + Central Directory via `pread` without advancing `fd` or scanning compressed payloads.
+        if path.lowercased().hasSuffix(".zip"),
+           let rustEntries = try Self.tryBrowseZipCentralDirectoryRust(
+               fd: fd,
+               fileSize: UInt64(opened.st_size),
+               defaultModified: defaultModified,
+               maxEntries: maxEntries
+           ) {
+            return (rustEntries, identity)
+        }
+        #endif
+
         guard let archive = tables.readNew() else { throw Failure.libraryUnavailable }
         defer { _ = tables.readFree(archive) }
 
@@ -617,10 +636,6 @@ struct SystemArchiveReader {
             throw Failure.unsupportedFormat(tables.message(archive) ?? "open refused")
         }
 
-        let defaultModified = Date(
-            timeIntervalSince1970: TimeInterval(opened.st_mtimespec.tv_sec)
-                + TimeInterval(opened.st_mtimespec.tv_nsec) / 1_000_000_000
-        )
         let started = clock()
         var entries: [ArchiveTOCEntry] = []
         entries.reserveCapacity(128)
@@ -683,6 +698,136 @@ struct SystemArchiveReader {
 
         return (entries, identity)
     }
+
+    #if !SWIFT_PACKAGE
+    private static func preadAll(fd: Int32, offset: off_t, length: Int) -> [UInt8]? {
+        if length == 0 { return [] }
+        guard length > 0 else { return nil }
+        var buf = [UInt8](repeating: 0, count: length)
+        var done = 0
+        while done < length {
+            let n = buf.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return Darwin.pread(fd, base.advanced(by: done), length - done, offset + off_t(done))
+            }
+            if n < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if n == 0 { return nil }
+            done += n
+        }
+        return buf
+    }
+
+    private static func tryBrowseZipCentralDirectoryRust(
+        fd: Int32,
+        fileSize: UInt64,
+        defaultModified: Date,
+        maxEntries: Int
+    ) throws -> [ArchiveTOCEntry]? {
+        guard fileSize >= 22 else { return nil }
+        let tailLen = Int(min(fileSize, 65_557))
+        let tailOffset = off_t(fileSize - UInt64(tailLen))
+        guard let tailBytes = preadAll(fd: fd, offset: tailOffset, length: tailLen) else {
+            return nil
+        }
+
+        var cdOffset: UInt64 = 0
+        var cdSize: UInt64 = 0
+        var z64Offset: UInt64 = 0
+        let locStatus = tailBytes.withUnsafeBufferPointer { ptr in
+            xf_archive_locate_zip_cd(ptr.baseAddress, ptr.count, fileSize, &cdOffset, &cdSize, &z64Offset)
+        }
+        if locStatus == 1 {
+            guard z64Offset + 56 <= fileSize,
+                  let rec56 = preadAll(fd: fd, offset: off_t(z64Offset), length: 56) else {
+                return nil
+            }
+            let ok = rec56.withUnsafeBufferPointer { ptr in
+                xf_archive_resolve_zip64_eocd(ptr.baseAddress, ptr.count, fileSize, &cdOffset, &cdSize)
+            }
+            guard ok else { return nil }
+        } else if locStatus != 0 {
+            return nil
+        }
+
+        // Cap Central Directory slice at 64 MiB; larger falls back to streaming libarchive.
+        guard cdSize <= 64 * 1024 * 1024, cdOffset + cdSize <= fileSize else {
+            return nil
+        }
+        guard let cdBytes = preadAll(fd: fd, offset: off_t(cdOffset), length: Int(cdSize)) else {
+            return nil
+        }
+
+        var outBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+        var outCount: Int = 0
+        let status = cdBytes.withUnsafeBufferPointer { ptr in
+            xf_archive_parse_zip_cd(ptr.baseAddress, ptr.count, maxEntries, &outBuf, &outCount)
+        }
+        defer { xf_buf_free(outBuf) }
+
+        switch status {
+        case 0:
+            guard let base = outBuf.ptr, outBuf.len >= 4 else { return [] }
+            let data = UnsafeBufferPointer(start: base, count: outBuf.len)
+            func readU32(_ off: Int) -> UInt32 {
+                UInt32(data[off])
+                    | (UInt32(data[off + 1]) << 8)
+                    | (UInt32(data[off + 2]) << 16)
+                    | (UInt32(data[off + 3]) << 24)
+            }
+            func readU64(_ off: Int) -> UInt64 {
+                UInt64(readU32(off)) | (UInt64(readU32(off + 4)) << 32)
+            }
+            let total = Int(readU32(0))
+            var entries: [ArchiveTOCEntry] = []
+            entries.reserveCapacity(total)
+            var pos = 4
+            for _ in 0..<total {
+                guard pos + 22 <= data.count else { return nil }
+                let rawKind = data[pos]
+                let hasMtime = data[pos + 1] != 0
+                let mtimeSec = Int64(bitPattern: readU64(pos + 2))
+                let sizeU64 = readU64(pos + 10)
+                let pathLen = Int(readU32(pos + 18))
+                pos += 22
+                guard pos + pathLen <= data.count else { return nil }
+                let rawPath = String(decoding: data[pos..<(pos + pathLen)], as: UTF8.self)
+                pos += pathLen
+
+                let kind: ArchiveManifestEntry.Kind
+                switch rawKind {
+                case 0: kind = .regular
+                case 1: kind = .directory
+                case 2: kind = .symlink
+                case 3: kind = .hardlink
+                default: kind = .unsupported
+                }
+                let modified = hasMtime ? Date(timeIntervalSince1970: TimeInterval(mtimeSec)) : defaultModified
+                let clampedSize = Int64(min(sizeU64, UInt64(Int64.max)))
+                entries.append(ArchiveTOCEntry(
+                    rawPath: rawPath,
+                    size: clampedSize,
+                    modified: modified,
+                    kind: kind,
+                    linkTarget: nil
+                ))
+            }
+            return entries
+        case 2:
+            let name = outBuf.ptr.map {
+                String(decoding: UnsafeBufferPointer(start: $0, count: outBuf.len), as: UTF8.self)
+            } ?? "<encrypted>"
+            throw Failure.encrypted(name)
+        case 3:
+            throw Failure.tooManyEntries(count: outCount, limit: maxEntries)
+        default:
+            // Symlink-bearing or unusual zip: fall back to libarchive seamlessly.
+            return nil
+        }
+    }
+    #endif
 
     /// Lazily extracts a single entry (or directory subtree when dragging a folder out) from `archivePath`
     /// to `destinationURL` off the main thread using `/usr/bin/bsdtar` with `--` argument separation,

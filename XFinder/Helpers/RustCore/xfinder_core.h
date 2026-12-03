@@ -301,6 +301,103 @@ bool xf_clip_matches_query(
     size_t title_len
 );
 
+bool xf_url_clean(
+    const uint8_t * _Nullable url_ptr,
+    size_t url_len,
+    XfByteBuf * _Nonnull out_cleaned,
+    XfByteBuf * _Nonnull out_removed_nl,
+    XfByteBuf * _Nonnull out_host
+);
+
+// --- Archive Central Directory Engine (`xf-archive`) ---
+
+/// Returns 0 = ready (`out_cd_offset`, `out_cd_size`), 1 = needs 56-byte ZIP64 EOCD at `out_zip64_eocd_offset`,
+/// 2 = not a zip / unsupported / damaged.
+uint8_t xf_archive_locate_zip_cd(
+    const uint8_t * _Nullable tail_ptr,
+    size_t tail_len,
+    uint64_t file_size,
+    uint64_t * _Nonnull out_cd_offset,
+    uint64_t * _Nonnull out_cd_size,
+    uint64_t * _Nonnull out_zip64_eocd_offset
+);
+
+bool xf_archive_resolve_zip64_eocd(
+    const uint8_t * _Nullable rec56_ptr,
+    size_t rec56_len,
+    uint64_t file_size,
+    uint64_t * _Nonnull out_cd_offset,
+    uint64_t * _Nonnull out_cd_size
+);
+
+/// Status codes:
+/// 0 = OK (`out_buf` contains packed binary TOC records)
+/// 1 = Contains Unix symlinks (fall back to libarchive to read link target payloads)
+/// 2 = Encrypted (`out_buf` holds UTF-8 entry name)
+/// 3 = TooManyEntries (`out_count` holds exceeded entry count)
+/// 4 = Damaged
+uint8_t xf_archive_parse_zip_cd(
+    const uint8_t * _Nullable cd_ptr,
+    size_t cd_len,
+    size_t max_entries,
+    XfByteBuf * _Nonnull out_buf,
+    size_t * _Nonnull out_count
+);
+
+// --- AI Agent JSONL & Timestamp Scanner (`xf-agents`) ---
+
+bool xf_agent_parse_iso8601_ms(
+    const uint8_t * _Nullable ts_ptr,
+    size_t ts_len,
+    int64_t * _Nonnull out_epoch_ms
+);
+
+bool xf_agent_parse_claude_line(
+    const uint8_t * _Nullable line_ptr,
+    size_t line_len,
+    XfByteBuf * _Nonnull out_key,
+    int64_t * _Nonnull out_epoch_ms,
+    int64_t * _Nonnull out_input,
+    int64_t * _Nonnull out_output,
+    int64_t * _Nonnull out_cache_read,
+    int64_t * _Nonnull out_cache_create
+);
+
+bool xf_agent_parse_antigravity_step(
+    const uint8_t * _Nullable line_ptr,
+    size_t line_len,
+    const uint8_t * _Nullable conv_ptr,
+    size_t conv_len,
+    XfByteBuf * _Nonnull out_key,
+    int64_t * _Nonnull out_epoch_ms,
+    int64_t * _Nonnull out_input,
+    int64_t * _Nonnull out_output,
+    int64_t * _Nonnull out_cache_read
+);
+
+bool xf_agent_parse_codex_tokens(
+    const uint8_t * _Nullable line_ptr,
+    size_t line_len,
+    int64_t * _Nonnull out_epoch_ms,
+    int64_t * _Nonnull out_fresh_input,
+    int64_t * _Nonnull out_output
+);
+
+bool xf_agent_parse_codex_limits(
+    const uint8_t * _Nullable line_ptr,
+    size_t line_len,
+    int64_t * _Nonnull out_observed_ms,
+    bool * _Nonnull out_has_primary,
+    double * _Nonnull out_p_used,
+    int64_t * _Nonnull out_p_mins,
+    double * _Nonnull out_p_reset,
+    bool * _Nonnull out_has_secondary,
+    double * _Nonnull out_s_used,
+    int64_t * _Nonnull out_s_mins,
+    double * _Nonnull out_s_reset,
+    XfByteBuf * _Nonnull out_plan
+);
+
 #ifdef __cplusplus
 }
 #endif

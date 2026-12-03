@@ -6,6 +6,8 @@ members = [
     "crates/xf-devicehub",
     "crates/xf-fs-index",
     "crates/xf-state",
+    "crates/xf-archive",
+    "crates/xf-agents",
     "crates/xf-ffi",
 ]
 

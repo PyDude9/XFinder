@@ -284,6 +284,193 @@ impl RecentClipDeduplicator {
     }
 }
 
+// ============================================================================
+// Conservative Tracking URL Cleaner (`URLCleaner` parity)
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CleanedUrl {
+    pub cleaned: String,
+    pub removed: Vec<String>,
+    pub host: String,
+}
+
+const GLOBAL_TRACKING_NAMES: [&str; 22] = [
+    "fbclid",
+    "gclid",
+    "gclsrc",
+    "dclid",
+    "gbraid",
+    "wbraid",
+    "msclkid",
+    "yclid",
+    "twclid",
+    "ttclid",
+    "mc_eid",
+    "mc_cid",
+    "igshid",
+    "igsh",
+    "_hsenc",
+    "_hsmi",
+    "mkt_tok",
+    "vero_id",
+    "oly_enc_id",
+    "oly_anon_id",
+    "ck_subscriber_id",
+    "_openstat",
+];
+
+const GLOBAL_TRACKING_PREFIXES: [&str; 4] = ["utm_", "pk_", "mtm_", "hsa_"];
+
+fn host_matches(host: &str, domain: &str) -> bool {
+    if host == domain {
+        return true;
+    }
+    host.len() > domain.len()
+        && host.ends_with(domain)
+        && host.as_bytes()[host.len() - domain.len() - 1] == b'.'
+}
+
+pub fn is_tracking_param(name: &str, host: &str) -> bool {
+    let n = name.to_lowercase();
+    if GLOBAL_TRACKING_NAMES.contains(&n.as_str()) {
+        return true;
+    }
+    if GLOBAL_TRACKING_PREFIXES.iter().any(|p| n.starts_with(p)) {
+        return true;
+    }
+    if n == "si"
+        && (host_matches(host, "youtube.com")
+            || host_matches(host, "youtu.be")
+            || host_matches(host, "open.spotify.com"))
+    {
+        return true;
+    }
+    if (n == "feature" || n == "pp")
+        && (host_matches(host, "youtube.com") || host_matches(host, "youtu.be"))
+    {
+        return true;
+    }
+    if matches!(n.as_str(), "s" | "t" | "ref_src" | "ref_url")
+        && (host_matches(host, "x.com") || host_matches(host, "twitter.com"))
+    {
+        return true;
+    }
+    if n == "mibextid"
+        && (host_matches(host, "facebook.com") || host_matches(host, "instagram.com"))
+    {
+        return true;
+    }
+    false
+}
+
+/// Extracts lower-cased host from `scheme://[user@]host[:port]/...` matching `URLCleaner.host(ofAbsoluteURL:)`.
+pub fn extract_url_host(url: &str) -> Option<String> {
+    let scheme_end = url.find("://")?;
+    let mut authority = &url[scheme_end + 3..];
+    if let Some(slash) = authority.find('/') {
+        authority = &authority[..slash];
+    }
+    if let Some(at) = authority.rfind('@') {
+        authority = &authority[at + 1..];
+    }
+    let host_slice = if authority.starts_with('[') {
+        if let Some(close) = authority.find(']') {
+            &authority[..=close]
+        } else {
+            authority
+        }
+    } else if let Some(colon) = authority.find(':') {
+        &authority[..colon]
+    } else {
+        authority
+    };
+    let h = host_slice.to_lowercase();
+    if h.is_empty() {
+        None
+    } else {
+        Some(h)
+    }
+}
+
+fn percent_decode_lossy(raw: &str) -> String {
+    if !raw.contains('%') {
+        return String::from(raw);
+    }
+    let b = raw.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hi = (b[i + 1] as char).to_digit(16);
+            let lo = (b[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| String::from(raw))
+}
+
+/// Conservatively cleans tracking query parameters from a single `http(s)` URL.
+/// Returns `None` if nothing was removed or if `input` is not a bare `http(s)` link.
+pub fn clean_tracking_url(input: &str) -> Option<CleanedUrl> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let is_http = (trimmed.len() > 8 && trimmed[..8].eq_ignore_ascii_case("https://"))
+        || (trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("http://"));
+    if !is_http {
+        return None;
+    }
+
+    let (before_frag, fragment) = match trimmed.find('#') {
+        Some(hash) => (&trimmed[..hash], &trimmed[hash..]),
+        None => (trimmed, ""),
+    };
+    let q_idx = before_frag.find('?')?;
+    let base = &before_frag[..q_idx];
+    let query = &before_frag[q_idx + 1..];
+    let host = extract_url_host(base)?;
+
+    let mut kept: Vec<&str> = Vec::new();
+    let mut removed: Vec<String> = Vec::new();
+    for part in query.split('&').filter(|p| !p.is_empty()) {
+        let raw_name = part.split('=').next().unwrap_or(part);
+        let decoded_name = percent_decode_lossy(raw_name);
+        if is_tracking_param(&decoded_name, &host) {
+            removed.push(decoded_name.to_lowercase());
+        } else {
+            kept.push(part);
+        }
+    }
+    if removed.is_empty() {
+        return None;
+    }
+    let mut cleaned = String::with_capacity(trimmed.len());
+    cleaned.push_str(base);
+    if !kept.is_empty() {
+        cleaned.push('?');
+        for (i, k) in kept.iter().enumerate() {
+            if i > 0 {
+                cleaned.push('&');
+            }
+            cleaned.push_str(k);
+        }
+    }
+    cleaned.push_str(fragment);
+    Some(CleanedUrl {
+        cleaned,
+        removed,
+        host,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,5 +526,21 @@ mod tests {
         assert!(!d.check_and_record(b"hello", 1_000));
         assert!(d.check_and_record(b"hello", 5_000));
         assert!(!d.check_and_record(b"hello", 12_000));
+    }
+
+    #[test]
+    fn url_cleaner_matches_conservative_host_scoped_contract() {
+        let yt = clean_tracking_url("https://youtu.be/dQw4w9WgXcQ?t=90&si=AbCdEf").unwrap();
+        assert_eq!(yt.cleaned, "https://youtu.be/dQw4w9WgXcQ?t=90");
+        assert_eq!(yt.removed, vec!["si"]);
+
+        let x = clean_tracking_url("https://x.com/user/status/1?s=20&t=Zz").unwrap();
+        assert_eq!(x.cleaned, "https://x.com/user/status/1");
+
+        assert!(clean_tracking_url("https://example.com/?s=search&t=1&si=2").is_none());
+        assert!(clean_tracking_url("https://app.example.com/#/inbox?utm_source=x").is_none());
+
+        let pct = clean_tracking_url("https://example.com/s?q=a%20b%26c&utm%5Fsource=z#top").unwrap();
+        assert_eq!(pct.cleaned, "https://example.com/s?q=a%20b%26c#top");
     }
 }

@@ -23,14 +23,23 @@ use xf_devicehub::noise::{
     verify_offer_requester_proof, verify_offer_responder_proof, verify_sas_commitment,
     EnvelopeStreamReassembler, HandshakeRole, NoiseHandshake, NoiseTransport,
 };
+use xf_agents::{
+    parse_antigravity_step, parse_claude_line, parse_codex_limits, parse_codex_tokens,
+    parse_iso8601_epoch_ms,
+};
+use xf_archive::{
+    locate_zip_central_directory, parse_zip_central_directory, resolve_zip64_eocd, ArchiveError,
+};
 use xf_devicehub::proto::{Announce, FormFactor, PairingOffer, Platform};
 use xf_fs_index::{
     cheap_match_folded, fold_vietnamese, fuzzy_score_folded, match_folded, natural_compare,
     SoANameArena,
 };
-use xf_state::{classify_text, looks_like_credit_card, matches_clipboard_query};
+use xf_state::{
+    classify_text, clean_tracking_url, looks_like_credit_card, matches_clipboard_query,
+};
 
-static VERSION_CSTR: &[u8] = concat!("0.3.0", "\0").as_bytes();
+static VERSION_CSTR: &[u8] = concat!("0.4.0", "\0").as_bytes();
 
 /// Owned Rust byte buffer returned across FFI; free with `xf_buf_free`.
 #[repr(C)]
@@ -1053,6 +1062,350 @@ pub unsafe extern "C" fn xf_clip_matches_query(
     matches_clipboard_query(q, snippet, ocr, title)
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn xf_url_clean(
+    url_ptr: *const u8,
+    url_len: usize,
+    out_cleaned: *mut XfByteBuf,
+    out_removed_nl: *mut XfByteBuf,
+    out_host: *mut XfByteBuf,
+) -> bool {
+    if out_cleaned.is_null() || out_removed_nl.is_null() || out_host.is_null() {
+        return false;
+    }
+    let Some(raw) = (unsafe { read_str(url_ptr, url_len) }) else {
+        return false;
+    };
+    let Some(res) = clean_tracking_url(raw) else {
+        return false;
+    };
+    let joined_removed = res.removed.join("\n");
+    unsafe {
+        *out_cleaned = XfByteBuf::from_vec(res.cleaned.into_bytes());
+        *out_removed_nl = XfByteBuf::from_vec(joined_removed.into_bytes());
+        *out_host = XfByteBuf::from_vec(res.host.into_bytes());
+    }
+    true
+}
+
+// ============================================================================
+// Archive Central Directory Engine (`xf-archive`)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_archive_locate_zip_cd(
+    tail_ptr: *const u8,
+    tail_len: usize,
+    file_size: u64,
+    out_cd_offset: *mut u64,
+    out_cd_size: *mut u64,
+    out_zip64_eocd_offset: *mut u64,
+) -> u8 {
+    if out_cd_offset.is_null() || out_cd_size.is_null() || out_zip64_eocd_offset.is_null() {
+        return 2;
+    }
+    let Some(tail) = (unsafe { read_slice(tail_ptr, tail_len) }) else {
+        return 2;
+    };
+    match locate_zip_central_directory(tail, file_size) {
+        Ok(win) => {
+            if let Some(z64_off) = win.needs_zip64_eocd_at {
+                unsafe {
+                    *out_zip64_eocd_offset = z64_off;
+                }
+                1
+            } else {
+                unsafe {
+                    *out_cd_offset = win.cd_offset;
+                    *out_cd_size = win.cd_size;
+                    *out_zip64_eocd_offset = 0;
+                }
+                0
+            }
+        }
+        Err(_) => 2,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_archive_resolve_zip64_eocd(
+    rec56_ptr: *const u8,
+    rec56_len: usize,
+    file_size: u64,
+    out_cd_offset: *mut u64,
+    out_cd_size: *mut u64,
+) -> bool {
+    if out_cd_offset.is_null() || out_cd_size.is_null() {
+        return false;
+    }
+    let Some(rec) = (unsafe { read_slice(rec56_ptr, rec56_len) }) else {
+        return false;
+    };
+    let Ok(win) = resolve_zip64_eocd(rec, file_size) else {
+        return false;
+    };
+    unsafe {
+        *out_cd_offset = win.cd_offset;
+        *out_cd_size = win.cd_size;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_archive_parse_zip_cd(
+    cd_ptr: *const u8,
+    cd_len: usize,
+    max_entries: usize,
+    out_buf: *mut XfByteBuf,
+    out_count: *mut usize,
+) -> u8 {
+    if out_buf.is_null() || out_count.is_null() {
+        return 4;
+    }
+    let Some(cd) = (unsafe { read_slice(cd_ptr, cd_len) }) else {
+        return 4;
+    };
+    match parse_zip_central_directory(cd, max_entries) {
+        Ok((items, saw_symlink)) => {
+            if saw_symlink {
+                return 1;
+            }
+            let count = items.len();
+            let mut packed = Vec::with_capacity(4 + count * 48);
+            packed.extend_from_slice(&(count as u32).to_le_bytes());
+            for item in items {
+                packed.push(item.kind as u8);
+                match item.mtime_sec {
+                    Some(ts) => {
+                        packed.push(1);
+                        packed.extend_from_slice(&ts.to_le_bytes());
+                    }
+                    None => {
+                        packed.push(0);
+                        packed.extend_from_slice(&0i64.to_le_bytes());
+                    }
+                }
+                packed.extend_from_slice(&item.size.to_le_bytes());
+                let pbytes = item.raw_path.as_bytes();
+                packed.extend_from_slice(&(pbytes.len() as u32).to_le_bytes());
+                packed.extend_from_slice(pbytes);
+            }
+            unsafe {
+                *out_count = count;
+                *out_buf = XfByteBuf::from_vec(packed);
+            }
+            0
+        }
+        Err(ArchiveError::Encrypted(name)) => {
+            unsafe {
+                *out_count = 0;
+                *out_buf = XfByteBuf::from_vec(name.into_bytes());
+            }
+            2
+        }
+        Err(ArchiveError::TooManyEntries { count, .. }) => {
+            unsafe {
+                *out_count = count;
+                *out_buf = XfByteBuf::empty();
+            }
+            3
+        }
+        Err(_) => 4,
+    }
+}
+
+// ============================================================================
+// AI Agent JSONL & Timestamp Scanner (`xf-agents`)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_agent_parse_iso8601_ms(
+    ts_ptr: *const u8,
+    ts_len: usize,
+    out_epoch_ms: *mut i64,
+) -> bool {
+    if out_epoch_ms.is_null() {
+        return false;
+    }
+    let Some(s) = (unsafe { read_str(ts_ptr, ts_len) }) else {
+        return false;
+    };
+    let Some(ms) = parse_iso8601_epoch_ms(s) else {
+        return false;
+    };
+    unsafe {
+        *out_epoch_ms = ms;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_agent_parse_claude_line(
+    line_ptr: *const u8,
+    line_len: usize,
+    out_key: *mut XfByteBuf,
+    out_epoch_ms: *mut i64,
+    out_input: *mut i64,
+    out_output: *mut i64,
+    out_cache_read: *mut i64,
+    out_cache_create: *mut i64,
+) -> bool {
+    if out_key.is_null()
+        || out_epoch_ms.is_null()
+        || out_input.is_null()
+        || out_output.is_null()
+        || out_cache_read.is_null()
+        || out_cache_create.is_null()
+    {
+        return false;
+    }
+    let Some(line) = (unsafe { read_slice(line_ptr, line_len) }) else {
+        return false;
+    };
+    let Some(row) = parse_claude_line(line) else {
+        return false;
+    };
+    unsafe {
+        *out_key = XfByteBuf::from_vec(row.key.into_bytes());
+        *out_epoch_ms = row.epoch_ms;
+        *out_input = row.input;
+        *out_output = row.output;
+        *out_cache_read = row.cache_read;
+        *out_cache_create = row.cache_create;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_agent_parse_antigravity_step(
+    line_ptr: *const u8,
+    line_len: usize,
+    conv_ptr: *const u8,
+    conv_len: usize,
+    out_key: *mut XfByteBuf,
+    out_epoch_ms: *mut i64,
+    out_input: *mut i64,
+    out_output: *mut i64,
+    out_cache_read: *mut i64,
+) -> bool {
+    if out_key.is_null()
+        || out_epoch_ms.is_null()
+        || out_input.is_null()
+        || out_output.is_null()
+        || out_cache_read.is_null()
+    {
+        return false;
+    }
+    let Some(line) = (unsafe { read_slice(line_ptr, line_len) }) else {
+        return false;
+    };
+    let Some(conv) = (unsafe { read_str(conv_ptr, conv_len) }) else {
+        return false;
+    };
+    let Some(row) = parse_antigravity_step(line, conv) else {
+        return false;
+    };
+    unsafe {
+        *out_key = XfByteBuf::from_vec(row.key.into_bytes());
+        *out_epoch_ms = row.epoch_ms;
+        *out_input = row.input;
+        *out_output = row.output;
+        *out_cache_read = row.cache_read;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_agent_parse_codex_tokens(
+    line_ptr: *const u8,
+    line_len: usize,
+    out_epoch_ms: *mut i64,
+    out_fresh_input: *mut i64,
+    out_output: *mut i64,
+) -> bool {
+    if out_epoch_ms.is_null() || out_fresh_input.is_null() || out_output.is_null() {
+        return false;
+    }
+    let Some(line) = (unsafe { read_slice(line_ptr, line_len) }) else {
+        return false;
+    };
+    let Some(row) = parse_codex_tokens(line) else {
+        return false;
+    };
+    unsafe {
+        *out_epoch_ms = row.epoch_ms;
+        *out_fresh_input = row.fresh_input;
+        *out_output = row.output;
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_agent_parse_codex_limits(
+    line_ptr: *const u8,
+    line_len: usize,
+    out_observed_ms: *mut i64,
+    out_has_primary: *mut bool,
+    out_p_used: *mut f64,
+    out_p_mins: *mut i64,
+    out_p_reset: *mut f64,
+    out_has_secondary: *mut bool,
+    out_s_used: *mut f64,
+    out_s_mins: *mut i64,
+    out_s_reset: *mut f64,
+    out_plan: *mut XfByteBuf,
+) -> bool {
+    if out_observed_ms.is_null()
+        || out_has_primary.is_null()
+        || out_p_used.is_null()
+        || out_p_mins.is_null()
+        || out_p_reset.is_null()
+        || out_has_secondary.is_null()
+        || out_s_used.is_null()
+        || out_s_mins.is_null()
+        || out_s_reset.is_null()
+        || out_plan.is_null()
+    {
+        return false;
+    }
+    let Some(line) = (unsafe { read_slice(line_ptr, line_len) }) else {
+        return false;
+    };
+    let Some(row) = parse_codex_limits(line) else {
+        return false;
+    };
+    unsafe {
+        *out_observed_ms = row.observed_ms;
+        if let Some(p) = row.primary {
+            *out_has_primary = true;
+            *out_p_used = p.used_percent;
+            *out_p_mins = p.window_minutes;
+            *out_p_reset = p.resets_at_sec;
+        } else {
+            *out_has_primary = false;
+            *out_p_used = 0.0;
+            *out_p_mins = 0;
+            *out_p_reset = 0.0;
+        }
+        if let Some(s) = row.secondary {
+            *out_has_secondary = true;
+            *out_s_used = s.used_percent;
+            *out_s_mins = s.window_minutes;
+            *out_s_reset = s.resets_at_sec;
+        } else {
+            *out_has_secondary = false;
+            *out_s_used = 0.0;
+            *out_s_mins = 0;
+            *out_s_reset = 0.0;
+        }
+        *out_plan = match row.plan {
+            Some(pl) => XfByteBuf::from_vec(pl.into_bytes()),
+            None => XfByteBuf::empty(),
+        };
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1194,6 +1547,45 @@ mod tests {
                 ptr::null(),
                 0
             ));
+        }
+    }
+
+    #[test]
+    fn ffi_url_clean_and_agent_scanner_roundtrip() {
+        unsafe {
+            let dirty = "https://youtu.be/dQw4w9WgXcQ?t=90&si=AbCdEf";
+            let mut c = XfByteBuf::empty();
+            let mut r = XfByteBuf::empty();
+            let mut h = XfByteBuf::empty();
+            assert!(xf_url_clean(dirty.as_ptr(), dirty.len(), &mut c, &mut r, &mut h));
+            assert_eq!(
+                slice::from_raw_parts(c.ptr, c.len),
+                b"https://youtu.be/dQw4w9WgXcQ?t=90"
+            );
+            assert_eq!(slice::from_raw_parts(r.ptr, r.len), b"si");
+            assert_eq!(slice::from_raw_parts(h.ptr, h.len), b"youtu.be");
+            xf_buf_free(c);
+            xf_buf_free(r);
+            xf_buf_free(h);
+
+            let claude = br#"{"type":"assistant","requestId":"req9","timestamp":"2026-10-13T09:00:01.000Z","message":{"id":"msg7","usage":{"input_tokens":12,"cache_creation_input_tokens":5,"cache_read_input_tokens":80,"output_tokens":44}}}"#;
+            let mut key = XfByteBuf::empty();
+            let (mut ms, mut inp, mut out, mut cr, mut cc) = (0, 0, 0, 0, 0);
+            assert!(xf_agent_parse_claude_line(
+                claude.as_ptr(),
+                claude.len(),
+                &mut key,
+                &mut ms,
+                &mut inp,
+                &mut out,
+                &mut cr,
+                &mut cc
+            ));
+            assert_eq!(slice::from_raw_parts(key.ptr, key.len), b"msg7|req9");
+            assert_eq!(inp, 12);
+            assert_eq!(cc, 5);
+            assert_eq!(out, 44);
+            xf_buf_free(key);
         }
     }
 }

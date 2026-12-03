@@ -58,6 +58,32 @@ enum AgentUsage {
 
     /// One transcript line → a usage record, or nil (not an assistant message, no id, no timestamp, no usage).
     static func parseClaudeLine(_ line: String) -> ClaudeLine? {
+        #if !SWIFT_PACKAGE
+        var copy = line
+        return copy.withUTF8 { utf8 in
+            var keyBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+            var epochMs: Int64 = 0
+            var inp: Int64 = 0
+            var out: Int64 = 0
+            var cr: Int64 = 0
+            var cc: Int64 = 0
+            guard xf_agent_parse_claude_line(
+                utf8.baseAddress, utf8.count,
+                &keyBuf, &epochMs, &inp, &out, &cr, &cc
+            ) else { return nil }
+            defer { xf_buf_free(keyBuf) }
+            guard let ptr = keyBuf.ptr, keyBuf.len > 0 else { return nil }
+            let key = String(decoding: UnsafeBufferPointer(start: ptr, count: keyBuf.len), as: UTF8.self)
+            return ClaudeLine(
+                key: key,
+                time: Date(timeIntervalSince1970: Double(epochMs) / 1000.0),
+                input: Int(inp),
+                output: Int(out),
+                cacheRead: Int(cr),
+                cacheCreate: Int(cc)
+            )
+        }
+        #else
         guard line.contains("\"usage\""), line.contains("\"assistant\""),
               let data = line.data(using: .utf8),
               let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -69,6 +95,7 @@ enum AgentUsage {
         func n(_ k: String) -> Int { (usage[k] as? NSNumber)?.intValue ?? 0 }
         return ClaudeLine(key: "\(id)|\(rid)", time: time, input: n("input_tokens"), output: n("output_tokens"),
                           cacheRead: n("cache_read_input_tokens"), cacheCreate: n("cache_creation_input_tokens"))
+        #endif
     }
 
     struct Totals: Equatable {
@@ -113,6 +140,35 @@ enum AgentUsage {
     }
 
     static func parseAntigravityStep(_ data: Data, conversation: String) -> ClaudeLine? {
+        #if !SWIFT_PACKAGE
+        var conv = conversation
+        return data.withUnsafeBytes { raw in
+            let lineBuf = raw.bindMemory(to: UInt8.self)
+            return conv.withUTF8 { convBuf in
+                var keyBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+                var epochMs: Int64 = 0
+                var inp: Int64 = 0
+                var out: Int64 = 0
+                var cr: Int64 = 0
+                guard xf_agent_parse_antigravity_step(
+                    lineBuf.baseAddress, lineBuf.count,
+                    convBuf.baseAddress, convBuf.count,
+                    &keyBuf, &epochMs, &inp, &out, &cr
+                ) else { return nil }
+                defer { xf_buf_free(keyBuf) }
+                guard let ptr = keyBuf.ptr, keyBuf.len > 0 else { return nil }
+                let key = String(decoding: UnsafeBufferPointer(start: ptr, count: keyBuf.len), as: UTF8.self)
+                return ClaudeLine(
+                    key: key,
+                    time: Date(timeIntervalSince1970: Double(epochMs) / 1000.0),
+                    input: Int(inp),
+                    output: Int(out),
+                    cacheRead: Int(cr),
+                    cacheCreate: 0
+                )
+            }
+        }
+        #else
         guard let step = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               step["type"] as? String == "PLANNER_RESPONSE", step["status"] as? String == "DONE",
               let index = usageCount(step["step_index"]),
@@ -121,6 +177,7 @@ enum AgentUsage {
         else { return nil }
         return ClaudeLine(key: "\(conversation)|\(index)", time: time, input: input, output: output,
                           cacheRead: usageCount(step["cache_read_tokens"]) ?? 0, cacheCreate: 0)
+        #endif
     }
 
     struct AntigravityQuota: Equatable, Identifiable, Sendable {
@@ -199,14 +256,47 @@ enum AgentUsage {
 
     /// One session line → limits, only when it carries a real `primary` or `secondary` window.
     static func parseCodexLine(_ line: String) -> CodexLimits? {
+        #if !SWIFT_PACKAGE
+        var copy = line
+        return copy.withUTF8 { utf8 in
+            var obsMs: Int64 = 0
+            var hasP = false
+            var pUsed: Double = 0
+            var pMins: Int64 = 0
+            var pReset: Double = 0
+            var hasS = false
+            var sUsed: Double = 0
+            var sMins: Int64 = 0
+            var sReset: Double = 0
+            var planBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+            guard xf_agent_parse_codex_limits(
+                utf8.baseAddress, utf8.count,
+                &obsMs,
+                &hasP, &pUsed, &pMins, &pReset,
+                &hasS, &sUsed, &sMins, &sReset,
+                &planBuf
+            ) else { return nil }
+            defer { xf_buf_free(planBuf) }
+            let primary = hasP ? CodexWindow(usedPercent: pUsed, windowMinutes: Int(pMins), resetsAt: Date(timeIntervalSince1970: pReset)) : nil
+            let secondary = hasS ? CodexWindow(usedPercent: sUsed, windowMinutes: Int(sMins), resetsAt: Date(timeIntervalSince1970: sReset)) : nil
+            let plan: String? = (planBuf.ptr != nil && planBuf.len > 0)
+                ? String(decoding: UnsafeBufferPointer(start: planBuf.ptr!, count: planBuf.len), as: UTF8.self)
+                : nil
+            let observed = obsMs <= -62_135_769_600_000 ? Date.distantPast : Date(timeIntervalSince1970: Double(obsMs) / 1000.0)
+            return CodexLimits(observedAt: observed, primary: primary, secondary: secondary, plan: plan)
+        }
+        #else
         guard line.contains("rate_limits"), let data = line.data(using: .utf8),
               let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rl = findRateLimits(d) else { return nil }
         let p = window(rl["primary"]), s = window(rl["secondary"])
         guard p != nil || s != nil else { return nil }
         let at = (d["timestamp"] as? String).flatMap(parseISO) ?? .distantPast
-        return CodexLimits(observedAt: at, primary: p, secondary: s, plan: rl["plan_type"] as? String)
+        return CodexLimits(observedAt: at, primary: p, secondary: secondaryWindow(rl["secondary"], parsed: s), plan: rl["plan_type"] as? String)
+        #endif
     }
+
+    private static func secondaryWindow(_ raw: Any?, parsed: CodexWindow?) -> CodexWindow? { parsed }
 
     /// The newest record wins.
     static func latest(_ records: [CodexLimits]) -> CodexLimits? { records.max { $0.observedAt < $1.observedAt } }
@@ -234,6 +324,22 @@ enum AgentUsage {
     /// Cheap pre-check (avoid parsing JSON for every line) + the real parse. `time` comes from the EVENT's own
     /// top-level `timestamp`, not the file's mtime — a session file is written to over its whole lifetime.
     static func parseCodexTokens(_ line: String) -> CodexTokenPoint? {
+        #if !SWIFT_PACKAGE
+        var copy = line
+        return copy.withUTF8 { utf8 in
+            var epochMs: Int64 = 0
+            var freshIn: Int64 = 0
+            var out: Int64 = 0
+            guard xf_agent_parse_codex_tokens(utf8.baseAddress, utf8.count, &epochMs, &freshIn, &out) else {
+                return nil
+            }
+            return CodexTokenPoint(
+                time: Date(timeIntervalSince1970: Double(epochMs) / 1000.0),
+                input: Int(freshIn),
+                output: Int(out)
+            )
+        }
+        #else
         guard line.contains("\"token_count\""), let data = line.data(using: .utf8),
               let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let ts = d["timestamp"] as? String, let time = parseISO(ts),
@@ -243,6 +349,7 @@ enum AgentUsage {
         func n(_ k: String) -> Int { (total[k] as? NSNumber)?.intValue ?? 0 }
         let fresh = max(0, n("input_tokens") - n("cached_input_tokens")) + n("cache_write_input_tokens")
         return CodexTokenPoint(time: time, input: fresh, output: n("output_tokens"))
+        #endif
     }
 
     /// Per session, the cumulative figure is a running total — so the amount used SINCE `since` is the last point
@@ -301,6 +408,13 @@ enum AgentUsage {
     }
 
     private static func parseISO(_ s: String) -> Date? {
+        #if !SWIFT_PACKAGE
+        var copy = s
+        var ms: Int64 = 0
+        if copy.withUTF8({ xf_agent_parse_iso8601_ms($0.baseAddress, $0.count, &ms) }) {
+            return Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        }
+        #endif
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: s) { return d }

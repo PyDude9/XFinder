@@ -1,0 +1,6 @@
+[package]
+name = "xf-archive"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

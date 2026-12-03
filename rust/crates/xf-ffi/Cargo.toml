@@ -13,3 +13,5 @@ xf-l10n = { path = "../xf-l10n" }
 xf-devicehub = { path = "../xf-devicehub" }
 xf-fs-index = { path = "../xf-fs-index" }
 xf-state = { path = "../xf-state" }
+xf-archive = { path = "../xf-archive" }
+xf-agents = { path = "../xf-agents" }
