@@ -41,12 +41,21 @@ enum AgentHookInstaller {
         ("PreInvocation", 10), ("PostInvocation", 10), ("Stop", 10),
         ("PreToolUse", 10), ("PostToolUse", 10),
     ]
+    /// Gemini CLI (`~/.gemini/settings.json`, measured 2026-12-04): uses milliseconds for `timeout` (10_000 = 10 s)
+    /// and invokes `SessionStart`, `SessionEnd`, `BeforeAgent`, `AfterAgent`, `BeforeTool`, `AfterTool`, `Notification`.
+    static let geminiEvents: [(name: String, timeout: Int)] = [
+        ("SessionStart", 10_000), ("SessionEnd", 10_000),
+        ("BeforeAgent", 10_000), ("AfterAgent", 10_000),
+        ("BeforeTool", 10_000), ("AfterTool", 10_000),
+        ("Notification", 10_000),
+    ]
     static func events(for agent: AgentKind) -> [(name: String, timeout: Int)] {
         switch agent {
         case .claude: return events
         case .codex: return codexEvents
         case .antigravity: return antigravityEvents
-        case .opencode, .cursor: return []
+        case .gemini: return geminiEvents
+        case .opencode, .cursor, .ollama: return []
         }
     }
     static let marker = "Managed by XFinder"
@@ -102,8 +111,18 @@ enum AgentHookInstaller {
         for (name, timeout) in events(for: agent) {
             var list = hooks[name] as? [[String: Any]] ?? []
             if !contains(list, hookPath: hookPath) {
-                list.append(["matcher": "", "hooks": [["type": "command", "command": command(forHookAt: hookPath, agent: agent),
-                                                       "timeout": timeout, "statusMessage": marker]]])
+                var handler: [String: Any] = [
+                    "type": "command",
+                    "command": command(forHookAt: hookPath, agent: agent),
+                    "timeout": timeout,
+                ]
+                if agent != .gemini {
+                    handler["statusMessage"] = marker
+                }
+                let entry: [String: Any] = agent == .gemini
+                    ? ["hooks": [handler]]
+                    : ["matcher": "", "hooks": [handler]]
+                list.append(entry)
             }
             hooks[name] = list
         }
@@ -183,10 +202,69 @@ enum AgentDecision {
         return "\(sessionID)-\(requestID).json"
     }
 
-    static func payload(allow: Bool) -> String {
-        let decision: [String: Any] = ["behavior": allow ? "allow" : "deny"]
+    static func payload(allow: Bool, alwaysAllowTool: String? = nil) -> String {
+        var decision: [String: Any] = ["behavior": allow ? "allow" : "deny"]
+        if allow, let tool = alwaysAllowTool?.trimmingCharacters(in: .whitespacesAndNewlines), !tool.isEmpty {
+            decision["updatedPermissions"] = [[
+                "type": "addRules",
+                "rules": [["toolName": tool]],
+                "behavior": "allow",
+                "destination": "session",
+            ]]
+        }
         let obj: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision]]
         let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Read-only, privacy-safe inspector for installed MCP server names and local skill directories.
+/// Never reads environment variables, headers, tokens, or command arguments — only top-level server identifiers
+/// and directory counts.
+enum AgentConfigInspector {
+    struct Summary: Equatable, Sendable {
+        var claudeMCP: [String] = []
+        var codexMCP: [String] = []
+        var geminiMCP: [String] = []
+        var antigravityMCP: [String] = []
+        var userSkillsCount: Int = 0
+        var geminiSkillsCount: Int = 0
+
+        var totalMCPCount: Int {
+            Set(claudeMCP + codexMCP + geminiMCP + antigravityMCP).count
+        }
+    }
+
+    static func parseJSONMCPServerNames(_ data: Data) -> [String] {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let servers = root["mcpServers"] as? [String: Any] else { return [] }
+        return servers.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// Parses `[mcp_servers.<name>]` table headers in `~/.codex/config.toml` without touching values/tokens.
+    static func parseCodexTOMLMCPServerNames(_ text: String) -> [String] {
+        var names: Set<String> = []
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("[mcp_servers."), let closeIdx = line.firstIndex(of: "]") else { continue }
+            let inner = line[line.index(line.startIndex, offsetBy: "[mcp_servers.".count)..<closeIdx]
+            let firstSegment = inner.split(separator: ".").first.map(String.init) ?? ""
+            let cleaned = firstSegment.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+            if !cleaned.isEmpty { names.insert(cleaned) }
+        }
+        return names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    static func countSkillFolders(in directory: URL, fileManager: FileManager = .default) -> Int {
+        guard let items = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        return items.filter { url in
+            var isDir: ObjCBool = false
+            guard fileManager.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else { return false }
+            return fileManager.fileExists(atPath: url.appendingPathComponent("SKILL.md").path)
+        }.count
     }
 }

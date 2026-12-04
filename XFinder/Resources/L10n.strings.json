@@ -20410,6 +20410,198 @@
     "⌘⇧V mở ở": {
       "en": "⌘⇧V opens in",
       "scope": "sentence"
+    },
+    "Luôn": {
+      "en": "Always",
+      "scope": "sentence"
+    },
+    "Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)": {
+      "en": "Always allow this tool in the current session (⌘↩)",
+      "scope": "sentence"
+    },
+    "Mở thư mục trong trình sửa mã": {
+      "en": "Open folder in code editor",
+      "scope": "sentence"
+    },
+    "Trả lời": {
+      "en": "Reply",
+      "scope": "sentence"
+    },
+    "Đang chờ bạn chọn câu trả lời": {
+      "en": "Waiting for you to pick an answer",
+      "scope": "sentence"
+    },
+    "Gửi vào iTerm2": {
+      "en": "Send to iTerm2",
+      "scope": "sentence"
+    },
+    "Đã gửi vào iTerm2.": {
+      "en": "Sent to iTerm2.",
+      "scope": "sentence"
+    },
+    "Phiên iTerm2 không nhận tin — đã chép sẵn để bạn dán (⌘V).": {
+      "en": "iTerm2 session could not receive text — copied so you can paste (⌘V).",
+      "scope": "sentence"
+    },
+    "Gõ thẳng vào đúng phiên iTerm2 theo mã phiên duy nhất (ITERM_SESSION_ID); nếu chưa cấp quyền Tự động hoá, XFinder tự chép tin và đưa iTerm2 lên trước.": {
+      "en": "Types directly into the matching iTerm2 session by unique ID (ITERM_SESSION_ID); if Automation permission is not granted, XFinder copies the message and brings iTerm2 forward.",
+      "scope": "sentence"
+    },
+    "Kiểm tra hook": {
+      "en": "Test hook",
+      "scope": "sentence"
+    },
+    "Hook phản hồi tốt": {
+      "en": "Hook responded cleanly",
+      "scope": "sentence"
+    },
+    "Kiểm tra hook thất bại: ": {
+      "en": "Hook test failed: ",
+      "scope": "fragment"
+    },
+    "Cài hook = thêm các mục sự kiện vào ~/.gemini/settings.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi phiên Gemini CLI trực tiếp trên notch.": {
+      "en": "Install hook = adds event entries to ~/.gemini/settings.json (with a dated backup beside it, leaving other tools' hooks untouched) to track Gemini CLI sessions live on the notch.",
+      "scope": "sentence"
+    },
+    "Cài hook vào ~/.gemini/settings.json": {
+      "en": "Install hook in ~/.gemini/settings.json",
+      "scope": "sentence"
+    },
+    "Đã cài hook Gemini CLI.": {
+      "en": "Installed Gemini CLI hook.",
+      "scope": "sentence"
+    },
+    "Khi mở trang Agents trên notch, XFinder hỏi http://127.0.0.1:11434/api/ps để liệt kê các mô hình cục bộ đang nạp trong VRAM. Không chạy bộ hẹn giờ nền khi bạn không xem.": {
+      "en": "When you open the Agents page on the notch, XFinder queries http://127.0.0.1:11434/api/ps to list local models loaded in VRAM. Runs no background timer while closed.",
+      "scope": "sentence"
+    },
+    "Hiện mô hình Ollama đang chạy trên notch": {
+      "en": "Show running Ollama models on the notch",
+      "scope": "sentence"
+    },
+    "Hiển thị tên mô hình cục bộ và dung lượng VRAM đang dùng mỗi khi mở trang Agents. Mặc định tắt.": {
+      "en": "Shows the local model name and active VRAM footprint whenever the Agents page opens. Off by default.",
+      "scope": "sentence"
+    },
+    "MCP & Kỹ năng trên máy": {
+      "en": "Local MCP & Skills",
+      "scope": "sentence"
+    },
+    "Chỉ đọc danh sách tên máy chủ MCP và đếm thư mục SKILL.md cục bộ (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — không đọc khóa API hay biến môi trường.": {
+      "en": "Reads only MCP server names and counts local SKILL.md folders (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — never reads API keys or environment variables.",
+      "scope": "sentence"
+    },
+    "Máy chủ MCP: ": {
+      "en": "MCP servers: ",
+      "scope": "fragment"
+    },
+    "Kỹ năng: ": {
+      "en": "Skills: ",
+      "scope": "fragment"
+    },
+    "Máy Mac này": {
+      "en": "This Mac",
+      "scope": "sentence"
+    },
+    "Gia đình": {
+      "en": "Family",
+      "scope": "sentence"
+    },
+    "Thiết bị trước": {
+      "en": "Previous device",
+      "scope": "sentence"
+    },
+    "Thiết bị tiếp theo": {
+      "en": "Next device",
+      "scope": "sentence"
+    },
+    "Nội bộ": {
+      "en": "Local",
+      "scope": "sentence"
+    },
+    "Đọc trực tiếp từ Thời gian sử dụng của macOS — tốn 0 MB nền.": {
+      "en": "Read directly from macOS Screen Time — 0 MB background footprint.",
+      "scope": "sentence"
+    },
+    "Thiết bị đồng bộ qua iCloud Thời gian sử dụng — trượt ngang để đổi.": {
+      "en": "Synced via iCloud Screen Time — swipe horizontally to switch.",
+      "scope": "sentence"
+    },
+    "Cần quyền Toàn quyền ổ đĩa để đọc dữ liệu Screen Time có sẵn của macOS (0 MB chạy nền, hỗ trợ thiết bị đồng bộ iCloud).": {
+      "en": "Full Disk Access is needed to read macOS's built-in Screen Time database (0 MB background overhead, includes iCloud-synced devices).",
+      "scope": "sentence"
+    },
+    "XFinder chỉ mở tệp thống kê ứng dụng ở chế độ chỉ đọc khi bạn mở trang này.": {
+      "en": "XFinder opens the app-usage database in read-only mode only while this page is open.",
+      "scope": "sentence"
+    },
+    "Cấp Toàn quyền ổ đĩa": {
+      "en": "Grant Full Disk Access",
+      "scope": "sentence"
+    },
+    "Mở Screen Time": {
+      "en": "Open Screen Time",
+      "scope": "sentence"
+    },
+    "Dùng bộ đếm nội bộ": {
+      "en": "Use built-in counter",
+      "scope": "sentence"
+    },
+    "Chưa có cơ sở dữ liệu Thời gian sử dụng trên máy Mac này.": {
+      "en": "No Screen Time database found on this Mac yet.",
+      "scope": "sentence"
+    },
+    "Hãy bật Thời gian sử dụng & Chia sẻ trên các thiết bị trong Cài đặt hệ thống của Apple.": {
+      "en": "Turn on Screen Time & Share Across Devices in Apple System Settings.",
+      "scope": "sentence"
+    },
+    "Chia sẻ trong gia đình · Apple Screen Time": {
+      "en": "Family Sharing · Apple Screen Time",
+      "scope": "sentence"
+    },
+    "Các thiết bị cùng tài khoản iCloud của bạn tự hiện thành các trang bên trái để trượt ngang. Để xem thành viên khác trong Chia sẻ gia đình hoặc giới hạn trẻ em, mở thẳng bảng Gia đình của macOS.": {
+      "en": "Devices signed into your iCloud account appear as pages to the left for horizontal swiping. To view other Family Sharing members or parental limits, open macOS Family Screen Time directly.",
+      "scope": "sentence"
+    },
+    "Mở Gia đình trong Screen Time": {
+      "en": "Open Family in Screen Time",
+      "scope": "sentence"
+    },
+    "Quay về Máy Mac này": {
+      "en": "Back to This Mac",
+      "scope": "sentence"
+    },
+    "Trượt sang trái/phải để xem thiết bị khác hoặc mục Gia đình.": {
+      "en": "Swipe left or right to view other devices or Family.",
+      "scope": "sentence"
+    },
+    "Đang truyền tệp qua Liên kết thiết bị": {
+      "en": "File transfer in progress in Device Hub",
+      "scope": "sentence"
+    },
+    "Thoát XFinder lúc này sẽ làm gián đoạn tệp đang gửi hoặc nhận.": {
+      "en": "Quitting XFinder now will interrupt the active file transfer.",
+      "scope": "sentence"
+    },
+    "Chờ truyền xong": {
+      "en": "Wait for transfer",
+      "scope": "sentence"
+    },
+    "Tắt chuông": {
+      "en": "Silence ringer",
+      "scope": "sentence"
+    },
+    "Nhận tệp từ ứng dụng LocalSend trên mạng nội bộ": {
+      "en": "Receive files from LocalSend on local network",
+      "scope": "sentence"
+    },
+    "Tự mở bộ nhận tương thích LocalSend v2 (cổng 53317, chỉ nhận IP mạng nội bộ) để điện thoại gửi tệp không cần ghép đôi.": {
+      "en": "Starts a LocalSend v2-compatible receiver (port 53317, private LAN IPs only) so phones can send files without pairing.",
+      "scope": "sentence"
+    },
+    "Đã nhận tệp qua LocalSend": {
+      "en": "Received file via LocalSend",
+      "scope": "sentence"
     }
   }
 }

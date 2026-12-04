@@ -457,6 +457,87 @@ extension AgentSessionTests {
         XCTAssertEqual(R.SortMode.parse("bogus"), .priority, "an unknown stored value falls back to the default")
         XCTAssertEqual(R.SortMode.parse(nil), .priority)
     }
+
+    func testGeminiHookEventsUpdatedPermissionsGitBranchHoverFreezeAndOllama() throws {
+        // 1. Gemini CLI hooks use 10_000 ms timeout and clean JSON schema
+        let hookPath = "/Users/me/Library/Application Support/XFinder/Agents/gemini/bin/xfinder-agent-hook.zsh"
+        let existing: [String: Any] = ["mcpServers": ["local-server": ["httpUrl": "http://127.0.0.1:9100/mcp"]]]
+        let merged = AgentHookInstaller.merged(existing, hookPath: hookPath, agent: .gemini)
+        XCTAssertEqual(AgentHookInstaller.status(of: merged, hookPath: hookPath, agent: .gemini), .installed)
+        let beforeAgent = ((merged["hooks"] as? [String: Any])?["BeforeAgent"] as? [[String: Any]])?.first
+        let handler = (beforeAgent?["hooks"] as? [[String: Any]])?.first
+        XCTAssertEqual(handler?["timeout"] as? Int, 10_000)
+        XCTAssertNil(handler?["statusMessage"], "Gemini CLI schema rejects unknown handler fields")
+        let removed = AgentHookInstaller.removed(merged, hookPath: hookPath)
+        XCTAssertEqual(AgentHookInstaller.status(of: removed, hookPath: hookPath, agent: .gemini), .notInstalled)
+
+        // 2. AgentDecision updatedPermissions session-scoped rule
+        let plain = AgentDecision.payload(allow: true)
+        XCTAssertFalse(plain.contains("updatedPermissions"))
+        let always = AgentDecision.payload(allow: true, alwaysAllowTool: "Bash")
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(always.utf8)) as? [String: Any])
+        let dec = try XCTUnwrap((obj["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        let rules = try XCTUnwrap((dec["updatedPermissions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rules["destination"] as? String, "session")
+        XCTAssertEqual((rules["rules"] as? [[String: Any]])?.first?["toolName"] as? String, "Bash")
+
+        // 3. Model & AskUserQuestion extraction + shortModelName
+        let qLine = line("PreToolUse", at: 1, extra: #","model":"claude-opus-4-6-20250514","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Pick mode?","options":[{"label":"Fast"},{"label":"Safe"}]}]}"#)
+        let evQ = try XCTUnwrap(AgentEvents.parse(line: qLine))
+        XCTAssertEqual(evQ.model, "claude-opus-4-6-20250514")
+        XCTAssertEqual(AgentSessionRules.shortModelName(evQ.model), "Opus 4.6")
+        XCTAssertEqual(evQ.questionOptions, ["Fast", "Safe"])
+        let folded = sessions([line("SessionStart"), qLine])
+        XCTAssertEqual(folded.first?.questionPending, true)
+        XCTAssertEqual(folded.first?.questionOptions, ["Fast", "Safe"])
+
+        // 4. Git HEAD branch reader (both normal .git/HEAD and worktree gitdir file)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xf-githead-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let repo = tmp.appendingPathComponent("repo/sub", isDirectory: true)
+        let dotGit = tmp.appendingPathComponent("repo/.git", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dotGit, withIntermediateDirectories: true)
+        try "ref: refs/heads/agent/xf-final-palette\n".write(to: dotGit.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(AgentSessionRules.gitHeadBranch(atCwd: repo.path), "agent/xf-final-palette")
+
+        let wt = tmp.appendingPathComponent("wt", isDirectory: true)
+        let wtGitDir = dotGit.appendingPathComponent("worktrees/wt1", isDirectory: true)
+        try FileManager.default.createDirectory(at: wt, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wtGitDir, withIntermediateDirectories: true)
+        try "gitdir: \(wtGitDir.path)\n".write(to: wt.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feature/wt\n".write(to: wtGitDir.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(AgentSessionRules.gitHeadBranch(atCwd: wt.path), "feature/wt")
+
+        // 5. Hover-freeze order preserves existing positions and appends brand-new sessions
+        let s1 = session("s1", .claude, .running(tool: nil), at: 10)
+        let s2 = session("s2", .codex, .waitingForInput, at: 20)
+        let s3 = session("s3", .gemini, .waitingForInput, at: 30)
+        let frozen = AgentSessionRules.hoverFrozenOrder(current: [s3, s2, s1], frozenIDs: [s1.listID, s2.listID])
+        XCTAssertEqual(frozen.map(\.id), ["s1", "s2", "s3"])
+
+        // 6. Ollama /api/ps parser + MCP config parser
+        let psJSON = Data(#"{"models":[{"name":"qwen2.5-coder:7b","size_vram":5368709120}]}"#.utf8)
+        let ollamaRows = AgentSessionRules.parseOllamaRunningModels(json: psJSON, now: t0)
+        XCTAssertEqual(ollamaRows.count, 1)
+        XCTAssertEqual(ollamaRows.first?.agent, .ollama)
+        XCTAssertEqual(ollamaRows.first?.displayName, "qwen2.5-coder:7b")
+        XCTAssertEqual(ollamaRows.first?.lastTool, "5.0 GB VRAM")
+
+        XCTAssertEqual(AgentConfigInspector.parseJSONMCPServerNames(try AgentHookInstaller.data(for: existing)), ["local-server"])
+        let toml = """
+        [mcp_servers.github]
+        command = "gh"
+        [mcp_servers."craft-anything".env]
+        SECRET = "never-read"
+        """
+        XCTAssertEqual(AgentConfigInspector.parseCodexTOMLMCPServerNames(toml), ["craft-anything", "github"])
+
+        // 7. Every AgentKind brand glyph exists on macOS
+        for kind in AgentKind.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: kind.brand.glyph, accessibilityDescription: nil), "missing SF Symbol for \(kind)")
+        }
+    }
 }
 
 private typealias Activity = AgentSessionRules.Activity

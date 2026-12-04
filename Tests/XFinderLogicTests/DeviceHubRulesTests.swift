@@ -77,4 +77,44 @@ final class DeviceHubRulesTests: XCTestCase {
         }
         XCTAssertEqual(unique, "archive (2).tar.gz")
     }
+
+    func testLocalSendInteropPrivateLANGuardDiskReserveAndHTTPParser() throws {
+        // Private LAN guard accepts RFC1918, link-local, ULA, loopback and rejects public WAN
+        XCTAssertTrue(LocalSendInteropRules.isPrivateLANHost("192.168.1.42"))
+        XCTAssertTrue(LocalSendInteropRules.isPrivateLANHost("10.0.4.15"))
+        XCTAssertTrue(LocalSendInteropRules.isPrivateLANHost("172.20.10.2"))
+        XCTAssertTrue(LocalSendInteropRules.isPrivateLANHost("fe80::1c2b:3aff:fe4d:5e6f%en0"))
+        XCTAssertTrue(LocalSendInteropRules.isPrivateLANHost("::ffff:192.168.0.9"))
+        XCTAssertFalse(LocalSendInteropRules.isPrivateLANHost("8.8.8.8"))
+        XCTAssertFalse(LocalSendInteropRules.isPrivateLANHost("172.32.0.1"))
+        XCTAssertFalse(LocalSendInteropRules.isPrivateLANHost("203.0.113.5"))
+
+        // Disk capacity reserve (64 MiB)
+        XCTAssertTrue(LocalSendInteropRules.hasSufficientDiskSpace(requiredBytes: 10_000_000, availableBytes: 100_000_000))
+        XCTAssertFalse(LocalSendInteropRules.hasSufficientDiskSpace(requiredBytes: 50_000_000, availableBytes: 100_000_000))
+        XCTAssertFalse(LocalSendInteropRules.hasSufficientDiskSpace(requiredBytes: UInt64.max, availableBytes: UInt64.max))
+
+        // Prepare-upload parser + info builder + HTTP request head parser
+        let info = LocalSendInteropRules.buildInfoJSON(alias: "MacBook Pro", deviceModel: "Mac", fingerprint: "fp1", port: 53317)
+        let infoObj = try XCTUnwrap(JSONSerialization.jsonObject(with: info) as? [String: Any])
+        XCTAssertEqual(infoObj["version"] as? String, "2.1")
+        XCTAssertEqual(infoObj["port"] as? Int, 53317)
+
+        let prepRaw = Data(#"{"info":{"alias":"iPhone 16"},"files":{"f1":{"id":"f1","fileName":"IMG_001.JPG","size":2048,"fileType":"image/jpeg"}}}"#.utf8)
+        let prep = try XCTUnwrap(LocalSendInteropRules.parsePrepareUpload(prepRaw))
+        XCTAssertEqual(prep.senderAlias, "iPhone 16")
+        XCTAssertEqual(prep.files.count, 1)
+        XCTAssertEqual(prep.files[0].fileName, "IMG_001.JPG")
+        XCTAssertEqual(prep.files[0].size, 2048)
+
+        let httpPacket = Data("POST /api/localsend/v2/upload?sessionId=s1&fileId=f1&token=t99 HTTP/1.1\r\nHost: 192.168.1.10:53317\r\nContent-Length: 5\r\n\r\nhello".utf8)
+        let head = try XCTUnwrap(LocalSendInteropRules.parseHTTPRequestHead(httpPacket))
+        XCTAssertEqual(head.method, "POST")
+        XCTAssertEqual(head.path, "/api/localsend/v2/upload")
+        XCTAssertEqual(head.query["sessionId"], "s1")
+        XCTAssertEqual(head.query["fileId"], "f1")
+        XCTAssertEqual(head.query["token"], "t99")
+        XCTAssertEqual(head.contentLength, 5)
+        XCTAssertEqual(String(decoding: httpPacket[head.bodyStartOffset...], as: UTF8.self), "hello")
+    }
 }

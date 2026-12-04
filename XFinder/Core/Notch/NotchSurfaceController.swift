@@ -1504,6 +1504,27 @@ final class NotchSurfaceController {
                 }
                 // Never intercept keystrokes while a text editor / field editor has focus.
                 if self.panel?.firstResponder is NSTextView { return e }
+                // Keyboard approval on Agents page: Return = Allow, ⌘Return = Always in session (non-high-risk).
+                if e.keyCode == 36, !e.isARepeat,
+                   self.machine.state == .expanded(.agents),
+                   self.model.extraModule == nil,
+                   self.model.agentReplyTarget == nil,
+                   !self.model.newWindowlessOpen,
+                   self.model.crewBoard == nil {
+                    let cleanMods = e.modifierFlags.intersection([.command, .shift, .option, .control])
+                    if cleanMods.isEmpty || cleanMods == .command,
+                       let target = self.model.agents.first(where: {
+                           if case .waitingForPermission = $0.status { return true }
+                           return false
+                       }),
+                       case .waitingForPermission(let p) = target.status {
+                        let always = (cleanMods == .command)
+                            && target.agent.usesHookScript
+                            && AgentRisk.assess(toolName: p.toolName, summary: p.summary)?.level != .high
+                        self.answerAgent(p, of: target, allow: true, alwaysInSession: always)
+                        return nil
+                    }
+                }
                 return self.handleHubKey(e) ? nil : e
             }
         } else if let m = hubKeyMonitor {
@@ -1977,8 +1998,8 @@ final class NotchSurfaceController {
         model.openCodeMissing = OpenCodeMonitor.shared.state == .binaryMissing
     }
 
-    func answerAgent(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool) {
-        AgentSessionMonitor.shared.answer(p, of: session, allow: allow)
+    func answerAgent(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool, alwaysInSession: Bool = false) {
+        AgentSessionMonitor.shared.answer(p, of: session, allow: allow, alwaysInSession: alwaysInSession)
     }
 
     /// P2: the AI usage tool's "set up %" link — the statusLine install lives on the Agent AI settings page (P3)
@@ -2964,6 +2985,8 @@ final class NotchSurfaceController {
         case .copyOTP(let code):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(code, forType: .string)
+        case .mutePhoneCall(let peerID, let callID):
+            DeviceHubController.shared.muteIncomingPhoneCall(peerID: peerID, callID: callID)
         }
     }
 

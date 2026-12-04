@@ -7,6 +7,7 @@ struct DeviceHubDetailView: View {
     @AppStorage("deviceHub.enabled") private var enabled = false
     @AppStorage("deviceHub.alwaysVisible") private var alwaysVisible = false
     @AppStorage("deviceHub.sharePairings") private var sharePairings = true
+    @AppStorage("deviceHub.localSendEnabled") private var localSendEnabled = true
 
     @State private var showAddSheet = false
     @State private var directHostInput = ""
@@ -72,6 +73,17 @@ struct DeviceHubDetailView: View {
                         subtitle: L10n.t("Cho phép thiết bị đã tin cậy giới thiệu các thiết bị khác cùng thuộc về bạn (luôn hỏi trước khi thêm)."),
                         isOn: $sharePairings
                     )
+                    .disabled(!enabled)
+                    .settingsRow()
+
+                    SettingsDivider()
+
+                    ToggleRow(
+                        title: L10n.t("Nhận tệp từ ứng dụng LocalSend trên mạng nội bộ"),
+                        subtitle: L10n.t("Tự mở bộ nhận tương thích LocalSend v2 (cổng 53317, chỉ nhận IP mạng nội bộ) để điện thoại gửi tệp không cần ghép đôi."),
+                        isOn: $localSendEnabled
+                    )
+                    .onChange(of: localSendEnabled) { hub.applySettings() }
                     .disabled(!enabled)
                     .settingsRow()
 

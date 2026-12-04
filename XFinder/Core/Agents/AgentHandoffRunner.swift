@@ -49,7 +49,7 @@ final class AgentHandoffRunner {
                    let data = Self.run(bin, ["api", "session.message.list", "--param", "sessionID=\(sessionID)", "--param", "limit=100"], cwd: nil) {
                     turns = AgentHandoff.openCodeTurns(json: data)
                 }
-            case .antigravity, .cursor:
+            case .antigravity, .cursor, .gemini, .ollama:
                 break
             }
             var git: AgentHandoff.GitState?
@@ -116,12 +116,13 @@ final class AgentHandoffRunner {
             } catch {
                 return .failed("Không tìm thấy lệnh codex.")
             }
-        case .antigravity, .cursor:
+        case .antigravity, .cursor, .gemini, .ollama:
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(message, forType: .string)
-            let bid = draft.target == .antigravity ? "com.google.antigravity" : "com.todesktop.230313mzl4w4u92"
-            _ = AgentSessionMonitor.bringForward(bundleID: bid)
+            if let bid = draft.target.appBundleIdentifiers.first {
+                _ = AgentSessionMonitor.bringForward(bundleID: bid)
+            }
             return .started
         }
     }

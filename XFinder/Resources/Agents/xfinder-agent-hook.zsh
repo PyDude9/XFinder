@@ -21,7 +21,7 @@ umask 077
 
 agent="${1:-claude}"
 case "$agent" in
-  claude|codex|antigravity) ;;
+  claude|codex|antigravity|gemini) ;;
   *) exit 0 ;;
 esac
 
@@ -59,7 +59,9 @@ for _ in 1 2 3 4; do
   line="$(/bin/ps -o ppid=,tty=,comm= -p "$pid" 2>/dev/null)"
   [ -z "$line" ] && break
   read -r parent tty_field comm_path <<< "$line"
-  if [ "${comm_path:t}" = "$agent" ] || { [ "$agent" = "antigravity" ] && { [ "${comm_path:t}" = "language_server" ] || [ "${comm_path:t}" = "Antigravity" ] || [ "${comm_path:t}" = "agy" ]; }; }; then
+  if [ "${comm_path:t}" = "$agent" ] \
+    || { [ "$agent" = "antigravity" ] && { [ "${comm_path:t}" = "language_server" ] || [ "${comm_path:t}" = "Antigravity" ] || [ "${comm_path:t}" = "agy" ]; }; } \
+    || { [ "$agent" = "gemini" ] && [ "${comm_path:t}" = "node" ]; }; then
     agent_pid=$pid
     tty_name="$tty_field"
     break
@@ -124,5 +126,7 @@ if [ "$agent" = "antigravity" ]; then
     PreToolUse) ;;
     *) printf '{}\n' ;;
   esac
+elif [ "$agent" = "gemini" ]; then
+  printf '{}\n'
 fi
 exit 0

@@ -45,6 +45,8 @@ enum AgentEvents {
         var errorType: String?
         var message: String?
         var prompt: String?
+        var model: String?
+        var questionOptions: [String] = []
         /// The `claude` process that ran the hook (the hook's parent) — what liveness is measured on.
         var agentPID: Int32?
         var terminal: Terminal
@@ -109,9 +111,13 @@ enum AgentEvents {
         e.toolName = nonEmpty(payload["tool_name"]) ?? nonEmpty(toolCall?["name"])
         let toolInput = (payload["tool_input"] as? [String: Any]) ?? (toolCall?["args"] as? [String: Any])
         e.toolInputSummary = toolInput.flatMap(summary(ofToolInput:))
+        if let toolInput { e.questionOptions = extractQuestionOptions(from: toolInput) }
         e.notificationType = payload["notification_type"] as? String
         if e.name == .stopFailure { e.errorType = payload["error"] as? String }
         e.message = payload["message"] as? String
+        e.model = nonEmpty(payload["model"])
+            ?? nonEmpty(payload["modelName"])
+            ?? nonEmpty((payload["message"] as? [String: Any])?["model"])
         e.prompt = nonEmpty(payload["prompt"]) ?? nonEmpty(payload["lastUserInput"])
         e.dropped = (payload["xfinder_dropped"] as? Bool) ?? false
         if let p = env["ppid"] as? Int, p > 0 { e.agentPID = Int32(p) }
@@ -130,10 +136,10 @@ enum AgentEvents {
     static func normalizedEventName(_ raw: String) -> Event.Name {
         if let exact = Event.Name(rawValue: raw) { return exact }
         switch raw {
-        case "PreInvocation", "beforeSubmitPrompt": return .userPromptSubmit
-        case "PostInvocation", "stop": return .stop
-        case "beforeShellExecution", "beforeMCPExecution", "beforeReadFile": return .preToolUse
-        case "afterFileEdit", "afterShellExecution", "afterMCPExecution": return .postToolUse
+        case "PreInvocation", "beforeSubmitPrompt", "BeforeAgent": return .userPromptSubmit
+        case "PostInvocation", "stop", "AfterAgent": return .stop
+        case "beforeShellExecution", "beforeMCPExecution", "beforeReadFile", "BeforeTool": return .preToolUse
+        case "afterFileEdit", "afterShellExecution", "afterMCPExecution", "AfterTool": return .postToolUse
         default: return .other
         }
     }
@@ -221,7 +227,33 @@ enum AgentEvents {
                 return one.count > 160 ? String(one.prefix(160)) + "…" : one
             }
         }
+        if let questions = input["questions"] as? [[String: Any]],
+           let firstQ = questions.first?["question"] as? String, !firstQ.isEmpty {
+            let one = firstQ.replacingOccurrences(of: "\n", with: " ")
+            return one.count > 160 ? String(one.prefix(160)) + "…" : one
+        }
         return nil
+    }
+
+    static func extractQuestionOptions(from input: [String: Any]) -> [String] {
+        guard let questions = input["questions"] as? [[String: Any]], let first = questions.first else { return [] }
+        var labels: [String] = []
+        if let opts = first["options"] as? [[String: Any]] {
+            for opt in opts {
+                if let label = (opt["label"] as? String) ?? (opt["title"] as? String) {
+                    let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { labels.append(String(trimmed.prefix(32))) }
+                }
+                if labels.count >= 4 { break }
+            }
+        } else if let opts = first["options"] as? [String] {
+            for opt in opts {
+                let trimmed = opt.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { labels.append(String(trimmed.prefix(32))) }
+                if labels.count >= 4 { break }
+            }
+        }
+        return labels
     }
 
     private static func nonEmpty(_ v: Any?) -> String? {
@@ -308,11 +340,15 @@ struct AgentSession: Equatable, Identifiable {
     var eventCount: Int
     /// A conversation title when the agent has one (OpenCode does; Claude Code and Codex hooks carry none).
     var title: String? = nil
+    /// Model identifier reported by the agent hook or local runner (e.g., `claude-opus-4-6`, `gpt-5`, `qwen2.5:7b`).
+    var model: String? = nil
     /// P6 — a dialog is on the terminal (Claude Code's `permission_prompt` / `elicitation_dialog` notification) and nothing
     /// has happened since: typing a reply would answer it.
     var dialogOnScreen: Bool = false
     /// P6 — the agent asked a multiple-choice question (`AskUserQuestion` started, not finished): typing would pick an option.
     var questionPending: Bool = false
+    /// Short option labels when `questionPending` is true (`AskUserQuestion`).
+    var questionOptions: [String] = []
     /// P12 — the last turn stopped at a usage limit (Claude Code `StopFailure` `rate_limit`, Codex `usageLimitExceeded`) and
     /// nothing has happened since. Cleared by the next prompt or tool, or when Claude Code resumes on its own.
     var limitStop: LimitStop? = nil
@@ -551,6 +587,7 @@ enum AgentSessionRules {
         if let c = e.cwd { s.cwd = c }
         if let t = e.transcriptPath { s.transcriptPath = t }
         if let p = e.agentPID { s.agentPID = p }
+        if let m = e.model { s.model = m }
         if e.terminal != AgentEvents.Terminal() { s.terminal = e.terminal }
         // P12: the work went on — a prompt, a tool, a finished turn — so the limit no longer stops it.
         switch e.name {
@@ -569,8 +606,12 @@ enum AgentSessionRules {
         switch e.name {
         case .userPromptSubmit, .postToolUse, .postToolUseFailure, .stop, .interrupt, .sessionEnd, .sessionStart, .stopFailure:
             s.questionPending = false
+            s.questionOptions = []
         case .preToolUse:
-            s.questionPending = e.toolName == AgentSessionRules.questionTool
+            let isQuestion = e.toolName == AgentSessionRules.questionTool || e.toolName == "ask_question"
+            s.questionPending = isQuestion
+            s.questionOptions = isQuestion ? e.questionOptions : []
+            if isQuestion, let qSum = e.toolInputSummary { s.lastPrompt = qSum }
         default: break
         }
         switch e.name {
@@ -911,5 +952,162 @@ enum AgentHostApps {
 
     static func isIDEOrDesktopApp(for terminal: AgentEvents.Terminal) -> Bool {
         info(for: terminal)?.isIDEOrApp ?? false
+    }
+
+    struct EditorAppSpec: Equatable, Sendable {
+        var bundleID: String
+        var displayName: String
+    }
+
+    static let editorBundles: [EditorAppSpec] = [
+        EditorAppSpec(bundleID: "com.google.antigravity", displayName: "Antigravity"),
+        EditorAppSpec(bundleID: "com.todesktop.230313mzl4w4u92", displayName: "Cursor"),
+        EditorAppSpec(bundleID: "com.microsoft.VSCode", displayName: "VS Code"),
+        EditorAppSpec(bundleID: "com.exafunction.windsurf", displayName: "Windsurf"),
+        EditorAppSpec(bundleID: "dev.zed.Zed", displayName: "Zed"),
+        EditorAppSpec(bundleID: "com.apple.dt.Xcode", displayName: "Xcode"),
+    ]
+}
+
+// MARK: - Telemetry, Hover-Freeze & Ollama Helpers
+
+extension AgentSessionRules {
+    /// Shortens verbose API model IDs (`claude-opus-4-6-20250514`, `gemini-2.5-pro-preview`) into compact UI badges.
+    static func shortModelName(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        if lower.contains("claude-") {
+            for family in ["opus", "sonnet", "haiku"] where lower.contains(family) {
+                let cap = family.prefix(1).uppercased() + family.dropFirst()
+                // Extract major-minor version digits after family or before date suffix
+                let parts = lower.split(separator: "-").map(String.init)
+                let nums = parts.filter { $0.count <= 2 && $0.allSatisfy(\.isNumber) }
+                if nums.count >= 2 {
+                    return "\(cap) \(nums[0]).\(nums[1])"
+                } else if let first = nums.first {
+                    return "\(cap) \(first)"
+                }
+                return cap
+            }
+        }
+        if lower.hasPrefix("gemini-") {
+            let core = lower.replacingOccurrences(of: "-preview", with: "")
+                .replacingOccurrences(of: "-exp", with: "")
+                .replacingOccurrences(of: "gemini-", with: "")
+            let label = "Gemini " + core.replacingOccurrences(of: "-", with: " ")
+            return String(label.prefix(20))
+        }
+        if trimmed.count > 22 {
+            return String(trimmed.prefix(20)) + "…"
+        }
+        return trimmed
+    }
+
+    /// Reads the active Git branch (or detached short commit) directly from `<cwd>/.git/HEAD` (supporting git worktrees
+    /// where `.git` is a file containing `gitdir: …`) with zero subprocess forks.
+    static func gitHeadBranch(atCwd cwd: String?) -> String? {
+        guard let cwd, !cwd.isEmpty else { return nil }
+        var cur = URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL
+        let fm = FileManager.default
+        // Walk up at most 6 parent directories to find `.git`
+        for _ in 0..<6 {
+            let dotGit = cur.appendingPathComponent(".git")
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: dotGit.path, isDirectory: &isDir) {
+                let headURL: URL
+                if isDir.boolValue {
+                    headURL = dotGit.appendingPathComponent("HEAD")
+                } else if let raw = try? String(contentsOf: dotGit, encoding: .utf8),
+                          let line = raw.split(whereSeparator: \.isNewline).first {
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    guard trimmed.hasPrefix("gitdir:") else { return nil }
+                    let dirSpec = trimmed.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+                    let resolvedGitDir = dirSpec.hasPrefix("/")
+                        ? URL(fileURLWithPath: dirSpec, isDirectory: true)
+                        : cur.appendingPathComponent(dirSpec, isDirectory: true).standardizedFileURL
+                    headURL = resolvedGitDir.appendingPathComponent("HEAD")
+                } else {
+                    return nil
+                }
+                guard let headRaw = try? String(contentsOf: headURL, encoding: .utf8),
+                      let first = headRaw.split(whereSeparator: \.isNewline).first else { return nil }
+                let head = first.trimmingCharacters(in: .whitespaces)
+                if head.hasPrefix("ref: refs/heads/") {
+                    let branch = String(head.dropFirst("ref: refs/heads/".count))
+                    return branch.isEmpty ? nil : String(branch.prefix(28))
+                }
+                if head.count >= 7, head.prefix(7).allSatisfy(\.isHexDigit) {
+                    return String(head.prefix(7))
+                }
+                return nil
+            }
+            let parent = cur.deletingLastPathComponent()
+            if parent.path == cur.path { break }
+            cur = parent
+        }
+        return nil
+    }
+
+    /// Keeps rows at their frozen slots while the pointer hovers over the Notch list so status changes never shift
+    /// `Cho phép` / `Từ chối` buttons out from under a click; newly arrived sessions append at the end.
+    static func hoverFrozenOrder(current: [AgentSession], frozenIDs: [String]?) -> [AgentSession] {
+        guard let frozenIDs, !frozenIDs.isEmpty else { return current }
+        var byID: [String: AgentSession] = [:]
+        byID.reserveCapacity(current.count)
+        for s in current { byID[s.listID] = s }
+        var out: [AgentSession] = []
+        out.reserveCapacity(current.count)
+        var placed: Set<String> = []
+        for id in frozenIDs {
+            if let s = byID[id] {
+                out.append(s)
+                placed.insert(id)
+            }
+        }
+        for s in current where !placed.contains(s.listID) {
+            out.append(s)
+        }
+        return out
+    }
+
+    /// Parses Ollama `/api/ps` JSON (`{"models":[{"name":"...","size_vram":...}]}`) into live `.ollama` sessions.
+    static func parseOllamaRunningModels(json data: Data, now: Date) -> [AgentSession] {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let models = root["models"] as? [[String: Any]] else { return [] }
+        var out: [AgentSession] = []
+        for m in models {
+            guard let name = (m["name"] as? String) ?? (m["model"] as? String), !name.isEmpty else { continue }
+            let safeID = name.unicodeScalars.map { s -> Character in
+                let v = s.value
+                if (0x30...0x39).contains(v) || (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) || v == 0x2D || v == 0x5F {
+                    return Character(s)
+                }
+                return "-"
+            }
+            let id = String(safeID.prefix(96))
+            guard !id.isEmpty else { continue }
+            let vramBytes = (m["size_vram"] as? NSNumber)?.int64Value ?? (m["size"] as? NSNumber)?.int64Value ?? 0
+            let gbLabel: String? = vramBytes > 0
+                ? String(format: "%.1f GB VRAM", Double(vramBytes) / 1_073_741_824.0)
+                : nil
+            var s = AgentSession(
+                id: id,
+                agent: .ollama,
+                cwd: nil,
+                transcriptPath: nil,
+                startedAt: now,
+                updatedAt: now,
+                status: .waitingForInput,
+                lastTool: gbLabel,
+                lastPrompt: nil,
+                agentPID: nil,
+                terminal: AgentEvents.Terminal(bundleID: "com.electron.ollama"),
+                eventCount: 1
+            )
+            s.title = name
+            s.model = gbLabel ?? name
+            out.append(s)
+        }
+        return out
     }
 }

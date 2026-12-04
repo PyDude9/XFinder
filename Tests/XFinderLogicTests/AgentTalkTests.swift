@@ -27,6 +27,13 @@ final class AgentTalkTests: XCTestCase {
                        .kitty(socket: "unix:/tmp/kitty-13413", windowID: 7))
         let terminalApp = AgentEvents.Terminal(bundleID: "com.apple.Terminal", tty: "/dev/ttys001")
         XCTAssertEqual(AgentTalk.route(for: session(.waitingForInput, terminal: terminalApp)), .copyAndActivate(bundleID: "com.apple.Terminal"))
+        let itermTerm = AgentEvents.Terminal(bundleID: "com.googlecode.iterm2", tty: "/dev/ttys002",
+                                             itermSession: "w0t0p0:12345678-1234-1234-1234-1234567890ab")
+        XCTAssertEqual(AgentTalk.route(for: session(.waitingForInput, terminal: itermTerm)),
+                       .iterm2(sessionUUID: "12345678-1234-1234-1234-1234567890AB"))
+        let badIterm = AgentEvents.Terminal(bundleID: "com.googlecode.iterm2", itermSession: "w0t0p0:not-a-uuid\"; do shell script")
+        XCTAssertEqual(AgentTalk.route(for: session(.waitingForInput, terminal: badIterm)),
+                       .copyAndActivate(bundleID: "com.googlecode.iterm2"))
         XCTAssertEqual(AgentTalk.route(for: session(.waitingForInput)), .copyAndActivate(bundleID: nil))
     }
 

@@ -35,6 +35,8 @@ enum AgentTalk {
         case kitty(socket: String, windowID: Int)
         /// tmux: the server socket (first field of `$TMUX`) and the pane id.
         case tmux(socket: String, pane: String)
+        /// iTerm2 session addressed by its strictly validated `ITERM_SESSION_ID` UUID.
+        case iterm2(sessionUUID: String)
         /// OpenCode's own API through the person's `opencode` binary.
         case opencode(sessionID: String)
         /// No measured way to type into this terminal: copy the text, bring the app forward (nil ⇒ nothing to bring forward).
@@ -45,7 +47,7 @@ enum AgentTalk {
         /// Typing into a terminal is blocked while a dialog or question is on screen; an API message is not typing.
         var typesIntoTerminal: Bool {
             switch self {
-            case .kitty, .tmux: return true
+            case .kitty, .tmux, .iterm2: return true
             case .opencode, .copyAndActivate, .windowless: return false
             }
         }
@@ -66,7 +68,45 @@ enum AgentTalk {
         if let id = t.kittyWindowID.flatMap(Int.init), id > 0, let sock = kittySocket(listenOn: t.kittyListenOn) {
             return .kitty(socket: sock, windowID: id)
         }
+        if let uuid = itermSessionUUID(from: t.itermSession) {
+            return .iterm2(sessionUUID: uuid)
+        }
         return .copyAndActivate(bundleID: t.bundleID)
+    }
+
+    /// Extracts and validates the 36-char UUID from `$ITERM_SESSION_ID` (`w0t0p0:XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`).
+    static func itermSessionUUID(from raw: String?) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let candidate: Substring
+        if let colon = raw.lastIndex(of: ":") {
+            candidate = raw[raw.index(after: colon)...]
+        } else {
+            candidate = raw[...]
+        }
+        let s = String(candidate)
+        guard s.utf8.count == 36, UUID(uuidString: s) != nil else { return nil }
+        return s.uppercased()
+    }
+
+    /// AppleScript addressing the exact iTerm2 session `unique ID`, reading the reply text from `XFINDER_REPLY_TEXT`
+    /// in the child process environment so user text is never interpolated into AppleScript source.
+    static func itermAppleScript(sessionUUID: String) -> String {
+        """
+        set msg to system attribute "XFINDER_REPLY_TEXT"
+        tell application id "com.googlecode.iterm2"
+            repeat with w in windows
+                repeat with t in tabs of w
+                    repeat with s in sessions of t
+                        if unique ID of s is "\(sessionUUID)" then
+                            tell s to write text msg
+                            return "ok"
+                        end if
+                    end repeat
+                end repeat
+            end repeat
+        end tell
+        error "missing"
+        """
     }
 
     /// `$TMUX` is `<socket path>,<server pid>,<session id>` (measured). nil unless the first field is an absolute path.
@@ -254,6 +294,7 @@ enum AgentTalk {
         switch route {
         case .kitty: return "Gửi vào kitty"
         case .tmux: return "Gửi vào tmux"
+        case .iterm2: return "Gửi vào iTerm2"
         case .opencode: return "Gửi qua OpenCode"
         case .copyAndActivate(let bid): return bid == nil ? "Chép tin nhắn" : "Chép và mở terminal"
         case .windowless: return "Gửi tin"
@@ -287,7 +328,7 @@ enum AgentTalk {
         "Trên terminal đang có một hộp thoại — trả lời nó ở terminal trước.",
         "Agent đang hỏi bạn một câu có lựa chọn — trả lời ở terminal.",
     ]
-    static let labelKeys: [String] = ["Gửi vào kitty", "Gửi vào tmux", "Gửi qua OpenCode", "Chép tin nhắn", "Chép và mở terminal", "Gửi tin",
+    static let labelKeys: [String] = ["Gửi vào kitty", "Gửi vào tmux", "Gửi vào iTerm2", "Gửi qua OpenCode", "Chép tin nhắn", "Chép và mở terminal", "Gửi tin",
                                       "Chép và mở app"]
     /// Every outcome line `AgentTalkSender` can show (it lives in an AppKit file the test package cannot compile, so the
     /// list is here and a test reads the sender's source to prove nothing it says is missing from it).
@@ -312,6 +353,8 @@ enum AgentTalk {
         "Đã gửi qua OpenCode.",
         "Đã gửi vào kitty.",
         "Đã gửi vào tmux.",
+        "Đã gửi vào iTerm2.",
+        "Phiên iTerm2 không nhận tin — đã chép sẵn để bạn dán (⌘V).",
         "Đã huỷ tin đang chờ.",
         "Đã thay tin đang chờ — sẽ gửi khi phiên rảnh.",
         "Đã chép — trả lời hộp thoại ở terminal trước, rồi dán (⌘V) và bấm Enter.",

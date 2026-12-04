@@ -494,3 +494,215 @@ enum LocalAppUsageRules {
         return DurationParts(hours: hours, minutes: minutes, seconds: secs)
     }
 }
+
+// MARK: - Apple Screen Time & Synced Family/Device Pager Rules
+
+/// Pure rules for on-demand Apple Screen Time (`knowledgeC.db` read-only) aggregation and horizontal
+/// device/family paging on the Dynamic Island. Zero background memory or timers when idle.
+enum ScreenTimeRules {
+    static let sourceModeDefaultsKey = "notch.appUsage.sourceMode"
+
+    enum SourceMode: String, CaseIterable, Equatable, Sendable {
+        case screenTime
+        case localTracker
+    }
+
+    static func parseSourceMode(_ raw: String?) -> SourceMode {
+        raw.flatMap(SourceMode.init(rawValue:)) ?? .screenTime
+    }
+
+    struct RawUsageRow: Equatable, Sendable {
+        var bundleID: String
+        /// Seconds since CoreData reference date (`2001-01-01 00:00:00 UTC`).
+        var startRefSeconds: Double
+        var endRefSeconds: Double
+        /// `nil` or empty = local Mac; non-empty = synced iCloud / Family peer device ID.
+        var deviceID: String?
+        var deviceModel: String?
+    }
+
+    struct DevicePage: Equatable, Identifiable, Sendable {
+        var id: String
+        var title: String
+        var isLocalizedKey: Bool
+        var symbol: String
+        var isLocalMac: Bool
+        var isFamilyPortal: Bool
+        var snapshot: LocalAppUsageRules.DashboardSnapshot
+    }
+
+    static let maxSingleSessionSeconds: TimeInterval = 12 * 3600
+
+    static func deviceDescriptor(deviceID: String?, model: String?) -> (id: String, title: String, isLocalizedKey: Bool, symbol: String, isLocal: Bool) {
+        let cleanID = (deviceID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanID.isEmpty {
+            return ("local", "Máy Mac này", true, "laptopcomputer", true)
+        }
+        let short = String(cleanID.replacingOccurrences(of: "-", with: "").suffix(4)).uppercased()
+        let lowerModel = (model ?? "").lowercased()
+        if lowerModel.contains("iphone") {
+            return ("device:\(cleanID)", "iPhone · \(short)", false, "iphone", false)
+        }
+        if lowerModel.contains("ipad") {
+            return ("device:\(cleanID)", "iPad · \(short)", false, "ipad", false)
+        }
+        if lowerModel.contains("mac") {
+            return ("device:\(cleanID)", "Mac · \(short)", false, "laptopcomputer", false)
+        }
+        if lowerModel.contains("watch") {
+            return ("device:\(cleanID)", "Apple Watch · \(short)", false, "applewatch", false)
+        }
+        return ("device:\(cleanID)", short, false, "iphone", false)
+    }
+
+    private static let knownBundleNames: [String: String] = [
+        "com.apple.mobilesafari": "Safari",
+        "com.apple.safari": "Safari",
+        "com.apple.mobilesms": "Messages",
+        "com.apple.mobilemail": "Mail",
+        "com.apple.mail": "Mail",
+        "com.apple.preferences": "Settings",
+        "com.apple.systempreferences": "System Settings",
+        "com.apple.finder": "Finder",
+        "com.apple.music": "Music",
+        "com.apple.podcasts": "Podcasts",
+        "com.apple.facetime": "FaceTime",
+        "com.apple.mobilenotes": "Notes",
+        "com.apple.notes": "Notes",
+        "com.google.ios.youtube": "YouTube",
+        "com.burbn.instagram": "Instagram",
+        "com.zhiliaoapp.musically": "TikTok",
+        "com.ss.iphone.ugc.aweme": "TikTok",
+        "com.facebook.facebook": "Facebook",
+        "com.facebook.messenger": "Messenger",
+        "ph.telegra.telegraph": "Telegram",
+        "ru.keepcoder.telegram": "Telegram",
+        "com.vng.zalo": "Zalo",
+        "com.zing.zalo": "Zalo",
+        "com.atebits.tweetie2": "X",
+        "com.spotify.client": "Spotify",
+        "com.openai.chat": "ChatGPT",
+        "com.anthropic.claude": "Claude",
+    ]
+
+    static func friendlyAppName(bundleID: String, resolvedName: String?) -> String {
+        if let r = resolvedName?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty {
+            return r
+        }
+        let clean = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let known = knownBundleNames[clean.lowercased()] {
+            return known
+        }
+        if let tail = clean.split(separator: ".").last, !tail.isEmpty {
+            return String(tail)
+        }
+        return clean
+    }
+
+    static func buildDevicePages(
+        from rows: [RawUsageRow],
+        referenceDate: Date,
+        calendar: Calendar,
+        topAppsLimit: Int = 12,
+        appNameResolver: (String) -> String? = { _ in nil }
+    ) -> [DevicePage] {
+        let todayStart = calendar.startOfDay(for: referenceDate)
+        let cutoffStart = calendar.date(byAdding: .day, value: -(LocalAppUsageRules.chartDays - 1), to: todayStart) ?? todayStart
+
+        struct Bucket {
+            var meta: (id: String, title: String, isLocalizedKey: Bool, symbol: String, isLocal: Bool)
+            var store: LocalAppUsageRules.UsageStore
+            var carry: [String: Double]
+        }
+
+        var buckets: [String: Bucket] = [:]
+        let localMeta = deviceDescriptor(deviceID: nil, model: nil)
+        buckets[localMeta.id] = Bucket(meta: localMeta, store: .init(), carry: [:])
+
+        var nameCache: [String: String] = [:]
+        for row in rows {
+            let bid = row.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !bid.isEmpty, row.endRefSeconds > row.startRefSeconds,
+                  row.startRefSeconds.isFinite, row.endRefSeconds.isFinite else { continue }
+            let rawStart = Date(timeIntervalSinceReferenceDate: row.startRefSeconds)
+            let rawEnd = Date(timeIntervalSinceReferenceDate: row.endRefSeconds)
+            let start = max(cutoffStart, rawStart)
+            let end = min(referenceDate, min(rawEnd, rawStart.addingTimeInterval(maxSingleSessionSeconds)))
+            guard end > start else { continue }
+
+            let desc = deviceDescriptor(deviceID: row.deviceID, model: row.deviceModel)
+            if buckets[desc.id] == nil {
+                buckets[desc.id] = Bucket(meta: desc, store: .init(), carry: [:])
+            } else if desc.title.contains("·"), !(buckets[desc.id]?.meta.title.contains("·") ?? true) {
+                buckets[desc.id]?.meta = desc
+            }
+
+            let appName: String
+            if let cached = nameCache[bid] {
+                appName = cached
+            } else {
+                let resolved = friendlyAppName(bundleID: bid, resolvedName: appNameResolver(bid))
+                nameCache[bid] = resolved
+                appName = resolved
+            }
+            let identity = LocalAppUsageRules.normalizeApp(bundleID: bid, localizedName: appName)
+            var b = buckets[desc.id]!
+            LocalAppUsageRules.recordInterval(
+                from: start,
+                to: end,
+                for: identity,
+                calendar: calendar,
+                into: &b.store,
+                fractionalCarry: &b.carry
+            )
+            buckets[desc.id] = b
+        }
+
+        var pages: [DevicePage] = buckets.values.map { b in
+            let snap = LocalAppUsageRules.dashboardSnapshot(
+                from: b.store,
+                referenceDate: referenceDate,
+                calendar: calendar,
+                topAppsLimit: topAppsLimit
+            )
+            return DevicePage(
+                id: b.meta.id,
+                title: b.meta.title,
+                isLocalizedKey: b.meta.isLocalizedKey,
+                symbol: b.meta.symbol,
+                isLocalMac: b.meta.isLocal,
+                isFamilyPortal: false,
+                snapshot: snap
+            )
+        }
+
+        pages.sort { lhs, rhs in
+            if lhs.isLocalMac != rhs.isLocalMac { return lhs.isLocalMac }
+            if lhs.snapshot.todayTotalSeconds != rhs.snapshot.todayTotalSeconds {
+                return lhs.snapshot.todayTotalSeconds > rhs.snapshot.todayTotalSeconds
+            }
+            return lhs.snapshot.sevenDayTotalSeconds > rhs.snapshot.sevenDayTotalSeconds
+        }
+
+        pages.append(DevicePage(
+            id: "family-portal",
+            title: "Gia đình",
+            isLocalizedKey: true,
+            symbol: "person.2.fill",
+            isLocalMac: false,
+            isFamilyPortal: true,
+            snapshot: .empty(referenceDate: referenceDate, calendar: calendar)
+        ))
+
+        return pages
+    }
+
+    static func clampedPageIndex(_ index: Int, pageCount: Int) -> Int {
+        guard pageCount > 0 else { return 0 }
+        return max(0, min(index, pageCount - 1))
+    }
+
+    static func stepPageIndex(_ index: Int, delta: Int, pageCount: Int) -> Int {
+        clampedPageIndex(index + delta, pageCount: pageCount)
+    }
+}

@@ -206,6 +206,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard BrowserWindowController.shared.allowQuit() else { return .terminateCancel }   // XF-T37 L5
         guard BrowserWindowController.shared.confirmQuit() else { return .terminateCancel }
+        guard DeviceHubController.shared.confirmQuitIfTransferring() else { return .terminateCancel }
         guard VocabularyStore.shared.isSaving else { return .terminateNow }
         Task { @MainActor in
             await VocabularyStore.shared.flush()

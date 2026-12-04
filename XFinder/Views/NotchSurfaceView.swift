@@ -1455,6 +1455,7 @@ struct NotchSurfaceView: View {
         case .revealFile: Text(L10n.t("Hiện trong Finder"))
         case .stopDeviceRing: Text(L10n.t("Đã tìm thấy"))
         case .copyOTP: Text(L10n.t("Chép mã"))
+        case .mutePhoneCall: Text(L10n.t("Tắt chuông"))
         }
     }
 

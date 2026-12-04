@@ -43,10 +43,11 @@ enum LiveActivity {
         /// XF-ISLAND 1B — optional hydration reminder actions.
         case hydrateAck
         case hydrateSnooze(minutes: Int)
-        /// DeviceHub live activity actions (reveal received file, stop Find ring, copy 2FA OTP).
+        /// DeviceHub live activity actions (reveal received file, stop Find ring, copy 2FA OTP, mute incoming call).
         case revealFile(URL)
         case stopDeviceRing
         case copyOTP(String)
+        case mutePhoneCall(peerID: String, callID: String)
     }
 
     // MARK: Power

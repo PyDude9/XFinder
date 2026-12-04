@@ -27,6 +27,9 @@ private func crewSendSummary(_ p: AgentSession.PendingPermission) -> String? {
 struct NotchAgentsPage: View {
     var model: NotchSurfaceModel
     @State private var filterAgent: AgentKind? = nil
+    @State private var frozenRowIDs: [String]? = nil
+    @State private var gitBranchByCwd: [String: String] = [:]
+    @State private var installedEditors: [AgentHostApps.EditorAppSpec] = []
     @Environment(\.notchAccent) private var accent
 
     private static let m = NotchSurfaceLayout.Metrics.standard
@@ -70,6 +73,26 @@ struct NotchAgentsPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            installedEditors = AgentSessionMonitor.installedEditors()
+            refreshGitBranches()
+        }
+        .onChange(of: model.agents.map(\.listID)) {
+            refreshGitBranches()
+        }
+    }
+
+    private func refreshGitBranches() {
+        var next = gitBranchByCwd
+        for s in model.agents {
+            guard let cwd = s.cwd, !cwd.isEmpty, next[cwd] == nil else { continue }
+            if let branch = AgentSessionRules.gitHeadBranch(atCwd: cwd) {
+                next[cwd] = branch
+            }
+        }
+        if next != gitBranchByCwd {
+            gitBranchByCwd = next
+        }
     }
 
     // MARK: - Header: state tally + per-agent filter pills + usage readout + "+" new windowless session
@@ -193,9 +216,10 @@ struct NotchAgentsPage: View {
 
     @ViewBuilder private var rows: some View {
         let activeFilter = (filterAgent != nil && activeAgentKinds.contains(filterAgent!)) ? filterAgent : nil
-        let ungrouped = model.agents.filter { s in
+        let ungroupedRaw = model.agents.filter { s in
             CrewManager.shared.membership(of: s.id) == nil && (activeFilter == nil || s.agent == activeFilter)
         }
+        let ungrouped = AgentSessionRules.hoverFrozenOrder(current: ungroupedRaw, frozenIDs: frozenRowIDs)
         let visibleCrews = activeFilter == nil ? crews : []
         if visibleCrews.isEmpty && ungrouped.isEmpty {
             emptyState
@@ -207,9 +231,18 @@ struct NotchAgentsPage: View {
                         CrewRow(crew: crew, agents: model.agents)
                     }
                     ForEach(visible, id: \.listID) { s in
-                        AgentRow(session: s, accent: accent, model: model)
+                        AgentRow(
+                            session: s,
+                            accent: accent,
+                            model: model,
+                            gitBranch: s.cwd.flatMap { gitBranchByCwd[$0] },
+                            installedEditors: installedEditors
+                        )
                     }
                 }
+            }
+            .onHover { hovering in
+                frozenRowIDs = hovering ? visible.map(\.listID) : nil
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -284,6 +317,8 @@ private struct AgentRow: View {
     let session: AgentSession
     let accent: Color
     var model: NotchSurfaceModel
+    var gitBranch: String? = nil
+    var installedEditors: [AgentHostApps.EditorAppSpec] = []
 
     private static let m = NotchSurfaceLayout.Metrics.standard
 
@@ -323,6 +358,24 @@ private struct AgentRow: View {
             Text(session.displayName)
                 .font(XFinderTokens.Font.row).foregroundColor(.white).lineLimit(1).truncationMode(.tail)
                 .frame(minWidth: 0, alignment: .leading).layoutPriority(-1)       // OpenCode titles can be long
+            if let branch = gitBranch, !branch.isEmpty {
+                Text(branch)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.white.opacity(0.07)))
+                    .layoutPriority(-2)
+            }
+            if let shortModel = AgentSessionRules.shortModelName(session.model), session.agent != .ollama {
+                Text(shortModel)
+                    .font(.system(size: 9.5, weight: .regular))
+                    .foregroundColor(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.white.opacity(0.06)))
+                    .layoutPriority(-2)
+            }
             // P7a: a session XFinder itself is running, with no terminal — a small glyph says so. Once the process has
             // ended the wording must not say XFinder is still running it (review).
             if session.terminal.windowless {
@@ -365,6 +418,28 @@ private struct AgentRow: View {
                 .foregroundColor(.white.opacity(0.55))
                 .help(L10n.t("Nhắn phiên này"))
                 .accessibilityLabel(L10n.t("Nhắn phiên này"))
+            }
+            if let cwd = session.cwd, !cwd.isEmpty {
+                Menu {
+                    ForEach(installedEditors, id: \.bundleID) { ed in
+                        Button(ed.displayName) {
+                            _ = AgentSessionMonitor.openFolder(cwd, withEditorBundleID: ed.bundleID)
+                        }
+                    }
+                    if !installedEditors.isEmpty { Divider() }
+                    Button("Finder") {
+                        _ = AgentSessionMonitor.openFolder(cwd, withEditorBundleID: nil)
+                    }
+                } label: {
+                    Image(systemName: "folder")
+                        .accessibilityLabel(L10n.t("Mở thư mục trong trình sửa mã"))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .foregroundColor(.white.opacity(0.45))
+                .help(L10n.t("Mở thư mục trong trình sửa mã"))
+                .accessibilityLabel(L10n.t("Mở thư mục trong trình sửa mã"))
             }
             // P9 — hand the session over to another agent (Notch Crew's "Hand off"); an ended session can be handed on too.
             Menu {
@@ -425,6 +500,9 @@ private struct AgentRow: View {
     @ViewBuilder private var line2: some View {
         if case .waitingForPermission(let p) = session.status {
             permissionLine(p)
+        } else if session.questionPending {
+            questionLine
+                .padding(.leading, line2LeadingIndent)
         } else if model.agentReplyQueued.contains(session.listID) {
             queuedLine
                 .padding(.leading, line2LeadingIndent)
@@ -437,6 +515,33 @@ private struct AgentRow: View {
                 .lineLimit(1).truncationMode(.tail)
                 .padding(.leading, line2LeadingIndent)
         }
+    }
+
+    private var questionLine: some View {
+        HStack(spacing: XFinderTokens.Space.tight) {
+            Image(systemName: "questionmark.bubble.fill")
+                .font(.system(size: 10))
+                .foregroundColor(.orange)
+            Text(questionDisplayText)
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.white.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            if session.terminal.bundleID != nil {
+                Button(L10n.t("Trả lời")) {
+                    NotchSurfaceController.shared.openAgentTerminal(session)
+                }
+                .buttonStyle(NotchPillButtonStyle(primary: true))
+            }
+        }
+    }
+
+    private var questionDisplayText: String {
+        if !session.questionOptions.isEmpty {
+            return session.questionOptions.joined(separator: " / ")
+        }
+        return session.lastPrompt ?? L10n.t("Đang chờ bạn chọn câu trả lời")
     }
 
     private var queuedLine: some View {
@@ -508,10 +613,19 @@ private struct AgentRow: View {
                 NotchSurfaceController.shared.answerAgent(p, of: session, allow: false)
             }
             .buttonStyle(NotchPillButtonStyle(primary: false))
+            if session.agent.usesHookScript && risk?.level != .high {
+                Button(L10n.t("Luôn")) {
+                    NotchSurfaceController.shared.answerAgent(p, of: session, allow: true, alwaysInSession: true)
+                }
+                .buttonStyle(NotchPillButtonStyle(primary: false))
+                .help(L10n.t("Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)"))
+                .accessibilityLabel(L10n.t("Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)"))
+            }
             Button(L10n.t("Cho phép")) {
                 NotchSurfaceController.shared.answerAgent(p, of: session, allow: true)
             }
             .buttonStyle(NotchPillButtonStyle(primary: true))
+            .help("↩")
         }
     }
 

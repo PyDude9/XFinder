@@ -7,8 +7,10 @@ import CryptoKit
 /// wire field tag, clipboard echo guard, path sanitizer, and reconnect schedule alongside `cargo test`.
 enum DeviceHubRules {
     static let enabledKey = "deviceHub.enabled"
+    static let localSendEnabledKey = "deviceHub.localSendEnabled"
     static let defaultOn = false
     static let defaultTCPPort: UInt16 = 47640
+    static let localSendPort: UInt16 = 53317
     static let fallbackTCPPorts: [UInt16] = [47642, 47643, 47644, 47645, 47646, 47647, 47648, 47649]
     static let udpAnnouncePort: UInt16 = 47641
     static let multicastAddress = "239.255.70.84"
@@ -863,5 +865,163 @@ enum FerretProto {
             }
             return m
         }
+    }
+}
+
+// MARK: - LocalSend v2.1 HTTP LAN Receiver Interop Rules (Zero Dependencies)
+
+enum LocalSendInteropRules {
+    static let maxHeaderBytes = 16_384
+    static let maxJSONBodyBytes = 262_144
+    static let diskReserveBytes: UInt64 = 67_108_864 // 64 MiB
+
+    static func hasSufficientDiskSpace(requiredBytes: UInt64, availableBytes: UInt64, reserveBytes: UInt64 = diskReserveBytes) -> Bool {
+        let (sum, overflow) = requiredBytes.addingReportingOverflow(reserveBytes)
+        if overflow { return false }
+        return sum <= availableBytes
+    }
+
+    /// Accepts only RFC1918 IPv4, link-local, loopback, or IPv6 ULA/link-local addresses (never public WAN).
+    static func isPrivateLANHost(_ rawHost: String) -> Bool {
+        var host = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let pct = host.firstIndex(of: "%") {
+            host = String(host[..<pct])
+        }
+        if host.hasPrefix("[") && host.hasSuffix("]") && host.count >= 2 {
+            host = String(host.dropFirst().dropLast())
+        }
+        if host.hasPrefix("::ffff:") {
+            host = String(host.dropFirst("::ffff:".count))
+        }
+        if host == "127.0.0.1" || host == "::1" || host == "localhost" {
+            return true
+        }
+        let v4Parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        if v4Parts.count == 4, let a = UInt8(v4Parts[0]), let b = UInt8(v4Parts[1]),
+           UInt8(v4Parts[2]) != nil, UInt8(v4Parts[3]) != nil {
+            if a == 10 { return true }
+            if a == 172 && (16...31).contains(b) { return true }
+            if a == 192 && b == 168 { return true }
+            if a == 169 && b == 254 { return true }
+            if a == 127 { return true }
+            return false
+        }
+        if host.contains(":") {
+            if host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") {
+                return true
+            }
+        }
+        return false
+    }
+
+    struct PrepareFileEntry: Equatable, Sendable {
+        var id: String
+        var fileName: String
+        var size: UInt64
+        var fileType: String
+        var preview: String?
+    }
+
+    struct PrepareUploadRequest: Equatable, Sendable {
+        var senderAlias: String
+        var files: [PrepareFileEntry]
+    }
+
+    static func buildInfoJSON(alias: String, deviceModel: String, fingerprint: String, port: UInt16) -> Data {
+        let obj: [String: Any] = [
+            "alias": alias,
+            "version": "2.1",
+            "deviceModel": deviceModel,
+            "deviceType": "desktop",
+            "fingerprint": fingerprint,
+            "port": Int(port),
+            "protocol": "http",
+            "download": false,
+        ]
+        return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    static func parsePrepareUpload(_ body: Data) -> PrepareUploadRequest? {
+        guard !body.isEmpty, body.count <= maxJSONBodyBytes,
+              let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let filesDict = root["files"] as? [String: [String: Any]], !filesDict.isEmpty else {
+            return nil
+        }
+        let info = root["info"] as? [String: Any]
+        let alias = (info?["alias"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sender = (alias?.isEmpty == false) ? alias! : "LocalSend"
+
+        var parsedFiles: [PrepareFileEntry] = []
+        for (key, item) in filesDict.sorted(by: { $0.key < $1.key }) {
+            let id = (item["id"] as? String) ?? key
+            guard let name = item["fileName"] as? String, !name.isEmpty, !id.isEmpty else { return nil }
+            let rawSize = (item["size"] as? NSNumber)?.int64Value ?? -1
+            guard rawSize >= 0 else { return nil }
+            let ftype = (item["fileType"] as? String) ?? "application/octet-stream"
+            let preview = item["preview"] as? String
+            parsedFiles.append(PrepareFileEntry(
+                id: id,
+                fileName: name,
+                size: UInt64(rawSize),
+                fileType: ftype,
+                preview: preview
+            ))
+        }
+        return PrepareUploadRequest(senderAlias: sender, files: parsedFiles)
+    }
+
+    static func buildPrepareUploadResponse(sessionID: String, tokensByFileID: [String: String]) -> Data {
+        let obj: [String: Any] = [
+            "sessionId": sessionID,
+            "files": tokensByFileID,
+        ]
+        return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    struct ParsedHTTPHead: Equatable, Sendable {
+        var method: String
+        var path: String
+        var query: [String: String]
+        var contentLength: Int
+        var bodyStartOffset: Int
+    }
+
+    /// Parses an HTTP/1.x request head once `\r\n\r\n` has arrived. Returns `nil` if incomplete or malformed.
+    static func parseHTTPRequestHead(_ buffer: Data) -> ParsedHTTPHead? {
+        let delimiter = Data([0x0D, 0x0A, 0x0D, 0x0A])
+        let searchSlice = buffer.prefix(maxHeaderBytes)
+        guard let range = searchSlice.range(of: delimiter) else { return nil }
+        let headData = buffer[buffer.startIndex..<range.lowerBound]
+        guard let headText = String(data: headData, encoding: .utf8) else { return nil }
+        let lines = headText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return nil }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        let method = String(parts[0]).uppercased()
+        let rawTarget = String(parts[1])
+
+        var contentLength = 0
+        for headerLine in lines.dropFirst() {
+            guard let colon = headerLine.firstIndex(of: ":") else { continue }
+            let k = headerLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let v = headerLine[headerLine.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if k == "content-length", let len = Int(v), len >= 0 {
+                contentLength = len
+            }
+        }
+
+        let comps = URLComponents(string: "http://localhost" + (rawTarget.hasPrefix("/") ? rawTarget : "/" + rawTarget))
+        let cleanPath = comps?.path ?? rawTarget
+        var query: [String: String] = [:]
+        for item in comps?.queryItems ?? [] {
+            if let val = item.value { query[item.name] = val }
+        }
+        return ParsedHTTPHead(
+            method: method,
+            path: cleanPath,
+            query: query,
+            contentLength: contentLength,
+            bodyStartOffset: range.upperBound - buffer.startIndex
+        )
     }
 }

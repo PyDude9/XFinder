@@ -113,6 +113,17 @@ final class DeviceHubController {
     private var addingDeviceWindowOpen = false
     private var quickSendUndoTasks: [UUID: Task<Void, Never>] = [:]
     private(set) var pendingQuickSendUndo: (id: UUID, peerName: String, fileCount: Int)?
+    private var pausedMediaForIncomingCall = false
+    private var localSendListener: NWListener?
+    private struct LocalSendSessionState {
+        var senderAlias: String
+        var filesByID: [String: LocalSendInteropRules.PrepareFileEntry]
+        var tokensByFileID: [String: String]
+        var receivedFileIDs: Set<String>
+        var lastURL: URL?
+        var createdAt: Date
+    }
+    private var localSendSessions: [String: LocalSendSessionState] = [:]
 
     private init() {
         wireDiscoveryCallbacks()
@@ -133,12 +144,33 @@ final class DeviceHubController {
         UserDefaults.standard.object(forKey: "deviceHub.sharePairings") as? Bool ?? true
     }
 
+    var localSendEnabled: Bool {
+        UserDefaults.standard.object(forKey: "deviceHub.localSendEnabled") as? Bool ?? true
+    }
+
+    var hasActiveTransfer: Bool {
+        !inboundReceiveHandles.isEmpty || !pendingOutboundOffers.isEmpty || !localSendSessions.isEmpty
+    }
+
+    func confirmQuitIfTransferring() -> Bool {
+        pruneExpiredLocalSendSessions()
+        guard hasActiveTransfer else { return true }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.t("Đang truyền tệp qua Liên kết thiết bị")
+        alert.informativeText = L10n.t("Thoát XFinder lúc này sẽ làm gián đoạn tệp đang gửi hoặc nhận.")
+        alert.addButton(withTitle: L10n.t("Chờ truyền xong"))
+        alert.addButton(withTitle: L10n.t("Dừng và thoát"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     func applySettings() {
         let id = store.ensureLoaded()
         localDeviceID = id.deviceID
         pairedDevices = store.peers
         if isEnabled {
             startIfNeeded()
+            syncLocalSendReceiver()
         } else {
             shutdown(reason: 1) // GOODBYE_REASON_SHUTDOWN
         }
@@ -174,6 +206,7 @@ final class DeviceHubController {
             self.dialKnownPeers()
         }
         startPingKeepalive()
+        syncLocalSendReceiver()
     }
 
     func shutdownForQuit() {
@@ -197,6 +230,10 @@ final class DeviceHubController {
             s.sendGoodbyeAndClose(reason: reason)
         }
         discovery.stop()
+        stopLocalSendReceiver()
+        if pausedMediaForIncomingCall {
+            pausedMediaForIncomingCall = false
+        }
         listeningPort = 0
         isRunning = false
     }
@@ -1423,6 +1460,7 @@ final class DeviceHubController {
 
     private func handleInboundCallUpdate(peer: DeviceKeychainStore.PairedDeviceRecord, payload: Data) {
         var r = FerretProto.Reader(payload)
+        var callID = ""
         var caller = ""
         var state: UInt32 = 0
         while let (f, wt) = r.readTag() {
@@ -1432,6 +1470,7 @@ final class DeviceHubController {
                 var name = ""
                 while let (cf, cwt) = cr.readTag() {
                     switch (cf, cwt) {
+                    case (1, 2): if let s = cr.readString() { callID = s }
                     case (2, 2): if let s = cr.readString() { number = s }
                     case (3, 2): if let s = cr.readString() { name = s }
                     case (6, 0): if let v = cr.readVarint() { state = UInt32(truncatingIfNeeded: v) }
@@ -1441,15 +1480,34 @@ final class DeviceHubController {
                 caller = name.isEmpty ? (number.isEmpty ? peer.name : number) : name
             } else { _ = r.skip(wire: wt) }
         }
-        guard state == 1 else { return } // RINGING
-        NotchSurfaceController.shared.present(LiveActivity.Item(
-            kind: .deviceHub,
-            symbol: "phone.down.waves.left.and.right",
-            titleKey: "Cuộc gọi đến trên điện thoại",
-            detail: caller,
-            tint: .good,
-            duration: 12
-        ))
+        if state == 1 { // RINGING
+            if NowPlayingMonitor.shared.liveSnapshot?.playing == true {
+                _ = NowPlayingMonitor.shared.send(.pause)
+                pausedMediaForIncomingCall = true
+            }
+            NotchSurfaceController.shared.present(LiveActivity.Item(
+                kind: .deviceHub,
+                symbol: "phone.down.waves.left.and.right",
+                titleKey: "Cuộc gọi đến trên điện thoại",
+                detail: caller,
+                tint: .good,
+                duration: 12,
+                buttons: [.mutePhoneCall(peerID: peer.id, callID: callID)]
+            ))
+        } else if state == 0 || state == 3 || state == 4 {
+            if pausedMediaForIncomingCall {
+                pausedMediaForIncomingCall = false
+                _ = NowPlayingMonitor.shared.send(.play)
+            }
+        }
+    }
+
+    func muteIncomingPhoneCall(peerID: String, callID: String) {
+        guard let session = trustedSessionByDeviceID[peerID] else { return }
+        var w = FerretProto.Writer()
+        if !callID.isEmpty { w.writeString(1, callID) }
+        w.writeUInt32(2, 3) // CALL_ACTION_SILENCE_RINGER
+        _ = session.sendEnvelope(feature: "calls", type: "ferret.calls.v1.CallAction", payload: w.data)
     }
 
     private func handleInboundComputerAction(session: DeviceSession, peer: DeviceKeychainStore.PairedDeviceRecord, env: FerretProto.Envelope) {
@@ -1576,5 +1634,350 @@ final class DeviceHubController {
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         proc.arguments = ["sleepnow"]
         try? proc.run()
+    }
+
+    // MARK: - LocalSend v2.1 HTTP LAN Receiver (`53317/tcp`, Active Only When Enabled)
+
+    private func syncLocalSendReceiver() {
+        guard isEnabled && localSendEnabled else {
+            stopLocalSendReceiver()
+            return
+        }
+        guard localSendListener == nil else { return }
+        guard let port = NWEndpoint.Port(rawValue: DeviceHubRules.localSendPort),
+              let listener = try? NWListener(using: .tcp, on: port) else { return }
+        listener.service = NWListener.Service(name: Self.localComputerName(), type: "_localsend._tcp")
+        listener.newConnectionHandler = { [weak self] conn in
+            Task { @MainActor [weak self] in
+                self?.acceptLocalSendConnection(conn)
+            }
+        }
+        listener.stateUpdateHandler = { [weak self] st in
+            if case .failed = st {
+                Task { @MainActor [weak self] in self?.stopLocalSendReceiver() }
+            }
+        }
+        listener.start(queue: .global(qos: .userInitiated))
+        localSendListener = listener
+    }
+
+    private func stopLocalSendReceiver() {
+        localSendListener?.cancel()
+        localSendListener = nil
+        localSendSessions.removeAll()
+    }
+
+    private func pruneExpiredLocalSendSessions() {
+        let now = Date()
+        localSendSessions = localSendSessions.filter { now.timeIntervalSince($0.value.createdAt) < 600 }
+    }
+
+    private func acceptLocalSendConnection(_ conn: NWConnection) {
+        let remoteHost: String = {
+            if case .hostPort(let host, _) = conn.endpoint {
+                return "\(host)"
+            }
+            return ""
+        }()
+        guard LocalSendInteropRules.isPrivateLANHost(remoteHost) else {
+            conn.cancel()
+            return
+        }
+        conn.start(queue: .global(qos: .userInitiated))
+        readLocalSendHead(conn: conn, buffer: Data())
+    }
+
+    nonisolated private func readLocalSendHead(conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] chunk, _, isComplete, err in
+            guard let self else { conn.cancel(); return }
+            if err != nil { conn.cancel(); return }
+            var acc = buffer
+            if let chunk, !chunk.isEmpty { acc.append(chunk) }
+            if let head = LocalSendInteropRules.parseHTTPRequestHead(acc) {
+                let initialBody = acc.count > head.bodyStartOffset
+                    ? Data(acc[(acc.startIndex + head.bodyStartOffset)...])
+                    : Data()
+                Task { @MainActor [weak self] in
+                    self?.routeLocalSendRequest(conn: conn, head: head, initialBody: initialBody)
+                }
+                return
+            }
+            if acc.count > LocalSendInteropRules.maxHeaderBytes || isComplete {
+                conn.cancel()
+                return
+            }
+            self.readLocalSendHead(conn: conn, buffer: acc)
+        }
+    }
+
+    private func routeLocalSendRequest(
+        conn: NWConnection,
+        head: LocalSendInteropRules.ParsedHTTPHead,
+        initialBody: Data
+    ) {
+        pruneExpiredLocalSendSessions()
+        switch (head.method, head.path) {
+        case ("GET", "/api/localsend/v2/info"), ("GET", "/api/localsend/v1/info"):
+            let body = LocalSendInteropRules.buildInfoJSON(
+                alias: Self.localComputerName(),
+                deviceModel: "Mac",
+                fingerprint: localDeviceID.isEmpty ? "xfinder" : localDeviceID,
+                port: DeviceHubRules.localSendPort
+            )
+            Self.sendHTTPResponse(conn: conn, status: "200 OK", contentType: "application/json", body: body)
+
+        case ("POST", "/api/localsend/v2/prepare-upload"):
+            guard head.contentLength <= LocalSendInteropRules.maxJSONBodyBytes else {
+                Self.sendHTTPResponse(conn: conn, status: "413 Payload Too Large")
+                return
+            }
+            Self.collectSmallBody(conn: conn, initial: initialBody, expected: head.contentLength) { [weak self] fullBody in
+                guard let self, let body = fullBody, let req = LocalSendInteropRules.parsePrepareUpload(body) else {
+                    Self.sendHTTPResponse(conn: conn, status: "400 Bad Request")
+                    return
+                }
+                Task { @MainActor [weak self] in
+                    self?.handleLocalSendPrepareUpload(conn: conn, req: req)
+                }
+            }
+
+        case ("POST", "/api/localsend/v2/upload"):
+            guard let sid = head.query["sessionId"],
+                  let fid = head.query["fileId"],
+                  let tok = head.query["token"],
+                  let state = localSendSessions[sid],
+                  state.tokensByFileID[fid] == tok,
+                  let entry = state.filesByID[fid] else {
+                Self.sendHTTPResponse(conn: conn, status: "403 Forbidden")
+                return
+            }
+            streamLocalSendUploadToDisk(
+                conn: conn,
+                sessionID: sid,
+                entry: entry,
+                contentLength: head.contentLength,
+                initialBody: initialBody
+            )
+
+        case ("POST", "/api/localsend/v2/cancel"):
+            if let sid = head.query["sessionId"] {
+                localSendSessions.removeValue(forKey: sid)
+            }
+            Self.sendHTTPResponse(conn: conn, status: "200 OK")
+
+        default:
+            Self.sendHTTPResponse(conn: conn, status: "404 Not Found")
+        }
+    }
+
+    private func handleLocalSendPrepareUpload(conn: NWConnection, req: LocalSendInteropRules.PrepareUploadRequest) {
+        let destRoot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/XFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: destRoot, withIntermediateDirectories: true)
+
+        for f in req.files {
+            if DeviceHubRustBridge.sanitizeDropRelativePath(folder: "", filename: f.fileName) == nil {
+                Self.sendHTTPResponse(conn: conn, status: "400 Bad Request")
+                return
+            }
+        }
+
+        // Single text-only message support (`fileType == "text/plain"` with inline `preview`)
+        if req.files.count == 1, req.files[0].fileType == "text/plain", let text = req.files[0].preview, !text.isEmpty {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            Self.sendHTTPResponse(conn: conn, status: "204 No Content")
+            return
+        }
+
+        let totalNeeded = req.files.reduce(UInt64(0)) { $0 + $1.size }
+        let freeBytes = UInt64((try? destRoot.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? Int64.max)
+        guard LocalSendInteropRules.hasSufficientDiskSpace(requiredBytes: totalNeeded, availableBytes: freeBytes) else {
+            Self.sendHTTPResponse(conn: conn, status: "507 Insufficient Storage")
+            return
+        }
+
+        let sessionID = UUID().uuidString.lowercased()
+        var filesByID: [String: LocalSendInteropRules.PrepareFileEntry] = [:]
+        var tokensByFileID: [String: String] = [:]
+        for f in req.files {
+            filesByID[f.id] = f
+            tokensByFileID[f.id] = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        }
+        localSendSessions[sessionID] = LocalSendSessionState(
+            senderAlias: req.senderAlias,
+            filesByID: filesByID,
+            tokensByFileID: tokensByFileID,
+            receivedFileIDs: [],
+            lastURL: nil,
+            createdAt: Date()
+        )
+        let title = req.files.count == 1 ? req.files[0].fileName : "\(req.files.count)\(L10n.t(" tệp"))"
+        upsertTransfer(TransferProgressItem(
+            id: sessionID,
+            peerName: req.senderAlias,
+            isOutbound: false,
+            title: title,
+            bytesDone: 0,
+            bytesTotal: totalNeeded,
+            completedURL: nil,
+            errorText: nil
+        ))
+        let resp = LocalSendInteropRules.buildPrepareUploadResponse(sessionID: sessionID, tokensByFileID: tokensByFileID)
+        Self.sendHTTPResponse(conn: conn, status: "200 OK", contentType: "application/json", body: resp)
+    }
+
+    private func streamLocalSendUploadToDisk(
+        conn: NWConnection,
+        sessionID: String,
+        entry: LocalSendInteropRules.PrepareFileEntry,
+        contentLength: Int,
+        initialBody: Data
+    ) {
+        let destRoot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/XFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: destRoot, withIntermediateDirectories: true)
+        guard let cleanName = DeviceHubRustBridge.sanitizeDropRelativePath(folder: "", filename: entry.fileName) else {
+            Self.sendHTTPResponse(conn: conn, status: "400 Bad Request")
+            return
+        }
+        let safeName = DeviceHubRules.uniqueFileName((cleanName as NSString).lastPathComponent) { cand in
+            FileManager.default.fileExists(atPath: destRoot.appendingPathComponent(cand).path)
+        }
+        let finalURL = destRoot.appendingPathComponent(safeName)
+        FileManager.default.createFile(atPath: finalURL.path, contents: nil)
+        guard let handle = try? FileHandle(forWritingTo: finalURL) else {
+            Self.sendHTTPResponse(conn: conn, status: "500 Internal Server Error")
+            return
+        }
+
+        let targetBytes = contentLength > 0 ? contentLength : Int(min(entry.size, UInt64(Int.max)))
+        var written = 0
+        if !initialBody.isEmpty {
+            let slice = initialBody.prefix(max(0, targetBytes))
+            try? handle.write(contentsOf: slice)
+            written += slice.count
+            if let idx = transfers.firstIndex(where: { $0.id == sessionID }) {
+                transfers[idx].bytesDone += UInt64(slice.count)
+            }
+        }
+        if written >= targetBytes {
+            try? handle.close()
+            finishLocalSendFile(conn: conn, sessionID: sessionID, fileID: entry.id, savedURL: finalURL)
+            return
+        }
+        Self.pumpUploadStream(conn: conn, handle: handle, remaining: targetBytes - written, onChunk: { [weak self] n in
+            Task { @MainActor [weak self] in
+                if let self, let idx = self.transfers.firstIndex(where: { $0.id == sessionID }) {
+                    self.transfers[idx].bytesDone += UInt64(n)
+                }
+            }
+        }, onDone: { [weak self] ok in
+            try? handle.close()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if ok {
+                    self.finishLocalSendFile(conn: conn, sessionID: sessionID, fileID: entry.id, savedURL: finalURL)
+                } else {
+                    try? FileManager.default.removeItem(at: finalURL)
+                    conn.cancel()
+                }
+            }
+        })
+    }
+
+    private func finishLocalSendFile(conn: NWConnection, sessionID: String, fileID: String, savedURL: URL) {
+        Self.sendHTTPResponse(conn: conn, status: "200 OK")
+        guard var st = localSendSessions[sessionID] else { return }
+        st.receivedFileIDs.insert(fileID)
+        st.lastURL = savedURL
+        if st.receivedFileIDs.count >= st.filesByID.count {
+            if let idx = transfers.firstIndex(where: { $0.id == sessionID }) {
+                transfers[idx].bytesDone = transfers[idx].bytesTotal
+                transfers[idx].completedURL = savedURL
+            }
+            NotchSurfaceController.shared.present(LiveActivity.Item(
+                kind: .deviceHub,
+                symbol: "arrow.down.doc.fill",
+                titleKey: "Đã nhận tệp qua LocalSend",
+                detail: st.senderAlias,
+                tint: .good,
+                duration: 4,
+                buttons: [.revealFile(savedURL)]
+            ))
+            localSendSessions.removeValue(forKey: sessionID)
+        } else {
+            localSendSessions[sessionID] = st
+        }
+    }
+
+    nonisolated private static func collectSmallBody(
+        conn: NWConnection,
+        initial: Data,
+        expected: Int,
+        completion: @escaping @Sendable (Data?) -> Void
+    ) {
+        if initial.count >= expected {
+            completion(Data(initial.prefix(expected)))
+            return
+        }
+        conn.receive(minimumIncompleteLength: 1, maximumLength: max(1, expected - initial.count)) { chunk, _, isComplete, err in
+            if err != nil { completion(nil); return }
+            var acc = initial
+            if let chunk, !chunk.isEmpty { acc.append(chunk) }
+            if acc.count >= expected || isComplete {
+                completion(acc.count >= expected ? Data(acc.prefix(expected)) : acc)
+            } else {
+                collectSmallBody(conn: conn, initial: acc, expected: expected, completion: completion)
+            }
+        }
+    }
+
+    nonisolated private static func pumpUploadStream(
+        conn: NWConnection,
+        handle: FileHandle,
+        remaining: Int,
+        onChunk: @escaping @Sendable (Int) -> Void,
+        onDone: @escaping @Sendable (Bool) -> Void
+    ) {
+        if remaining <= 0 { onDone(true); return }
+        conn.receive(minimumIncompleteLength: 1, maximumLength: min(262_144, remaining)) { chunk, _, isComplete, err in
+            if err != nil { onDone(false); return }
+            if let chunk, !chunk.isEmpty {
+                do {
+                    try handle.write(contentsOf: chunk)
+                } catch {
+                    onDone(false)
+                    return
+                }
+                onChunk(chunk.count)
+                let nextRem = remaining - chunk.count
+                if nextRem <= 0 {
+                    onDone(true)
+                    return
+                }
+                if isComplete {
+                    onDone(false)
+                    return
+                }
+                pumpUploadStream(conn: conn, handle: handle, remaining: nextRem, onChunk: onChunk, onDone: onDone)
+            } else if isComplete {
+                onDone(remaining <= 0)
+            } else {
+                pumpUploadStream(conn: conn, handle: handle, remaining: remaining, onChunk: onChunk, onDone: onDone)
+            }
+        }
+    }
+
+    nonisolated private static func sendHTTPResponse(
+        conn: NWConnection,
+        status: String,
+        contentType: String = "text/plain; charset=utf-8",
+        body: Data = Data()
+    ) {
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        var packet = Data(header.utf8)
+        packet.append(body)
+        conn.send(content: packet, completion: .contentProcessed { _ in
+            conn.cancel()
+        })
     }
 }

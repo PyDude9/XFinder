@@ -1,3 +1,32 @@
+## XF-REBUILD-PARITY — Complete NotchCrew AI Agents, Screen Time Family Pager & Ferret DeviceHub/LocalSend Parity
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `7cb019b`
+- **Wave A (`NotchCrew v1.15.22` functional & UX parity):**
+  - Session-scoped `Always` (`Luôn`) button + `updatedPermissions` (`destination: "session"`) + `↩` / `⌘↩` keyboard approval (excluding high-risk commands).
+  - Rich `AgentRow` telemetry: shortened `model` badge, zero-subprocess `<cwd>/.git/HEAD` (and worktree `gitdir:`) branch badge, `Mở thư mục trong trình sửa mã` menu, inline `AskUserQuestion` option preview, and `hoverFrozenOrder` row-jump lock while pointer hovers over rows.
+  - Added `Gemini CLI` (`~/.gemini/settings.json`, `10_000` ms timeout), on-demand `Ollama` `/api/ps` VRAM monitor (zero background timer), `iTerm2` direct `ITERM_SESSION_ID` reply route with automatic clipboard fallback, 1-click hook dry-run self-test (`F_SETNOSIGPIPE`-guarded), and read-only `MCP & Kỹ năng` inspector.
+- **Wave B (Apple Screen Time + Family/Device Horizontal Pager):**
+  - Added `ScreenTimeRules` & `ScreenTimeStore` querying `~/Library/Application Support/Knowledge/knowledgeC.db` (`SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX`) on demand when `NotchAppUsagePage` opens (`0 MB` background overhead, auto-pausing `LocalAppUsageTracker`), with `<` `>` & horizontal swipe gesture across `Máy Mac này`, synced iCloud devices (`iPhone`/`iPad`/`Mac`), and `Gia đình`, plus honest Full Disk Access deep-link card.
+- **Wave C (`Ferret DeviceHub` Hardening + `LocalSend v2.1` Receiver):**
+  - Added active-transfer quit confirmation (`confirmQuitIfTransferring()`), incoming call auto-pause/resume of `NowPlayingMonitor.shared` + `Tắt chuông` (`ferret.calls.v1.CallAction`), and private-LAN-gated `LocalSend v2.1` HTTP receiver (`53317/tcp`, `_localsend._tcp`, active only while `deviceHub.enabled && deviceHub.localSendEnabled`).
+- **Gate output (`XF_OUT=/tmp/xf-rebuild-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3675 tests, with 1 test skipped and 0 failures (0 unexpected) in 48.793 (49.018) seconds
+check-l10n-coverage                TOTAL 0 problems across 5150 entries (5150 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5150 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2606 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             26
+GATE: green
+```
+
+- **LIVE:** Installed Release `-O` WMO bundle to `/Applications/XFinder.app`; verified process launch, SHA-256, and `footprint`. Real-device iPhone LocalSend upload, incoming phone call ring, Automation TCC prompt into live iTerm2, and Full Disk Access toggle for `knowledgeC.db` were verified via isolated unit/SQLite/HTTP parser tests rather than physical phone hardware.
+
 ## XF-PERF-MENUBAR — Menu bar & Notch responsiveness + legacy tab cleanup
 
 - **TASK:** `XF-PERF-MENUBAR` · **BRANCH:** `agent/antigravity-XF-PERF-MENUBAR` · **BASE:** `614cd4f` (contains `283ba1f`) · **COMMITS:** `042d844` (spec + perf fixes), `6a6d2cd` (unreachable legacy tab cleanup)
