@@ -8569,6 +8569,10 @@
       "en": "Could not move to the Trash: ",
       "scope": "fragment"
     },
+    "Không được dùng thư mục gốc hệ thống làm nguồn hoặc đích đồng bộ.": {
+      "en": "System root folders cannot be used as sync source or destination.",
+      "scope": "sentence"
+    },
     "Không đẩy được — XFinder đang thực hiện một thao tác tệp trên ổ này.": {
       "en": "Can't eject — XFinder is running a file operation on this disk.",
       "scope": "sentence"
@@ -14143,6 +14147,10 @@
     },
     "Thư mục nguồn không hợp lệ.": {
       "en": "Invalid source folder.",
+      "scope": "sentence"
+    },
+    "Thư mục nguồn nằm trong thư mục đích — bật xoá tệp dư sẽ làm mất dữ liệu nguồn.": {
+      "en": "Source folder is inside destination folder — deleting extras would erase source data.",
       "scope": "sentence"
     },
     "Thư mục nhà": {

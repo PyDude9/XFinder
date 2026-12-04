@@ -39,6 +39,26 @@ enum SafeArithmetic {
     }
 
     static func parse(_ text: String) -> Result<Double, Failure> {
+        #if !SWIFT_PACKAGE
+        var copy = text
+        return copy.withUTF8 { utf8 in
+            var value: Double = 0
+            var errScalar: UInt32 = 0
+            let status = xf_math_eval(utf8.baseAddress, utf8.count, &value, &errScalar)
+            switch status {
+            case 0: return .success(value)
+            case 1: return .failure(.empty)
+            case 2: return .failure(.tooLong)
+            case 3: return .failure(.tooDeep)
+            case 4:
+                let ch = Unicode.Scalar(errScalar).map(Character.init) ?? Character("?")
+                return .failure(.unexpected(ch))
+            case 5: return .failure(.unexpectedEnd)
+            case 6: return .failure(.divisionByZero)
+            default: return .failure(.notFinite)
+            }
+        }
+        #else
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .failure(.empty) }
         guard trimmed.count <= maxLength else { return .failure(.tooLong) }
@@ -54,6 +74,7 @@ enum SafeArithmetic {
         } catch {
             return .failure(.unexpectedEnd)
         }
+        #endif
     }
 
     private struct Parser {

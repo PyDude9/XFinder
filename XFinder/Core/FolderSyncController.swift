@@ -107,17 +107,57 @@ final class FolderSyncController {
     private func checkDaily() {
         let cal = Calendar.current
         let now = Date()
+        let nowHour = Int32(cal.component(.hour, from: now))
+        let nowDayKey = Self.dayKey(now, calendar: cal)
         for pair in pairs where pair.daily {
-            guard cal.component(.hour, from: now) == pair.dailyHour else { continue }
-            // Once per day: skip if the last run was already today.
-            if let last = pair.lastRun, cal.isDate(last, inSameDayAs: now) { continue }
+            let lastKey = pair.lastRun.map { Self.dayKey($0, calendar: cal) } ?? 0
+            #if !SWIFT_PACKAGE
+            guard xf_sync_should_run_daily(pair.daily, Int32(pair.dailyHour), nowHour, nowDayKey, lastKey) else {
+                continue
+            }
+            #else
+            guard Int(nowHour) == pair.dailyHour, nowDayKey != lastKey else { continue }
+            #endif
             Task { await run(pair) }
         }
+    }
+
+    private static func dayKey(_ date: Date, calendar: Calendar) -> Int32 {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        let y = Int32(comps.year ?? 0)
+        let m = Int32(comps.month ?? 0)
+        let d = Int32(comps.day ?? 0)
+        return y * 10_000 + m * 100 + d
     }
 
     // MARK: CRUD
 
     func add(source: URL, dest: URL) {
+        #if !SWIFT_PACKAGE
+        var src = source.path
+        var dst = dest.path
+        let verdict = src.withUTF8 { sBuf in
+            dst.withUTF8 { dBuf in
+                xf_sync_validate_pair(sBuf.baseAddress, sBuf.count, dBuf.baseAddress, dBuf.count)
+            }
+        }
+        switch verdict {
+        case 0:
+            break
+        case 2:
+            lastError = L10n.t("Nguồn và đích không được trùng nhau.")
+            return
+        case 3:
+            lastError = L10n.t("Thư mục đích nằm trong thư mục nguồn — sẽ lặp vô hạn.")
+            return
+        case 4:
+            lastError = L10n.t("Thư mục nguồn nằm trong thư mục đích — bật xoá tệp dư sẽ làm mất dữ liệu nguồn.")
+            return
+        default:
+            lastError = L10n.t("Không được dùng thư mục gốc hệ thống làm nguồn hoặc đích đồng bộ.")
+            return
+        }
+        #else
         guard source.path != dest.path else {
             lastError = L10n.t("Nguồn và đích không được trùng nhau.")
             return
@@ -127,6 +167,7 @@ final class FolderSyncController {
             lastError = L10n.t("Thư mục đích nằm trong thư mục nguồn — sẽ lặp vô hạn.")
             return
         }
+        #endif
         lastError = nil
         pairs.append(Pair(sourcePath: source.path, destPath: dest.path))
         persist()

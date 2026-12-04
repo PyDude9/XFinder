@@ -471,6 +471,195 @@ pub fn clean_tracking_url(input: &str) -> Option<CleanedUrl> {
     })
 }
 
+// ============================================================================
+// Safe Recursive-Descent Arithmetic Evaluator (`SafeArithmetic` parity)
+// ============================================================================
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathError {
+    Empty,
+    TooLong,
+    TooDeep,
+    Unexpected(char),
+    UnexpectedEnd,
+    DivisionByZero,
+    NotFinite,
+}
+
+pub const MATH_MAX_LENGTH: usize = 256;
+pub const MATH_MAX_DEPTH: usize = 64;
+
+struct MathParser<'a> {
+    chars: &'a [char],
+    i: usize,
+}
+
+impl<'a> MathParser<'a> {
+    #[inline]
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.i).copied()
+    }
+
+    #[inline]
+    fn skip_spaces(&mut self) {
+        while let Some(c) = self.peek() {
+            if c == ' ' || c == '\t' {
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn expression(&mut self, depth: usize) -> Result<f64, MathError> {
+        let mut v = self.term(depth)?;
+        loop {
+            self.skip_spaces();
+            let Some(c) = self.peek() else {
+                return Ok(v);
+            };
+            if c != '+' && c != '-' {
+                return Ok(v);
+            }
+            self.i += 1;
+            let r = self.term(depth)?;
+            v = if c == '+' { v + r } else { v - r };
+        }
+    }
+
+    fn term(&mut self, depth: usize) -> Result<f64, MathError> {
+        let mut v = self.unary(depth)?;
+        loop {
+            self.skip_spaces();
+            let Some(c) = self.peek() else {
+                return Ok(v);
+            };
+            if !matches!(c, '*' | '/' | '×' | '÷') {
+                return Ok(v);
+            }
+            if c == '*' && self.chars.get(self.i + 1) == Some(&'*') {
+                return Ok(v);
+            }
+            self.i += 1;
+            let r = self.unary(depth)?;
+            if c == '/' || c == '÷' {
+                if r == 0.0 {
+                    return Err(MathError::DivisionByZero);
+                }
+                v /= r;
+            } else {
+                v *= r;
+            }
+        }
+    }
+
+    fn unary(&mut self, depth: usize) -> Result<f64, MathError> {
+        if depth >= MATH_MAX_DEPTH {
+            return Err(MathError::TooDeep);
+        }
+        self.skip_spaces();
+        if let Some(c) = self.peek() {
+            if c == '+' || c == '-' {
+                self.i += 1;
+                let v = self.unary(depth + 1)?;
+                return Ok(if c == '-' { -v } else { v });
+            }
+        }
+        self.power(depth)
+    }
+
+    fn power(&mut self, depth: usize) -> Result<f64, MathError> {
+        let base = self.primary(depth)?;
+        self.skip_spaces();
+        if self.peek() == Some('^') {
+            self.i += 1;
+        } else if self.peek() == Some('*') && self.chars.get(self.i + 1) == Some(&'*') {
+            self.i += 2;
+        } else {
+            return Ok(base);
+        }
+        let exp = self.unary(depth + 1)?;
+        let v = base.powf(exp);
+        if !v.is_finite() {
+            return Err(MathError::NotFinite);
+        }
+        Ok(v)
+    }
+
+    fn primary(&mut self, depth: usize) -> Result<f64, MathError> {
+        self.skip_spaces();
+        let Some(c) = self.peek() else {
+            return Err(MathError::UnexpectedEnd);
+        };
+        if c == '(' {
+            self.i += 1;
+            let v = self.expression(depth + 1)?;
+            self.skip_spaces();
+            if self.peek() != Some(')') {
+                return match self.peek() {
+                    Some(d) => Err(MathError::Unexpected(d)),
+                    None => Err(MathError::UnexpectedEnd),
+                };
+            }
+            self.i += 1;
+            return Ok(v);
+        }
+        self.number()
+    }
+
+    fn number(&mut self) -> Result<f64, MathError> {
+        let start = self.i;
+        let mut saw_digit = false;
+        let mut saw_dot = false;
+        while let Some(c) = self.peek() {
+            if c.is_ascii_digit() {
+                saw_digit = true;
+                self.i += 1;
+            } else if c == '.' && !saw_dot {
+                saw_dot = true;
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+        if !saw_digit {
+            return match self.peek() {
+                Some(d) => Err(MathError::Unexpected(d)),
+                None => Err(MathError::UnexpectedEnd),
+            };
+        }
+        let s: String = self.chars[start..self.i].iter().collect();
+        match s.parse::<f64>() {
+            Ok(v) => Ok(v),
+            Err(_) => match self.peek() {
+                Some(d) => Err(MathError::Unexpected(d)),
+                None => Err(MathError::UnexpectedEnd),
+            },
+        }
+    }
+}
+
+pub fn eval_safe_arithmetic(input: &str) -> Result<f64, MathError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(MathError::Empty);
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() > MATH_MAX_LENGTH {
+        return Err(MathError::TooLong);
+    }
+    let mut p = MathParser { chars: &chars, i: 0 };
+    let v = p.expression(0)?;
+    p.skip_spaces();
+    if let Some(c) = p.peek() {
+        return Err(MathError::Unexpected(c));
+    }
+    if !v.is_finite() {
+        return Err(MathError::NotFinite);
+    }
+    Ok(if v == 0.0 { 0.0 } else { v })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,5 +731,18 @@ mod tests {
 
         let pct = clean_tracking_url("https://example.com/s?q=a%20b%26c&utm%5Fsource=z#top").unwrap();
         assert_eq!(pct.cleaned, "https://example.com/s?q=a%20b%26c#top");
+    }
+
+    #[test]
+    fn safe_arithmetic_matches_precedence_power_and_error_cases() {
+        assert_eq!(eval_safe_arithmetic("2 + 3 * 4"), Ok(14.0));
+        assert_eq!(eval_safe_arithmetic("2^3^2"), Ok(512.0));
+        assert_eq!(eval_safe_arithmetic("-2^2"), Ok(-4.0));
+        assert_eq!(eval_safe_arithmetic("3 × 4 ÷ 2"), Ok(6.0));
+        assert_eq!(eval_safe_arithmetic("1/0"), Err(MathError::DivisionByZero));
+        assert_eq!(eval_safe_arithmetic("1..2"), Err(MathError::Unexpected('.')));
+        assert_eq!(eval_safe_arithmetic("1+"), Err(MathError::UnexpectedEnd));
+        let zero = eval_safe_arithmetic("0 * -1").unwrap();
+        assert!(zero.is_sign_positive());
     }
 }

@@ -8,6 +8,8 @@ members = [
     "crates/xf-state",
     "crates/xf-archive",
     "crates/xf-agents",
+    "crates/xf-storage-scan",
+    "crates/xf-sync-diff",
     "crates/xf-ffi",
 ]
 

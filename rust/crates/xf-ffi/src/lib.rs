@@ -36,10 +36,13 @@ use xf_fs_index::{
     SoANameArena,
 };
 use xf_state::{
-    classify_text, clean_tracking_url, looks_like_credit_card, matches_clipboard_query,
+    classify_text, clean_tracking_url, eval_safe_arithmetic, looks_like_credit_card,
+    matches_clipboard_query, MathError,
 };
+use xf_storage_scan::{squarify_rects, StorageSession};
+use xf_sync_diff::{should_run_daily, validate_sync_pair};
 
-static VERSION_CSTR: &[u8] = concat!("0.4.0", "\0").as_bytes();
+static VERSION_CSTR: &[u8] = concat!("0.5.0", "\0").as_bytes();
 
 /// Owned Rust byte buffer returned across FFI; free with `xf_buf_free`.
 #[repr(C)]
@@ -1406,6 +1409,314 @@ pub unsafe extern "C" fn xf_agent_parse_codex_limits(
     true
 }
 
+// ============================================================================
+// Safe Arithmetic (`xf-state`)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_math_eval(
+    expr_ptr: *const u8,
+    expr_len: usize,
+    out_value: *mut f64,
+    out_err_scalar: *mut u32,
+) -> u8 {
+    if out_value.is_null() || out_err_scalar.is_null() {
+        return 5;
+    }
+    let Some(s) = (unsafe { read_str(expr_ptr, expr_len) }) else {
+        return 5;
+    };
+    match eval_safe_arithmetic(s) {
+        Ok(v) => {
+            unsafe {
+                *out_value = v;
+                *out_err_scalar = 0;
+            }
+            0
+        }
+        Err(e) => {
+            let (code, ch) = match e {
+                MathError::Empty => (1, 0),
+                MathError::TooLong => (2, 0),
+                MathError::TooDeep => (3, 0),
+                MathError::Unexpected(c) => (4, c as u32),
+                MathError::UnexpectedEnd => (5, 0),
+                MathError::DivisionByZero => (6, 0),
+                MathError::NotFinite => (7, 0),
+            };
+            unsafe {
+                *out_value = 0.0;
+                *out_err_scalar = ch;
+            }
+            code
+        }
+    }
+}
+
+// ============================================================================
+// FolderSync Validator & Schedule (`xf-sync-diff`)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_sync_validate_pair(
+    src_ptr: *const u8,
+    src_len: usize,
+    dst_ptr: *const u8,
+    dst_len: usize,
+) -> u8 {
+    let Some(src) = (unsafe { read_str(src_ptr, src_len) }) else {
+        return 1;
+    };
+    let Some(dst) = (unsafe { read_str(dst_ptr, dst_len) }) else {
+        return 1;
+    };
+    validate_sync_pair(src, dst) as u8
+}
+
+#[no_mangle]
+pub extern "C" fn xf_sync_should_run_daily(
+    daily_enabled: bool,
+    target_hour: i32,
+    current_hour: i32,
+    current_day_key: i32,
+    last_run_day_key: i32,
+) -> bool {
+    should_run_daily(
+        daily_enabled,
+        target_hour,
+        current_hour,
+        current_day_key,
+        last_run_day_key,
+    )
+}
+
+// ============================================================================
+// Storage Tree & Squarified Treemap Engine (`xf-storage-scan`)
+// ============================================================================
+
+pub struct XfStorageSession {
+    inner: StorageSession,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct XfTreemapRect {
+    pub index: usize,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_new(
+    root_name_ptr: *const u8,
+    root_name_len: usize,
+    node_limit: usize,
+    largest_limit: usize,
+) -> *mut XfStorageSession {
+    let root_name = unsafe { read_str(root_name_ptr, root_name_len) }.unwrap_or("root");
+    Box::into_raw(Box::new(XfStorageSession {
+        inner: StorageSession::new(root_name, node_limit, largest_limit),
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_free(session: *mut XfStorageSession) {
+    if !session.is_null() {
+        unsafe {
+            let _ = Box::from_raw(session);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_visit_only(session: *mut XfStorageSession) {
+    if !session.is_null() {
+        unsafe {
+            (*session).inner.visit_entry_only();
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_mark_skipped_current(session: *mut XfStorageSession) {
+    if !session.is_null() {
+        unsafe {
+            (*session).inner.mark_skipped_current_entry();
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_skip_with_tree(session: *mut XfStorageSession) {
+    if !session.is_null() {
+        unsafe {
+            (*session).inner.skip_entry_with_tree();
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_add_dir(
+    session: *mut XfStorageSession,
+    rel_path_ptr: *const u8,
+    rel_path_len: usize,
+    skipped: bool,
+) {
+    if session.is_null() {
+        return;
+    }
+    if let Some(rel) = unsafe { read_str(rel_path_ptr, rel_path_len) } {
+        unsafe {
+            (*session).inner.add_directory(rel, skipped);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_add_file(
+    session: *mut XfStorageSession,
+    name_ptr: *const u8,
+    name_len: usize,
+    rel_path_ptr: *const u8,
+    rel_path_len: usize,
+    logical_size: i64,
+    has_hard_link: bool,
+    dev: u64,
+    ino: u64,
+) {
+    if session.is_null() {
+        return;
+    }
+    let Some(name) = (unsafe { read_str(name_ptr, name_len) }) else {
+        return;
+    };
+    let Some(rel) = (unsafe { read_str(rel_path_ptr, rel_path_len) }) else {
+        return;
+    };
+    let hl = if has_hard_link {
+        Some((dev, ino))
+    } else {
+        None
+    };
+    unsafe {
+        (*session).inner.add_file(name, rel, logical_size, hl);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_counters(
+    session: *const XfStorageSession,
+    out_visited: *mut usize,
+    out_files: *mut usize,
+    out_skipped: *mut usize,
+) {
+    if session.is_null() || out_visited.is_null() || out_files.is_null() || out_skipped.is_null() {
+        return;
+    }
+    unsafe {
+        let s = &(*session).inner;
+        *out_visited = s.visited_entries();
+        *out_files = s.file_count();
+        *out_skipped = s.skipped_count();
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_session_finish(
+    session: *mut XfStorageSession,
+    out_packed: *mut XfByteBuf,
+) -> bool {
+    if session.is_null() || out_packed.is_null() {
+        return false;
+    }
+    let snap = unsafe { (*session).inner.finish() };
+    let mut buf = Vec::with_capacity(64 + snap.nodes.len() * 48);
+    buf.extend_from_slice(&(snap.visited_entries as u64).to_le_bytes());
+    buf.extend_from_slice(&(snap.file_count as u64).to_le_bytes());
+    buf.extend_from_slice(&(snap.skipped_count as u64).to_le_bytes());
+    buf.extend_from_slice(&snap.logical_bytes.to_le_bytes());
+    buf.push(u8::from(snap.did_overflow));
+    buf.push(u8::from(snap.simplified));
+    buf.extend_from_slice(&(snap.largest_files.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&(snap.nodes.len() as u32).to_le_bytes());
+
+    for f in &snap.largest_files {
+        buf.extend_from_slice(&f.logical_size.to_le_bytes());
+        let nb = f.name.as_bytes();
+        let pb = f.relative_path.as_bytes();
+        buf.extend_from_slice(&(nb.len() as u32).to_le_bytes());
+        buf.extend_from_slice(nb);
+        buf.extend_from_slice(&(pb.len() as u32).to_le_bytes());
+        buf.extend_from_slice(pb);
+    }
+
+    for n in &snap.nodes {
+        let parent_i64 = n.parent.map_or(-1i64, |p| p as i64);
+        buf.extend_from_slice(&parent_i64.to_le_bytes());
+        let mut flags = 0u8;
+        if n.is_directory {
+            flags |= 1;
+        }
+        if n.is_aggregate {
+            flags |= 2;
+        }
+        if n.skipped {
+            flags |= 4;
+        }
+        buf.push(flags);
+        buf.extend_from_slice(&n.bytes.to_le_bytes());
+        buf.extend_from_slice(&(n.file_count as u64).to_le_bytes());
+        let nb = n.name.as_bytes();
+        let pb = n.path.as_bytes();
+        buf.extend_from_slice(&(nb.len() as u32).to_le_bytes());
+        buf.extend_from_slice(nb);
+        buf.extend_from_slice(&(pb.len() as u32).to_le_bytes());
+        buf.extend_from_slice(pb);
+        buf.extend_from_slice(&(n.children.len() as u32).to_le_bytes());
+        for &cid in &n.children {
+            buf.extend_from_slice(&(cid as u32).to_le_bytes());
+        }
+    }
+
+    unsafe {
+        *out_packed = XfByteBuf::from_vec(buf);
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn xf_storage_squarify(
+    weights_ptr: *const u64,
+    weights_len: usize,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    out_rects_ptr: *mut XfTreemapRect,
+    out_rects_cap: usize,
+) -> usize {
+    if weights_ptr.is_null() || weights_len == 0 || out_rects_ptr.is_null() || out_rects_cap == 0 {
+        return 0;
+    }
+    let weights = unsafe { slice::from_raw_parts(weights_ptr, weights_len) };
+    let rects = squarify_rects(weights, x, y, w, h);
+    let n = rects.len().min(out_rects_cap);
+    for (i, r) in rects.into_iter().take(n).enumerate() {
+        unsafe {
+            *out_rects_ptr.add(i) = XfTreemapRect {
+                index: r.index,
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+            };
+        }
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1586,6 +1897,33 @@ mod tests {
             assert_eq!(cc, 5);
             assert_eq!(out, 44);
             xf_buf_free(key);
+        }
+    }
+
+    #[test]
+    fn ffi_math_sync_and_storage_session_roundtrip() {
+        unsafe {
+            let expr = "2^3^2 + 10";
+            let mut val = 0.0;
+            let mut esc = 0u32;
+            assert_eq!(xf_math_eval(expr.as_ptr(), expr.len(), &mut val, &mut esc), 0);
+            assert_eq!(val, 522.0);
+
+            let s = "/Users/me/Docs/Sub";
+            let d = "/Users/me/Docs";
+            assert_eq!(xf_sync_validate_pair(s.as_ptr(), s.len(), d.as_ptr(), d.len()), 4); // SourceInsideDest
+
+            let sess = xf_storage_session_new(b"root".as_ptr(), 4, 100_000, 50);
+            xf_storage_session_add_dir(sess, b"sub".as_ptr(), 3, false);
+            xf_storage_session_add_file(sess, b"a.bin".as_ptr(), 5, b"sub/a.bin".as_ptr(), 9, 4096, false, 0, 0);
+            let (mut vis, mut files, mut skip) = (0, 0, 0);
+            xf_storage_session_counters(sess, &mut vis, &mut files, &mut skip);
+            assert_eq!(files, 1);
+            let mut packed = XfByteBuf::empty();
+            assert!(xf_storage_session_finish(sess, &mut packed));
+            assert!(packed.len > 42);
+            xf_buf_free(packed);
+            xf_storage_session_free(sess);
         }
     }
 }

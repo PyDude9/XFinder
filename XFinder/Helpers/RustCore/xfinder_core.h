@@ -398,6 +398,103 @@ bool xf_agent_parse_codex_limits(
     XfByteBuf * _Nonnull out_plan
 );
 
+// --- Safe Arithmetic (`xf-state`) ---
+
+/// Status codes: 0=OK, 1=Empty, 2=TooLong, 3=TooDeep, 4=Unexpected(`*out_err_scalar`),
+/// 5=UnexpectedEnd, 6=DivisionByZero, 7=NotFinite
+uint8_t xf_math_eval(
+    const uint8_t * _Nullable expr_ptr,
+    size_t expr_len,
+    double * _Nonnull out_value,
+    uint32_t * _Nonnull out_err_scalar
+);
+
+// --- FolderSync Validator & Schedule (`xf-sync-diff`) ---
+
+/// Verdict codes: 0=Valid, 1=EmptyOrRelative, 2=SameDirectory, 3=DestInsideSource,
+/// 4=SourceInsideDest, 5=ProtectedSystemRoot
+uint8_t xf_sync_validate_pair(
+    const uint8_t * _Nullable src_ptr,
+    size_t src_len,
+    const uint8_t * _Nullable dst_ptr,
+    size_t dst_len
+);
+
+bool xf_sync_should_run_daily(
+    bool daily_enabled,
+    int32_t target_hour,
+    int32_t current_hour,
+    int32_t current_day_key,
+    int32_t last_run_day_key
+);
+
+// --- Storage Tree & Treemap Engine (`xf-storage-scan`) ---
+
+typedef struct XfStorageSession XfStorageSession;
+
+typedef struct XfTreemapRect {
+    size_t index;
+    double x;
+    double y;
+    double w;
+    double h;
+} XfTreemapRect;
+
+XfStorageSession * _Nonnull xf_storage_session_new(
+    const uint8_t * _Nullable root_name_ptr,
+    size_t root_name_len,
+    size_t node_limit,
+    size_t largest_limit
+);
+
+void xf_storage_session_free(XfStorageSession * _Nullable session);
+
+void xf_storage_session_visit_only(XfStorageSession * _Nonnull session);
+void xf_storage_session_mark_skipped_current(XfStorageSession * _Nonnull session);
+void xf_storage_session_skip_with_tree(XfStorageSession * _Nonnull session);
+
+void xf_storage_session_add_dir(
+    XfStorageSession * _Nonnull session,
+    const uint8_t * _Nullable rel_path_ptr,
+    size_t rel_path_len,
+    bool skipped
+);
+
+void xf_storage_session_add_file(
+    XfStorageSession * _Nonnull session,
+    const uint8_t * _Nullable name_ptr,
+    size_t name_len,
+    const uint8_t * _Nullable rel_path_ptr,
+    size_t rel_path_len,
+    int64_t logical_size,
+    bool has_hard_link,
+    uint64_t dev,
+    uint64_t ino
+);
+
+void xf_storage_session_counters(
+    const XfStorageSession * _Nonnull session,
+    size_t * _Nonnull out_visited,
+    size_t * _Nonnull out_files,
+    size_t * _Nonnull out_skipped
+);
+
+bool xf_storage_session_finish(
+    XfStorageSession * _Nonnull session,
+    XfByteBuf * _Nonnull out_packed
+);
+
+size_t xf_storage_squarify(
+    const uint64_t * _Nullable weights_ptr,
+    size_t weights_len,
+    double x,
+    double y,
+    double w,
+    double h,
+    XfTreemapRect * _Nullable out_rects_ptr,
+    size_t out_rects_cap
+);
+
 #ifdef __cplusplus
 }
 #endif

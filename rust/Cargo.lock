@@ -29,6 +29,8 @@ dependencies = [
  "xf-fs-index",
  "xf-l10n",
  "xf-state",
+ "xf-storage-scan",
+ "xf-sync-diff",
 ]
 
 [[package]]
@@ -45,3 +47,11 @@ version = "0.1.0"
 dependencies = [
  "xf-fs-index",
 ]
+
+[[package]]
+name = "xf-storage-scan"
+version = "0.1.0"
+
+[[package]]
+name = "xf-sync-diff"
+version = "0.1.0"

@@ -15,3 +15,5 @@ xf-fs-index = { path = "../xf-fs-index" }
 xf-state = { path = "../xf-state" }
 xf-archive = { path = "../xf-archive" }
 xf-agents = { path = "../xf-agents" }
+xf-storage-scan = { path = "../xf-storage-scan" }
+xf-sync-diff = { path = "../xf-sync-diff" }

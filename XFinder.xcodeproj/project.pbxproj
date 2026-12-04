@@ -2038,6 +2038,8 @@
 				"$(SRCROOT)/rust/crates/xf-state/src/lib.rs",
 				"$(SRCROOT)/rust/crates/xf-archive/src/lib.rs",
 				"$(SRCROOT)/rust/crates/xf-agents/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-storage-scan/src/lib.rs",
+				"$(SRCROOT)/rust/crates/xf-sync-diff/src/lib.rs",
 				"$(SRCROOT)/rust/crates/xf-ffi/src/lib.rs",
 				"$(SRCROOT)/XFinder/Resources/L10n.strings.json",
 			);
