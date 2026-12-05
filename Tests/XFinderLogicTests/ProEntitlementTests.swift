@@ -10,6 +10,24 @@ final class ProEntitlementTests: XCTestCase {
         XCTAssertEqual(Entitlement.tier(enforced: false, licenseValid: false, trialStart: start, now: start + 100 * day, maxSeen: nil), .pro)
     }
 
+    func testOwnerReleaseBuildsStayFullWhileDistributionBuildsEnforce() {
+        // Local Release (-O WMO) build signed with "XFinder Dev" -> owner build -> unenforced -> .pro
+        let localDevRelease = Entitlement.isOwnerBuild(isDebugBuild: false, publicKeyConfigured: true, isDistributionSigned: false)
+        XCTAssertTrue(localDevRelease)
+        XCTAssertFalse(Entitlement.shouldEnforce(isOwnerBuild: localDevRelease, simulatedTier: ""))
+        XCTAssertTrue(Entitlement.shouldEnforce(isOwnerBuild: localDevRelease, simulatedTier: "free"))
+
+        // Pre-launch build before publicKeyRaw is configured -> owner build -> unenforced -> .pro
+        let preLaunch = Entitlement.isOwnerBuild(isDebugBuild: false, publicKeyConfigured: false, isDistributionSigned: true)
+        XCTAssertTrue(preLaunch)
+        XCTAssertFalse(Entitlement.shouldEnforce(isOwnerBuild: preLaunch, simulatedTier: ""))
+
+        // Customer distribution build (!DEBUG + publicKeyRaw != nil + Developer ID Application) -> enforced
+        let customerDist = Entitlement.isOwnerBuild(isDebugBuild: false, publicKeyConfigured: true, isDistributionSigned: true)
+        XCTAssertFalse(customerDist)
+        XCTAssertTrue(Entitlement.shouldEnforce(isOwnerBuild: customerDist, simulatedTier: ""))
+    }
+
     func testLicenceWinsOverAnExpiredTrial() {
         XCTAssertEqual(Entitlement.tier(enforced: true, licenseValid: true, trialStart: start, now: start + 100 * day, maxSeen: nil), .pro)
     }

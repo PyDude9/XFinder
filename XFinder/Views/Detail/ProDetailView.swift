@@ -79,21 +79,21 @@ struct ProDetailView: View {
                     .settingsRow()
                 }
 
-                #if DEBUG
-                SettingsSection(title: L10n.t("Thử giới hạn (bản phát triển)"),
-                                footer: L10n.t("Bản phát triển luôn đầy đủ; chọn một bậc ở đây để thử các cổng giới hạn.")) {
-                    Picker("", selection: $simulateTier) {
-                        Text(L10n.t("Không giả lập")).tag("")
-                        Text(L10n.t("Miễn phí")).tag("free")
-                        Text(L10n.t("Dùng thử")).tag("trial")
-                        Text("Pro").tag("pro")
+                if LicenseManager.isOwnerBuild {
+                    SettingsSection(title: L10n.t("Thử giới hạn (bản phát triển)"),
+                                    footer: L10n.t("Bản phát triển luôn đầy đủ; chọn một bậc ở đây để thử các cổng giới hạn.")) {
+                        Picker("", selection: $simulateTier) {
+                            Text(L10n.t("Không giả lập")).tag("")
+                            Text(L10n.t("Miễn phí")).tag("free")
+                            Text(L10n.t("Dùng thử")).tag("trial")
+                            Text("Pro").tag("pro")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .settingsRow()
+                        .onChange(of: simulateTier) { _, _ in license.refresh() }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .settingsRow()
-                    .onChange(of: simulateTier) { _, _ in license.refresh() }
                 }
-                #endif
             }
             .padding(.bottom, XFinderTokens.Space.section)
             .pageWidthSafe()

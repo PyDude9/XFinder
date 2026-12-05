@@ -17,22 +17,53 @@ final class LicenseManager {
 
     private init() { refresh() }
 
-    /// The ONE reader of `pro.simulateTier` (DEBUG only; "" = not simulating).
-    private static var simulatedTier: String {
+    /// True on DEBUG builds, pre-launch builds (`publicKeyRaw == nil`), and local Release `-O` builds signed with
+    /// `"XFinder Dev"` / `"Apple Development"` rather than a customer distribution certificate.
+    nonisolated static let isOwnerBuild: Bool = {
         #if DEBUG
-        return UserDefaults.standard.string(forKey: "pro.simulateTier") ?? ""
+        let debug = true
         #else
-        return ""
+        let debug = false
         #endif
+        return Entitlement.isOwnerBuild(
+            isDebugBuild: debug,
+            publicKeyConfigured: LicenseKey.publicKeyRaw != nil,
+            isDistributionSigned: isSignedForDistribution()
+        )
+    }()
+
+    /// Checks whether the running Mach-O carries an official customer distribution certificate.
+    private nonisolated static func isSignedForDistribution() -> Bool {
+        var me: SecCode?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me else { return false }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(me, [], &staticCode) == errSecSuccess, let staticCode else { return false }
+        var infoRef: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &infoRef) == errSecSuccess,
+              let info = infoRef as? [String: Any],
+              let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certs.first else {
+            return false
+        }
+        var commonName: CFString?
+        guard SecCertificateCopyCommonName(leaf, &commonName) == errSecSuccess,
+              let cn = commonName as String? else {
+            return false
+        }
+        return cn.hasPrefix("Developer ID Application:")
+            || cn.hasPrefix("Apple Distribution:")
+            || cn.hasPrefix("3rd Party Mac Developer Application:")
     }
 
-    /// Limits apply in a release build, or in a development build that simulates a tier.
+    /// The ONE reader of `pro.simulateTier` (active on owner builds only; "" = not simulating).
+    private static var simulatedTier: String {
+        guard isOwnerBuild else { return "" }
+        return UserDefaults.standard.string(forKey: "pro.simulateTier") ?? ""
+    }
+
+    /// Limits apply in a customer distribution build, or in an owner build that explicitly simulates a tier.
     var isEnforced: Bool {
-        #if DEBUG
-        return !Self.simulatedTier.isEmpty
-        #else
-        return true
-        #endif
+        Entitlement.shouldEnforce(isOwnerBuild: Self.isOwnerBuild, simulatedTier: Self.simulatedTier)
     }
 
     func allows(_ feature: ProFeature) -> Bool { Entitlement.allows(feature, tier: tier) }

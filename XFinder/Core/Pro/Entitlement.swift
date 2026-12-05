@@ -55,8 +55,24 @@ enum ProLimit: String, CaseIterable, Sendable {
 enum Entitlement {
     static let trialDays = 14
 
-    /// The Free tier's numbers (spec XF-T29 §2). Pro and the trial have no limit.
+    ///The Free tier's numbers (spec XF-T29 §2). Pro and the trial have no limit.
     static let freeLimits: [ProLimit: Int] = [.clipboardItems: 50, .captures: 20, .browserPanes: 2, .quickShareLinks: 1]
+
+    /// True for any build on the owner's / developer's Mac: a Debug build, any pre-launch build before `publicKeyRaw`
+    /// is set, or a Release `-O` build signed with a local dev identity (`XFinder Dev`, `Apple Development`, ad-hoc)
+    /// rather than an Apple distribution certificate (`Developer ID Application:` / `Apple Distribution:`).
+    static func isOwnerBuild(isDebugBuild: Bool, publicKeyConfigured: Bool, isDistributionSigned: Bool) -> Bool {
+        isDebugBuild || !publicKeyConfigured || !isDistributionSigned
+    }
+
+    /// Enforcement is off on owner builds unless the owner explicitly chose a simulated tier in Settings;
+    /// on customer distribution builds enforcement is always on (and `simulatedTier` is ignored at the caller).
+    static func shouldEnforce(isOwnerBuild: Bool, simulatedTier: String) -> Bool {
+        if isOwnerBuild {
+            return !simulatedTier.isEmpty
+        }
+        return true
+    }
 
     /// The tier right now. Not enforced (a development build) ⇒ Pro. A valid licence ⇒ Pro. No trial yet ⇒ a fresh
     /// 14-day trial (the caller records `trialStart = now`). The clock never runs backwards for the trial: the latest
