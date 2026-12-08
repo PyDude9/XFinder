@@ -39,6 +39,7 @@ final class QuickSearchPanelController {
     private var panelKeyMonitor: Any?
     private var dismissMonitor: Any?
     private var localDismissMonitor: Any?
+    private var previousAppPID: pid_t?
 
     private init() {}
 
@@ -49,6 +50,7 @@ final class QuickSearchPanelController {
     func applySettings() {
         guard hotkeyEnabled else { unregisterHotkey(); return }
         registerHotkey()
+        AppLauncher.shared.warmUpInBackground()
     }
 
     // MARK: - Hotkey Carbon (như TinyCast)
@@ -213,14 +215,18 @@ final class QuickSearchPanelController {
 
     func open() {
         guard !isOpen else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        let mine = ProcessInfo.processInfo.processIdentifier
+        previousAppPID = (front?.processIdentifier != mine) ? front?.processIdentifier : nil
+
         query = ""
         selectedIndex = 0
-        QuickSearchEngine.shared.clear()
+        isOpen = true
+        QuickSearchEngine.shared.prepareForOpen(previousAppPID: previousAppPID)
 
         let p = reusablePanel()
         position(p)
         p.makeKeyAndOrderFront(nil)
-        isOpen = true
         focusGeneration &+= 1
         armPanelMonitors()
     }
@@ -291,6 +297,39 @@ final class QuickSearchPanelController {
         execute(at: selectedIndex)
     }
 
+    func executeSecondarySelected() {
+        let results = QuickSearchEngine.shared.results
+        guard results.indices.contains(selectedIndex), let secondary = results[selectedIndex].secondaryAction else { return }
+        let result = results[selectedIndex]
+        QuickSearchEngine.shared.recordExecution(of: result)
+        close()
+        secondary()
+    }
+
+    func executeTertiarySelected() {
+        let results = QuickSearchEngine.shared.results
+        guard results.indices.contains(selectedIndex), let tertiary = results[selectedIndex].tertiaryAction else { return }
+        close()
+        tertiary()
+    }
+
+    func copySelectedValue() -> Bool {
+        let results = QuickSearchEngine.shared.results
+        guard results.indices.contains(selectedIndex), let val = results[selectedIndex].copyValue, !val.isEmpty else {
+            return false
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(val, forType: .string)
+        close()
+        return true
+    }
+
+    var selectedResult: QuickSearchResult? {
+        let results = QuickSearchEngine.shared.results
+        return results.indices.contains(selectedIndex) ? results[selectedIndex] : nil
+    }
+
     private func execute(at index: Int) {
         let results = QuickSearchEngine.shared.results
         guard results.indices.contains(index) else { return }
@@ -303,7 +342,7 @@ final class QuickSearchPanelController {
     // MARK: - Monitors khi panel mở
 
     private func armPanelMonitors() {
-        // ↑/↓/⌃N/⌃P/⌘1…9/Esc trước khi TextField thấy chúng (panel là key window).
+        // ↑/↓/⌃N/⌃P/⌘1…9/⌘↵/⌥↵/⌘C/Esc trước khi TextField thấy chúng (panel là key window).
         if panelKeyMonitor == nil {
             panelKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else { return event }
@@ -315,6 +354,21 @@ final class QuickSearchPanelController {
                     }
                     if chars == "p" {
                         Task { @MainActor in self.move(-1) }
+                        return nil
+                    }
+                }
+                if mods == .command, Int(event.keyCode) == 36 { // ⌘↵ hành động phụ
+                    Task { @MainActor in self.executeSecondarySelected() }
+                    return nil
+                }
+                if mods == .option, Int(event.keyCode) == 36 { // ⌥↵ hành động thứ 3 (VD: Thoát app)
+                    Task { @MainActor in self.executeTertiarySelected() }
+                    return nil
+                }
+                if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
+                    // Chỉ chép giá trị dòng đang chọn khi ô tìm KHÔNG có vùng chữ đang bôi đen.
+                    let hasTextSelection = (self.panel?.firstResponder as? NSTextView)?.selectedRange().length ?? 0 > 0
+                    if !hasTextSelection, self.copySelectedValue() {
                         return nil
                     }
                 }

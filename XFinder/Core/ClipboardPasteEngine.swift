@@ -47,6 +47,19 @@ enum ClipboardPasteEngine {
         return true
     }
 
+    /// Writes plain UTF-8 text to the pasteboard and, when Accessibility is granted and `pid` is valid,
+    /// returns focus to that app and synthesizes ⌘V (used by Command Palette Calculator & Snippets).
+    @discardableResult
+    static func pasteText(_ text: String, to pid: pid_t?) -> Bool {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        guard pb.setString(text, forType: .string) else { return false }
+        let mine = ProcessInfo.processInfo.processIdentifier
+        guard WindowManager.isTrusted, let pid, pid > 0, pid != mine else { return false }
+        deliverCommandV(to: .external(pid), completion: nil)
+        return true
+    }
+
     /// Write record content to the pasteboard without pasting (copy-back).
     @discardableResult
     static func writeToPasteboard(record: ClipboardRecord, plainText: Bool = false) -> Bool {

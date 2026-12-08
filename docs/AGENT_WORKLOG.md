@@ -1,3 +1,32 @@
+## XF-PALETTE-TINYCAST — Sub-ms Command Palette App Indexing & TinyCast Parity
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `8b9188a`
+- **Performance fixes (`AppLauncher` + `QuickSearchEngine`):**
+  - Eliminated synchronous main-thread `AppLauncher.init()` scan and ~157 synchronous `NSWorkspace.shared.icon(forFile:)` IPC calls on first keystroke; moved indexing to `.utility` background queue warmed up at launch (`AppLauncher.shared.warmUpInBackground()`), added kernel `DispatchSourceFileSystemObject` (`O_EVTONLY`) folder watchers on `/Applications` & `~/Applications`, and lazy O(1) `NSCache` (`countLimit = 128`, `32×32` pt) icon loading.
+  - Added full app directory coverage (`/Applications` + 1-level subfolders, `/System/Applications`, `/System/Applications/Utilities`, `~/Applications`, `/System/Library/CoreServices/Finder.app`) with pre-folded Vietnamese/English localized names, bundle IDs, and camelCase/word initials.
+  - Pre-indexed `settingsIndex` and `commandIndex` once (`@ObservationIgnored`) instead of evaluating 51 `L10n.english` calls per keystroke; replaced `QuickSearchPanel.refocusField()` unconditional 80ms delay with conditional 20ms fallback.
+- **TinyCast feature parity:**
+  - UTF-8 byte-level `QuickSearchMatcher` (Vietnamese `đ/Đ` + diacritic folding, acronym matching `vsc`/`tc`/`am`, word-boundary scoring, tight fuzzy + scattered-noise rejection) and `QuickSearchRankingRules.compositeScore` (match quality + type boost + running-app bonus + logarithmic frecency).
+  - Zero-query instant recommendations (top 6 frecency/running apps + 3 quick commands) and clickable scope chips (`app `, `c `/`cmd `, `clip `, `f `/`file `, `> `).
+  - Built-in system commands (Dark Mode, Lock Screen, Sleep, Caffeine, Keyboard Cleaning Mode, System Mute, Empty Trash w/ confirmation alert, Relaunch Finder, Clear Clipboard), 16 `SnapLayout.Target` window snap commands, live Open Windows switcher, productivity/capture/Notch/AI Agents/DeviceHub/Uninstaller commands, inline Clipboard History search & direct paste, parameterized Quicklinks (`{query}`/`%s` + `gg`/`gh`/`yt`), offline Calculator + Percentage + Hex/Bin/Oct/Dec + Unit Converter, dynamic `Open in Browser` / `> Run Shell Command` (`F_SETNOSIGPIPE`-safe) / `Search Google` fallbacks, and secondary keyboard shortcuts (`↵`, `⌘↵`, `⌥↵`, `⌘C`, `⌘1–9`, `↑/↓`, `⌃N/⌃P`, `Esc`).
+- **Gate output (`XF_OUT=/tmp/xf-palette-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3682 tests, with 1 test skipped and 0 failures (0 unexpected) in 48.559 (48.786) seconds
+check-l10n-coverage                TOTAL 0 problems across 5208 entries (5208 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5208 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2673 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             14
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,208 entries).
+
 ## XF-REBUILD-PARITY — Complete NotchCrew AI Agents, Screen Time Family Pager & Ferret DeviceHub/LocalSend Parity
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `7cb019b`

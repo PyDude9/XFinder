@@ -1733,6 +1733,10 @@
       "en": "On",
       "scope": "sentence"
     },
+    "Bật / Tắt Chống ngủ (Caffeine)": {
+      "en": "Toggle Keep Awake (Caffeine)",
+      "scope": "sentence"
+    },
     "Bật Bảng lệnh": {
       "en": "Enable Command Palette",
       "scope": "sentence"
@@ -2337,6 +2341,10 @@
       "en": "Quick Share is off — turn it on above to create links.",
       "scope": "sentence"
     },
+    "Chia sẻ trong gia đình · Apple Screen Time": {
+      "en": "Family Sharing · Apple Screen Time",
+      "scope": "sentence"
+    },
     "Chia sẻ…": {
       "en": "Share…",
       "scope": "sentence"
@@ -2363,6 +2371,10 @@
     },
     "Cho crew chạy tiếp": {
       "en": "Resume the crew",
+      "scope": "sentence"
+    },
+    "Cho máy Mac ngủ ngay lập tức": {
+      "en": "Put your Mac to sleep immediately",
       "scope": "sentence"
     },
     "Cho mọi thư mục trên máy, kể cả thư mục của ứng dụng khác. Có thể bỏ qua và bật sau trong Cài đặt trình duyệt ▸ Quyền riêng tư.": {
@@ -2461,6 +2473,10 @@
       "en": "Switch windows with live previews",
       "scope": "sentence"
     },
+    "Chuyển giao diện Sáng / Tối": {
+      "en": "Toggle Light / Dark Appearance",
+      "scope": "sentence"
+    },
     "Chuyển giữa các ứng dụng khi theo dõi đang bật để bắt đầu ghi nhận.": {
       "en": "Switch between apps while tracking is enabled to start recording.",
       "scope": "sentence"
@@ -2515,6 +2531,10 @@
     },
     "Chuyển trực tiếp giữa các cửa sổ bằng hình xem trước trực tiếp.": {
       "en": "Switch directly between windows with live previews.",
+      "scope": "sentence"
+    },
+    "Chuyển tới": {
+      "en": "Switch to",
       "scope": "sentence"
     },
     "Chuyển vào Thùng rác": {
@@ -2811,6 +2831,10 @@
     },
     "Chưa có bố cục gốc nào được lưu.": {
       "en": "No original window layout saved yet.",
+      "scope": "sentence"
+    },
+    "Chưa có cơ sở dữ liệu Thời gian sử dụng trên máy Mac này.": {
+      "en": "No Screen Time database found on this Mac yet.",
       "scope": "sentence"
     },
     "Chưa có cảnh báo nào trong phiên này.": {
@@ -3297,6 +3321,10 @@
       "en": "Tap a file to download it. Links work only on the same Wi-Fi and expire on their own.",
       "scope": "sentence"
     },
+    "Chạy": {
+      "en": "Run",
+      "scope": "sentence"
+    },
     "Chạy 4 bài đo thực tế trong thư mục tạm riêng và tự dọn sạch ngay khi kết thúc.": {
       "en": "Runs 4 real benchmarks in an isolated temporary folder and cleans up immediately upon completion.",
       "scope": "sentence"
@@ -3320,6 +3348,14 @@
     "Chạy lại thiết lập": {
       "en": "Run setup again",
       "scope": "sentence"
+    },
+    "Chạy lệnh trong Terminal": {
+      "en": "Run Command in Terminal",
+      "scope": "sentence"
+    },
+    "Chạy lệnh: ": {
+      "en": "Run command: ",
+      "scope": "fragment"
     },
     "Chạy phím tắt ": {
       "en": "Run shortcut ",
@@ -3399,6 +3435,10 @@
     },
     "Chế độ gõ": {
       "en": "Dictation mode",
+      "scope": "sentence"
+    },
+    "Chế độ lau bàn phím": {
+      "en": "Keyboard Cleaning Mode",
       "scope": "sentence"
     },
     "Chế độ lưới": {
@@ -3623,6 +3663,10 @@
     },
     "Chỉ đọc": {
       "en": "Read only",
+      "scope": "sentence"
+    },
+    "Chỉ đọc danh sách tên máy chủ MCP và đếm thư mục SKILL.md cục bộ (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — không đọc khóa API hay biến môi trường.": {
+      "en": "Reads only MCP server names and counts local SKILL.md folders (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — never reads API keys or environment variables.",
       "scope": "sentence"
     },
     "Chỉ đọc khi bạn đã bôi đen. Nội dung này được gửi tới nhà cung cấp AI bạn chọn.": {
@@ -3981,6 +4025,10 @@
       "en": "Waiting for you: ",
       "scope": "fragment"
     },
+    "Chờ truyền xong": {
+      "en": "Wait for transfer",
+      "scope": "sentence"
+    },
     "Chờ xong rồi hãy thoát, hay dừng việc đang chạy và thoát ngay?": {
       "en": "Wait until it finishes, or stop the running work and quit now?",
       "scope": "sentence"
@@ -4233,6 +4281,10 @@
       "en": "Installing the hook adds \"Managed by XFinder\" entries to ~/.claude/settings.json (with a backup beside it) and copies a zsh script into Application Support. Other apps' hooks stay as they are. Each Claude Code event runs the script for a few milliseconds. When Claude Code asks for permission, the script waits for you to press Allow or Deny at the notch; with XFinder not running, Claude Code asks in the terminal as usual. Claude Code in a terminal and the windowless sessions XFinder runs use this hook — the Claude desktop app runs no hooks.",
       "scope": "sentence"
     },
+    "Cài hook = thêm các mục sự kiện vào ~/.gemini/settings.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi phiên Gemini CLI trực tiếp trên notch.": {
+      "en": "Install hook = adds event entries to ~/.gemini/settings.json (with a dated backup beside it, leaving other tools' hooks untouched) to track Gemini CLI sessions live on the notch.",
+      "scope": "sentence"
+    },
     "Cài hook = thêm nhóm \"xfinder-status\" vào ~/.gemini/config/hooks.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi trạng thái PreInvocation, PreToolUse, PostToolUse, PostInvocation và Stop theo thời gian thực.": {
       "en": "Installing the hook adds an \"xfinder-status\" group to ~/.gemini/config/hooks.json (with a backup next to it, leaving other tools' hooks untouched) to track PreInvocation, PreToolUse, PostToolUse, PostInvocation, and Stop in real time.",
       "scope": "sentence"
@@ -4251,6 +4303,10 @@
     },
     "Cài hook vào ~/.gemini/config/hooks.json": {
       "en": "Install hook in ~/.gemini/config/hooks.json",
+      "scope": "sentence"
+    },
+    "Cài hook vào ~/.gemini/settings.json": {
+      "en": "Install hook in ~/.gemini/settings.json",
       "scope": "sentence"
     },
     "Cài nguồn giá và danh sách theo dõi trên Dynamic Island.": {
@@ -4393,6 +4449,10 @@
       "en": "Dynamic Island tabs",
       "scope": "sentence"
     },
+    "Các thiết bị cùng tài khoản iCloud của bạn tự hiện thành các trang bên trái để trượt ngang. Để xem thành viên khác trong Chia sẻ gia đình hoặc giới hạn trẻ em, mở thẳng bảng Gia đình của macOS.": {
+      "en": "Devices signed into your iCloud account appear as pages to the left for horizontal swiping. To view other Family Sharing members or parental limits, open macOS Family Screen Time directly.",
+      "scope": "sentence"
+    },
     "Các thẻ": {
       "en": "Tags",
       "scope": "sentence"
@@ -4407,6 +4467,10 @@
     },
     "Các tập tin PDF cần gộp (theo thứ tự)": {
       "en": "PDFs to merge (in order)",
+      "scope": "sentence"
+    },
+    "Các tệp trong Thùng rác sẽ bị xoá vĩnh viễn và không thể khôi phục.": {
+      "en": "Items in the Trash will be permanently deleted and cannot be recovered.",
       "scope": "sentence"
     },
     "Các tệp ẩn, thư mục con và tệp không khớp sẽ được giữ nguyên.": {
@@ -4677,6 +4741,10 @@
       "en": "Warning: files present at the destination but not at the source are PERMANENTLY DELETED, not moved to the Trash.",
       "scope": "sentence"
     },
+    "Cấp Toàn quyền ổ đĩa": {
+      "en": "Grant Full Disk Access",
+      "scope": "sentence"
+    },
     "Cấp mọi quyền…": {
       "en": "Grant all…",
       "scope": "sentence"
@@ -4859,6 +4927,10 @@
     },
     "Cần quyền Ghi màn hình để chụp ảnh.": {
       "en": "Screen Recording permission is needed to capture.",
+      "scope": "sentence"
+    },
+    "Cần quyền Toàn quyền ổ đĩa để đọc dữ liệu Screen Time có sẵn của macOS (0 MB chạy nền, hỗ trợ thiết bị đồng bộ iCloud).": {
+      "en": "Full Disk Access is needed to read macOS's built-in Screen Time database (0 MB background overhead, includes iCloud-synced devices).",
       "scope": "sentence"
     },
     "Cần quyền Trợ năng": {
@@ -5101,6 +5173,10 @@
       "en": "Windows and Dock",
       "scope": "sentence"
     },
+    "Cửa sổ đang mở": {
+      "en": "Open Windows",
+      "scope": "sentence"
+    },
     "Cửa sổ đầu tiên sẽ mở các thư mục bạn vừa cho phép.": {
       "en": "The first window opens the folders you just allowed.",
       "scope": "sentence"
@@ -5293,6 +5369,10 @@
       "en": "Paste an https:// link to open on device…",
       "scope": "sentence"
     },
+    "Dán ngay": {
+      "en": "Paste Now",
+      "scope": "sentence"
+    },
     "Dán tiếp": {
       "en": "Paste next",
       "scope": "sentence"
@@ -5339,6 +5419,10 @@
     },
     "Dùng bộ phím giống OneNotch": {
       "en": "Use OneNotch-style shortcuts",
+      "scope": "sentence"
+    },
+    "Dùng bộ đếm nội bộ": {
+      "en": "Use built-in counter",
       "scope": "sentence"
     },
     "Dùng bởi: ": {
@@ -5549,6 +5633,10 @@
       "en": "Vertical",
       "scope": "sentence"
     },
+    "Dọn Thùng rác": {
+      "en": "Empty Trash",
+      "scope": "sentence"
+    },
     "Dọn file rác": {
       "en": "Clean up",
       "scope": "sentence"
@@ -5563,6 +5651,10 @@
     },
     "Dọn rác thư mục và Gỡ ứng dụng": {
       "en": "Folder Junk Cleanup and Uninstaller",
+      "scope": "sentence"
+    },
+    "Dọn sạch Thùng rác?": {
+      "en": "Empty Trash?",
       "scope": "sentence"
     },
     "Dọn thư mục theo luật": {
@@ -5929,6 +6021,10 @@
       "en": "Pair a new device",
       "scope": "sentence"
     },
+    "Gia đình": {
+      "en": "Family",
+      "scope": "sentence"
+    },
     "Giao diện": {
       "en": "Appearance",
       "scope": "sentence"
@@ -6111,6 +6207,10 @@
     },
     "Giữ lịch sử ảnh chụp": {
       "en": "Keep capture history",
+      "scope": "sentence"
+    },
+    "Giữ màn hình và máy Mac luôn thức": {
+      "en": "Keep your Mac and display awake",
       "scope": "sentence"
     },
     "Giữ máy thức": {
@@ -6305,8 +6405,16 @@
       "en": "App bundle — not merged inside",
       "scope": "sentence"
     },
+    "Gõ lệnh sau dấu > rồi nhấn ↵ (ví dụ: > ls -la)": {
+      "en": "Type a command after > and press ↵ (e.g. > ls -la)",
+      "scope": "sentence"
+    },
     "Gõ thẳng vào đúng cửa sổ của phiên. Cần allow_remote_control yes và listen_on unix:… trong kitty.conf; XFinder kiểm tra cửa sổ vẫn chạy agent trước khi gõ.": {
       "en": "Types straight into the session's own window. Needs allow_remote_control yes and listen_on unix:… in kitty.conf; XFinder checks the window still runs the agent before typing.",
+      "scope": "sentence"
+    },
+    "Gõ thẳng vào đúng phiên iTerm2 theo mã phiên duy nhất (ITERM_SESSION_ID); nếu chưa cấp quyền Tự động hoá, XFinder tự chép tin và đưa iTerm2 lên trước.": {
+      "en": "Types directly into the matching iTerm2 session by unique ID (ITERM_SESSION_ID); if Automation permission is not granted, XFinder copies the message and brings iTerm2 forward.",
       "scope": "sentence"
     },
     "Gõ thẳng vào đúng ô của phiên; XFinder kiểm tra ô vẫn là của phiên (cùng tty) trước khi gõ.": {
@@ -6333,6 +6441,10 @@
       "en": "Type to search, or \">\" for commands",
       "scope": "sentence"
     },
+    "Gõ để tìm — ứng dụng, lệnh, cửa sổ, phép tính, tập tin": {
+      "en": "Type to search — apps, commands, windows, math, files",
+      "scope": "sentence"
+    },
     "Gõ để tìm — ứng dụng, tập tin, quicklink, phép tính": {
       "en": "Type to search — apps, files, quicklinks, calculations",
       "scope": "sentence"
@@ -6351,6 +6463,10 @@
     },
     "Gần đây và ưa thích": {
       "en": "Recent and Favorites",
+      "scope": "sentence"
+    },
+    "Gắn cửa sổ đang dùng vào bố cục này": {
+      "en": "Snap the active window to this layout",
       "scope": "sentence"
     },
     "Gọn": {
@@ -6445,6 +6561,10 @@
       "en": "Remove an app together with its related leftovers.",
       "scope": "sentence"
     },
+    "Gỡ ứng dụng sạch": {
+      "en": "Clean App Uninstaller",
+      "scope": "sentence"
+    },
     "Gợi ý": {
       "en": "Suggestions",
       "scope": "sentence"
@@ -6513,6 +6633,10 @@
       "en": "Send the app name and window title",
       "scope": "sentence"
     },
+    "Gửi tệp Ferret / LocalSend và ghép đôi điện thoại": {
+      "en": "Send files via Ferret / LocalSend and pair your phone",
+      "scope": "sentence"
+    },
     "Gửi tệp, đồng bộ clipboard, nhận mã OTP và tìm thiết bị qua kênh mã hóa Noise XX trên mạng nội bộ.": {
       "en": "Send files, sync clipboard, receive OTP codes, and find devices over Noise XX E2EE on your LAN.",
       "scope": "sentence"
@@ -6531,6 +6655,10 @@
     },
     "Gửi tới thiết bị gần": {
       "en": "Send to nearby devices",
+      "scope": "sentence"
+    },
+    "Gửi vào iTerm2": {
+      "en": "Send to iTerm2",
       "scope": "sentence"
     },
     "Gửi vào kitty": {
@@ -6591,6 +6719,10 @@
     },
     "Hiển thị trong Island": {
       "en": "Show in Island",
+      "scope": "sentence"
+    },
+    "Hiển thị tên mô hình cục bộ và dung lượng VRAM đang dùng mỗi khi mở trang Agents. Mặc định tắt.": {
+      "en": "Shows the local model name and active VRAM footprint whenever the Agents page opens. Off by default.",
       "scope": "sentence"
     },
     "Hiển thị tệp": {
@@ -6669,6 +6801,10 @@
       "en": "Show or Hide Shelf",
       "scope": "sentence"
     },
+    "Hiện hoặc ẩn ghi chú nhanh bên cạnh màn hình": {
+      "en": "Show or hide quick edge notes on the screen edge",
+      "scope": "sentence"
+    },
     "Hiện hoặc ẩn sidebar": {
       "en": "Show or Hide Sidebar",
       "scope": "sentence"
@@ -6715,6 +6851,10 @@
     },
     "Hiện màn hình nền": {
       "en": "Show Desktop",
+      "scope": "sentence"
+    },
+    "Hiện mô hình Ollama đang chạy trên notch": {
+      "en": "Show running Ollama models on the notch",
       "scope": "sentence"
     },
     "Hiện mũi tên trên thanh menu": {
@@ -6865,6 +7005,10 @@
       "en": "Claude Code hook: ",
       "scope": "fragment"
     },
+    "Hook phản hồi tốt": {
+      "en": "Hook responded cleanly",
+      "scope": "sentence"
+    },
     "Hoàn thành nhắc việc": {
       "en": "Complete reminder",
       "scope": "sentence"
@@ -7011,6 +7155,10 @@
     },
     "Hãy bật Liên kết thiết bị trước khi ghép đôi.": {
       "en": "Turn on Device Link before pairing.",
+      "scope": "sentence"
+    },
+    "Hãy bật Thời gian sử dụng & Chia sẻ trên các thiết bị trong Cài đặt hệ thống của Apple.": {
+      "en": "Turn on Screen Time & Share Across Devices in Apple System Settings.",
       "scope": "sentence"
     },
     "Hãy chọn một thư mục thật làm đích di chuyển.": {
@@ -7211,6 +7359,10 @@
     },
     "Hỏi nhanh bằng mô hình trên máy.": {
       "en": "Ask the on-device model directly.",
+      "scope": "sentence"
+    },
+    "Hỏi xác nhận trước khi làm trống Thùng rác macOS": {
+      "en": "Ask for confirmation before emptying the macOS Trash",
       "scope": "sentence"
     },
     "Hồ sơ phím tắt": {
@@ -7421,6 +7573,10 @@
       "en": "When it opens",
       "scope": "sentence"
     },
+    "Khi mở trang Agents trên notch, XFinder hỏi http://127.0.0.1:11434/api/ps để liệt kê các mô hình cục bộ đang nạp trong VRAM. Không chạy bộ hẹn giờ nền khi bạn không xem.": {
+      "en": "When you open the Agents page on the notch, XFinder queries http://127.0.0.1:11434/api/ps to list local models loaded in VRAM. Runs no background timer while closed.",
+      "scope": "sentence"
+    },
     "Khi thay đổi": {
       "en": "On change",
       "scope": "sentence"
@@ -7495,6 +7651,14 @@
     },
     "Khoá không hợp lệ.": {
       "en": "This key is not valid.",
+      "scope": "sentence"
+    },
+    "Khoá màn hình": {
+      "en": "Lock Screen",
+      "scope": "sentence"
+    },
+    "Khoá ngay phiên đăng nhập macOS": {
+      "en": "Lock the current macOS login session immediately",
       "scope": "sentence"
     },
     "Khoá này chống bị nhìn trộm, chống đọc được nếu ai đó sao chép tệp xfinder.db, và bị loại khỏi MCP cũng như khi xuất file.": {
@@ -8761,6 +8925,10 @@
       "en": "Launch XFinder at login",
       "scope": "sentence"
     },
+    "Khởi động lại Finder": {
+      "en": "Relaunch Finder",
+      "scope": "sentence"
+    },
     "Khởi động lại XFinder": {
       "en": "Restart XFinder",
       "scope": "sentence"
@@ -8796,6 +8964,14 @@
     "Kiểm tra cập nhật…": {
       "en": "Check for Updates…",
       "scope": "sentence"
+    },
+    "Kiểm tra hook": {
+      "en": "Test hook",
+      "scope": "sentence"
+    },
+    "Kiểm tra hook thất bại: ": {
+      "en": "Hook test failed: ",
+      "scope": "fragment"
     },
     "Kiểm tra khóa API hoặc gói tài khoản trong Cài đặt nguồn giá.": {
       "en": "Check your API key or plan entitlement in Quote Source Settings.",
@@ -9193,6 +9369,10 @@
       "en": "Account window: ",
       "scope": "fragment"
     },
+    "Kỹ năng: ": {
+      "en": "Skills: ",
+      "scope": "fragment"
+    },
     "LOẠI": {
       "en": "TYPE",
       "scope": "sentence"
@@ -9309,6 +9489,14 @@
       "en": "Kind:",
       "scope": "fragment"
     },
+    "Luôn": {
+      "en": "Always",
+      "scope": "sentence"
+    },
+    "Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)": {
+      "en": "Always allow this tool in the current session (⌘↩)",
+      "scope": "sentence"
+    },
     "Luôn hiển thị tên máy trên mọi mạng Wi-Fi": {
       "en": "Always visible on every Wi-Fi network",
       "scope": "sentence"
@@ -9357,6 +9545,10 @@
       "en": "Refresh battery",
       "scope": "sentence"
     },
+    "Làm mới tiến trình Finder khi bị treo hoặc lệch hiển thị": {
+      "en": "Restart Finder when it freezes or displays stale state",
+      "scope": "sentence"
+    },
     "Làm mờ": {
       "en": "Blur",
       "scope": "sentence"
@@ -9391,6 +9583,10 @@
     },
     "Làm sạch lời nói": {
       "en": "Dictation cleanup",
+      "scope": "sentence"
+    },
+    "Làm trống bộ nhớ tạm hệ thống ngay lập tức": {
+      "en": "Clear the system clipboard immediately",
       "scope": "sentence"
     },
     "Làm việc với tab": {
@@ -9697,9 +9893,17 @@
       "en": "Outer screen padding",
       "scope": "sentence"
     },
+    "Lệnh Terminal": {
+      "en": "Terminal Command",
+      "scope": "sentence"
+    },
     "Lệnh lạ: ": {
       "en": "Unknown command: ",
       "scope": "fragment"
+    },
+    "Lệnh nhanh": {
+      "en": "Quick Commands",
+      "scope": "sentence"
     },
     "Lịch": {
       "en": "Calendar",
@@ -9869,6 +10073,10 @@
       "en": "The selection or destination changed — run the check again before extracting.",
       "scope": "sentence"
     },
+    "MCP & Kỹ năng trên máy": {
+      "en": "Local MCP & Skills",
+      "scope": "sentence"
+    },
     "MD5 (mã kiểm, không bảo mật)": {
       "en": "MD5 (checksum, not security)",
       "scope": "sentence"
@@ -9993,6 +10201,10 @@
       "en": "Bonjour Computers",
       "scope": "sentence"
     },
+    "Máy Mac này": {
+      "en": "This Mac",
+      "scope": "sentence"
+    },
     "Máy Mac sẽ không tự ngủ.": {
       "en": "Mac will not sleep automatically.",
       "scope": "sentence"
@@ -10012,6 +10224,10 @@
     "Máy chủ MCP Clipboard cho AI agent": {
       "en": "Clipboard MCP server for AI agents",
       "scope": "sentence"
+    },
+    "Máy chủ MCP: ": {
+      "en": "MCP servers: ",
+      "scope": "fragment"
     },
     "Máy chủ phân tích tạm thời không khả dụng": {
       "en": "Analytics server temporarily unavailable",
@@ -10653,6 +10869,10 @@
       "en": "Open Automation Settings",
       "scope": "sentence"
     },
+    "Mở Cài đặt XFinder": {
+      "en": "Open XFinder Settings",
+      "scope": "sentence"
+    },
     "Mở Cài đặt hệ thống": {
       "en": "Open System Settings",
       "scope": "sentence"
@@ -10681,16 +10901,40 @@
       "en": "Open Translate & Wordbook",
       "scope": "sentence"
     },
+    "Mở Ghi chú cạnh màn hình": {
+      "en": "Open Edge Notes",
+      "scope": "sentence"
+    },
+    "Mở Gia đình trong Screen Time": {
+      "en": "Open Family in Screen Time",
+      "scope": "sentence"
+    },
     "Mở GitHub Issues": {
       "en": "Open GitHub Issues",
+      "scope": "sentence"
+    },
+    "Mở Giấy nháp trên Notch": {
+      "en": "Open Notch Scratchpad",
       "scope": "sentence"
     },
     "Mở Khay thả để xem thao tác đang chạy": {
       "en": "Open Drop Tray to view ongoing file operations",
       "scope": "sentence"
     },
+    "Mở Liên kết thiết bị (DeviceHub)": {
+      "en": "Open DeviceHub",
+      "scope": "sentence"
+    },
     "Mở Lịch": {
       "en": "Open Calendar",
+      "scope": "sentence"
+    },
+    "Mở Lịch sử Clipboard": {
+      "en": "Open Clipboard History",
+      "scope": "sentence"
+    },
+    "Mở Phiên AI Agent trên Notch": {
+      "en": "Open AI Agent Sessions on Notch",
       "scope": "sentence"
     },
     "Mở Phím tắt": {
@@ -10709,12 +10953,24 @@
       "en": "Open system Quick Look",
       "scope": "sentence"
     },
+    "Mở Screen Time": {
+      "en": "Open Screen Time",
+      "scope": "sentence"
+    },
+    "Mở Terminal và thực thi lệnh này": {
+      "en": "Open Terminal and execute this command",
+      "scope": "sentence"
+    },
     "Mở Thư viện Clipboard": {
       "en": "Open the Clipboard Library",
       "scope": "sentence"
     },
     "Mở Tiện ích mở rộng…": {
       "en": "Open Extensions…",
+      "scope": "sentence"
+    },
+    "Mở Trình duyệt tệp": {
+      "en": "Open File Browser",
       "scope": "sentence"
     },
     "Mở Workspace": {
@@ -10727,6 +10983,10 @@
     },
     "Mở bảng Hệ thống": {
       "en": "Open System Monitor",
+      "scope": "sentence"
+    },
+    "Mở bảng chọn Emoji và biểu tượng trên Notch": {
+      "en": "Open the Emoji and Symbols picker on Notch",
       "scope": "sentence"
     },
     "Mở bảng lệnh (⌘K)": {
@@ -10763,6 +11023,10 @@
     },
     "Mở cửa sổ mới": {
       "en": "Open a new window",
+      "scope": "sentence"
+    },
+    "Mở cửa sổ trình duyệt tệp hai ngăn của XFinder": {
+      "en": "Open XFinder's dual-pane file browser window",
       "scope": "sentence"
     },
     "Mở cửa sổ đọc": {
@@ -10857,6 +11121,10 @@
       "en": "Open link",
       "scope": "sentence"
     },
+    "Mở liên kết cuộc họp gần nhất trong Lịch": {
+      "en": "Open the link for your next Calendar meeting",
+      "scope": "sentence"
+    },
     "Mở lại cửa sổ lần trước": {
       "en": "Reopen last session's windows",
       "scope": "sentence"
@@ -10929,6 +11197,10 @@
       "en": "Open backup folder",
       "scope": "sentence"
     },
+    "Mở thư mục trong trình sửa mã": {
+      "en": "Open folder in code editor",
+      "scope": "sentence"
+    },
     "Mở thư mục đã giải": {
       "en": "Open extracted folder",
       "scope": "sentence"
@@ -10959,6 +11231,10 @@
     },
     "Mở trang Ghi chú": {
       "en": "Open the Notes page",
+      "scope": "sentence"
+    },
+    "Mở trang Lịch trên Notch": {
+      "en": "Open the Calendar view on Notch",
       "scope": "sentence"
     },
     "Mở trang issue": {
@@ -11035,6 +11311,10 @@
     },
     "Mở trình duyệt từ mọi ứng dụng. Tắt sẵn vì nó chiếm phím này của mọi ứng dụng khác.": {
       "en": "Open the browser from any app. Off by default because it takes this key from every other app.",
+      "scope": "sentence"
+    },
+    "Mở trình quét và gỡ sạch tệp rác ứng dụng": {
+      "en": "Open the app leftover scanner and uninstaller",
       "scope": "sentence"
     },
     "Mở trình xem trước…": {
@@ -11597,6 +11877,10 @@
       "en": "Auto-receive files & folders into ~/Downloads/XFinder",
       "scope": "sentence"
     },
+    "Nhận tệp từ ứng dụng LocalSend trên mạng nội bộ": {
+      "en": "Receive files from LocalSend on local network",
+      "scope": "sentence"
+    },
     "Nhập": {
       "en": "Import",
       "scope": "sentence"
@@ -12049,6 +12333,10 @@
       "en": "Floats right next to where you are typing.",
       "scope": "sentence"
     },
+    "Nội bộ": {
+      "en": "Local",
+      "scope": "sentence"
+    },
     "Nội dung": {
       "en": "Content",
       "scope": "sentence"
@@ -12247,6 +12535,10 @@
     },
     "Phiên gốc không ghi thư mục.": {
       "en": "The original session recorded no folder.",
+      "scope": "sentence"
+    },
+    "Phiên iTerm2 không nhận tin — đã chép sẵn để bạn dán (⌘V).": {
+      "en": "iTerm2 session could not receive text — copied so you can paste (⌘V).",
       "scope": "sentence"
     },
     "Phiên không cửa sổ": {
@@ -12651,6 +12943,10 @@
     },
     "Quay lại danh sách": {
       "en": "Back to the list",
+      "scope": "sentence"
+    },
+    "Quay về Máy Mac này": {
+      "en": "Back to This Mac",
       "scope": "sentence"
     },
     "Quay về vùng chết trước khi thả — đã huỷ": {
@@ -13513,6 +13809,10 @@
       "en": "Join",
       "scope": "sentence"
     },
+    "Tham gia cuộc họp tiếp theo": {
+      "en": "Join Next Meeting",
+      "scope": "sentence"
+    },
     "Thanh bên có ô màu, mỗi trang là các thẻ nhóm; mọi phím tắt của XFinder ở một trang, có báo trùng phím.": {
       "en": "A sidebar with coloured tiles, every page in grouped cards; all of XFinder's shortcuts on one page, with clash warnings.",
       "scope": "sentence"
@@ -13625,6 +13925,10 @@
       "en": "Follow OpenCode sessions",
       "scope": "sentence"
     },
+    "Theo dõi và duyệt quyền Claude Code, Codex, Gemini, Antigravity": {
+      "en": "Monitor and approve Claude Code, Codex, Gemini, and Antigravity sessions",
+      "scope": "sentence"
+    },
     "Theo hoạt động": {
       "en": "By activity",
       "scope": "sentence"
@@ -13681,6 +13985,14 @@
       "en": "This device does not declare complete identifiers, so XFinder only knows the buttons it does declare. A direction it cannot confirm is left plain rather than reported as unsupported.",
       "scope": "sentence"
     },
+    "Thiết bị tiếp theo": {
+      "en": "Next device",
+      "scope": "sentence"
+    },
+    "Thiết bị trước": {
+      "en": "Previous device",
+      "scope": "sentence"
+    },
     "Thiết bị đã ghép đôi": {
       "en": "Paired devices",
       "scope": "sentence"
@@ -13691,6 +14003,10 @@
     },
     "Thiết bị đích từ chối nhận tệp.": {
       "en": "The receiving device declined the transfer.",
+      "scope": "sentence"
+    },
+    "Thiết bị đồng bộ qua iCloud Thời gian sử dụng — trượt ngang để đổi.": {
+      "en": "Synced via iCloud Screen Time — swipe horizontally to switch.",
       "scope": "sentence"
     },
     "Thiết lập hiển thị của Finder (.DS_Store)": {
@@ -13747,6 +14063,10 @@
     },
     "Thoát": {
       "en": "Quit",
+      "scope": "sentence"
+    },
+    "Thoát XFinder lúc này sẽ làm gián đoạn tệp đang gửi hoặc nhận.": {
+      "en": "Quitting XFinder now will interrupt the active file transfer.",
       "scope": "sentence"
     },
     "Thoát app": {
@@ -14223,6 +14543,10 @@
     },
     "Thường": {
       "en": "Regular",
+      "scope": "sentence"
+    },
+    "Thường dùng": {
+      "en": "Frequent",
       "scope": "sentence"
     },
     "Thả file vào đây để giữ tạm": {
@@ -14833,6 +15157,10 @@
       "en": "Ahead of upstream: ",
       "scope": "fragment"
     },
+    "Trượt sang trái/phải để xem thiết bị khác hoặc mục Gia đình.": {
+      "en": "Swipe left or right to view other devices or Family.",
+      "scope": "sentence"
+    },
     "Trạng thái": {
       "en": "Status",
       "scope": "sentence"
@@ -14871,6 +15199,10 @@
     },
     "Trả lại nội dung clipboard cũ sau khi dán. Tắt nếu bạn muốn giữ văn bản vừa nói.": {
       "en": "Puts the previous clipboard back after pasting. Turn off to keep the dictated text.",
+      "scope": "sentence"
+    },
+    "Trả lời": {
+      "en": "Reply",
       "scope": "sentence"
     },
     "Trễ ": {
@@ -15137,6 +15469,10 @@
       "en": "Find",
       "scope": "sentence"
     },
+    "Tìm Emoji & Ký tự": {
+      "en": "Emoji & Symbols",
+      "scope": "sentence"
+    },
     "Tìm bằng AI": {
       "en": "AI search",
       "scope": "sentence"
@@ -15237,6 +15573,10 @@
       "en": "Find a page",
       "scope": "sentence"
     },
+    "Tìm trên Google: ": {
+      "en": "Search Google: ",
+      "scope": "fragment"
+    },
     "Tìm tệp trùng": {
       "en": "Duplicate Finder",
       "scope": "sentence"
@@ -15255,6 +15595,10 @@
     },
     "Tìm ứng dụng, liên kết và tập tin: lọc theo tên, loại, thời gian, hoặc gõ một câu tự nhiên — 100% trên máy.": {
       "en": "Find apps, links and files: filter by name, kind and date, or type one plain sentence — 100% on this Mac.",
+      "scope": "sentence"
+    },
+    "Tìm ứng dụng, lệnh, cửa sổ, phép tính, tập tin…": {
+      "en": "Search apps, commands, windows, math, files…",
       "scope": "sentence"
     },
     "Tìm ứng dụng, tập tin, quicklink, hoặc tính toán…": {
@@ -15405,6 +15749,10 @@
       "en": "Revenue sync rate limit reached for now",
       "scope": "sentence"
     },
+    "Tạm khoá phím bấm để vệ sinh bàn phím (Esc 5 lần để mở)": {
+      "en": "Temporarily lock keyboard input for cleaning (press Esc 5 times to unlock)",
+      "scope": "sentence"
+    },
     "Tạm khóa bàn phím để lau chùi an toàn.": {
       "en": "Lock the keyboard so you can clean safely.",
       "scope": "sentence"
@@ -15449,6 +15797,10 @@
       "en": "New file",
       "scope": "sentence"
     },
+    "Tạo ghi chú mới": {
+      "en": "Create New Note",
+      "scope": "sentence"
+    },
     "Tạo ghi chú mới để xem nhanh tại đây.": {
       "en": "Create a new note to access it quickly here.",
       "scope": "sentence"
@@ -15463,6 +15815,10 @@
     },
     "Tạo mã mới": {
       "en": "New code",
+      "scope": "sentence"
+    },
+    "Tạo ngay một ghi chú trống trong XFinder": {
+      "en": "Create a blank note in XFinder right away",
       "scope": "sentence"
     },
     "Tạo nhanh một ghi chú nổi ở mép màn hình.": {
@@ -15653,8 +16009,16 @@
       "en": "Off",
       "scope": "sentence"
     },
+    "Tắt / Bật tiếng hệ thống": {
+      "en": "Toggle System Mute",
+      "scope": "sentence"
+    },
     "Tắt camera": {
       "en": "Stop camera",
+      "scope": "sentence"
+    },
+    "Tắt chuông": {
+      "en": "Silence ringer",
       "scope": "sentence"
     },
     "Tắt công tắc này chỉ dừng các lượt tự động; nút “Đồng bộ ngay” cần XFinder Pro để chạy ở cả hai trường hợp.": {
@@ -16005,6 +16369,10 @@
       "en": "Auto-lock Mac screen when phone disconnects unexpectedly",
       "scope": "sentence"
     },
+    "Tự mở bộ nhận tương thích LocalSend v2 (cổng 53317, chỉ nhận IP mạng nội bộ) để điện thoại gửi tệp không cần ghép đôi.": {
+      "en": "Starts a LocalSend v2-compatible receiver (port 53317, private LAN IPs only) so phones can send files without pairing.",
+      "scope": "sentence"
+    },
     "Tự sao lưu mỗi ngày": {
       "en": "Back up automatically every day",
       "scope": "sentence"
@@ -16131,6 +16499,10 @@
     },
     "Viết Hoa Chữ Đầu": {
       "en": "Title Case",
+      "scope": "sentence"
+    },
+    "Viết nhanh ghi chú tạm ngay trên Dynamic Island": {
+      "en": "Jot down a quick scratchpad note on Dynamic Island",
       "scope": "sentence"
     },
     "Viết ý kiến hoặc mô tả lỗi…": {
@@ -16437,6 +16809,10 @@
       "en": "XFinder only captures thumbnails while the preview panel is showing.",
       "scope": "sentence"
     },
+    "XFinder chỉ mở tệp thống kê ứng dụng ở chế độ chỉ đọc khi bạn mở trang này.": {
+      "en": "XFinder opens the app-usage database in read-only mode only while this page is open.",
+      "scope": "sentence"
+    },
     "XFinder chỉ nhận được nút chuột trước các ứng dụng khác khi bạn cấp quyền Trợ năng. Bật công tắc vẫn cần quyền này — thiếu quyền thì Event Tap không mở được và cử chỉ không chạy.": {
       "en": "XFinder only receives mouse buttons before other apps once you grant Accessibility. Turning the switch on still needs this permission — without it the Event Tap cannot open and gestures do not run.",
       "scope": "sentence"
@@ -16563,6 +16939,10 @@
     },
     "Xem": {
       "en": "View",
+      "scope": "sentence"
+    },
+    "Xem Lịch & Cuộc họp hôm nay": {
+      "en": "Today's Calendar & Meetings",
       "scope": "sentence"
     },
     "Xem Pro": {
@@ -16781,6 +17161,10 @@
       "en": "Image transform preview",
       "scope": "sentence"
     },
+    "Xem và dán nhanh nội dung vừa sao chép": {
+      "en": "Browse and paste recently copied items",
+      "scope": "sentence"
+    },
     "Xem đường dẫn": {
       "en": "Show paths",
       "scope": "sentence"
@@ -16875,6 +17259,10 @@
     },
     "Xoá nhật ký": {
       "en": "Clear log",
+      "scope": "sentence"
+    },
+    "Xoá nội dung Clipboard hiện tại": {
+      "en": "Clear Current Clipboard",
       "scope": "sentence"
     },
     "Xoá thuộc tính": {
@@ -17874,6 +18262,10 @@
       "en": "Waiting for you",
       "scope": "sentence"
     },
+    "Đang chờ bạn chọn câu trả lời": {
+      "en": "Waiting for you to pick an answer",
+      "scope": "sentence"
+    },
     "Đang chờ bật Chống ngủ": {
       "en": "Waiting for Keep Awake",
       "scope": "sentence"
@@ -18172,6 +18564,10 @@
     },
     "Đang thu thập…": {
       "en": "Collecting…",
+      "scope": "sentence"
+    },
+    "Đang truyền tệp qua Liên kết thiết bị": {
+      "en": "File transfer in progress in Device Hub",
       "scope": "sentence"
     },
     "Đang trả lời…": {
@@ -18635,6 +19031,10 @@
       "en": "Antigravity hook installed.",
       "scope": "sentence"
     },
+    "Đã cài hook Gemini CLI.": {
+      "en": "Installed Gemini CLI hook.",
+      "scope": "sentence"
+    },
     "Đã cài hook. Mở Codex, gõ /hooks và chọn tin cậy các hook của XFinder — trước đó Codex bỏ qua chúng.": {
       "en": "Hook installed. Open Codex, type /hooks and trust XFinder's hooks — until then Codex skips them.",
       "scope": "sentence"
@@ -18805,6 +19205,10 @@
     },
     "Đã gửi tín hiệu đổ chuông tìm thiết bị.": {
       "en": "Sent ring request to device.",
+      "scope": "sentence"
+    },
+    "Đã gửi vào iTerm2.": {
+      "en": "Sent to iTerm2.",
       "scope": "sentence"
     },
     "Đã gửi vào kitty.": {
@@ -19026,6 +19430,10 @@
     "Đã nhận dạng ": {
       "en": "Recognised ",
       "scope": "fragment"
+    },
+    "Đã nhận tệp qua LocalSend": {
+      "en": "Received file via LocalSend",
+      "scope": "sentence"
     },
     "Đã nhận tệp từ thiết bị": {
       "en": "Received file from device",
@@ -19435,6 +19843,10 @@
       "en": "Puts an app back where you snapped it when it opens again or when the set of displays changes.",
       "scope": "sentence"
     },
+    "Đưa cửa sổ cấu hình XFinder lên phía trước": {
+      "en": "Bring the XFinder settings window to the front",
+      "scope": "sentence"
+    },
     "Đưa cửa sổ trình duyệt hiện có lên trước, hoặc mở nếu chưa có.": {
       "en": "Bring an existing browser window forward, or open one if none exists.",
       "scope": "sentence"
@@ -19477,6 +19889,10 @@
     },
     "Đảo thứ tự dòng": {
       "en": "Reverse lines",
+      "scope": "sentence"
+    },
+    "Đảo trạng thái âm thanh đầu ra mặc định": {
+      "en": "Toggle mute on the default audio output device",
       "scope": "sentence"
     },
     "Đầy ngữ cảnh": {
@@ -19699,6 +20115,10 @@
       "en": "Read through MediaRemote, Apple's private API. Since macOS 15.4 only Apple-signed processes may read it, so when on, XFinder has the system's /usr/bin/perl load a small library and receives the data over a pipe: one extra process of about 18 MB, no polling. Apple can close this path in any update — the status line will then say unavailable instead of inventing anything. The controls send commands straight from XFinder.",
       "scope": "sentence"
     },
+    "Đọc trực tiếp từ Thời gian sử dụng của macOS — tốn 0 MB nền.": {
+      "en": "Read directly from macOS Screen Time — 0 MB background footprint.",
+      "scope": "sentence"
+    },
     "Đọc từ ~/Library/CloudStorage — đăng nhập và đồng bộ qua ứng dụng riêng của mỗi hãng, XFinder không có OAuth riêng.": {
       "en": "Read from ~/Library/CloudStorage — sign-in and sync happen in each provider's own app; XFinder has no OAuth of its own.",
       "scope": "sentence"
@@ -19817,6 +20237,10 @@
     },
     "Đổi múi giờ": {
       "en": "Convert time zones",
+      "scope": "sentence"
+    },
+    "Đổi nhanh chế độ nền của toàn bộ macOS": {
+      "en": "Quickly switch macOS between Light and Dark mode",
       "scope": "sentence"
     },
     "Đổi nút": {
@@ -20409,198 +20833,6 @@
     },
     "⌘⇧V mở ở": {
       "en": "⌘⇧V opens in",
-      "scope": "sentence"
-    },
-    "Luôn": {
-      "en": "Always",
-      "scope": "sentence"
-    },
-    "Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)": {
-      "en": "Always allow this tool in the current session (⌘↩)",
-      "scope": "sentence"
-    },
-    "Mở thư mục trong trình sửa mã": {
-      "en": "Open folder in code editor",
-      "scope": "sentence"
-    },
-    "Trả lời": {
-      "en": "Reply",
-      "scope": "sentence"
-    },
-    "Đang chờ bạn chọn câu trả lời": {
-      "en": "Waiting for you to pick an answer",
-      "scope": "sentence"
-    },
-    "Gửi vào iTerm2": {
-      "en": "Send to iTerm2",
-      "scope": "sentence"
-    },
-    "Đã gửi vào iTerm2.": {
-      "en": "Sent to iTerm2.",
-      "scope": "sentence"
-    },
-    "Phiên iTerm2 không nhận tin — đã chép sẵn để bạn dán (⌘V).": {
-      "en": "iTerm2 session could not receive text — copied so you can paste (⌘V).",
-      "scope": "sentence"
-    },
-    "Gõ thẳng vào đúng phiên iTerm2 theo mã phiên duy nhất (ITERM_SESSION_ID); nếu chưa cấp quyền Tự động hoá, XFinder tự chép tin và đưa iTerm2 lên trước.": {
-      "en": "Types directly into the matching iTerm2 session by unique ID (ITERM_SESSION_ID); if Automation permission is not granted, XFinder copies the message and brings iTerm2 forward.",
-      "scope": "sentence"
-    },
-    "Kiểm tra hook": {
-      "en": "Test hook",
-      "scope": "sentence"
-    },
-    "Hook phản hồi tốt": {
-      "en": "Hook responded cleanly",
-      "scope": "sentence"
-    },
-    "Kiểm tra hook thất bại: ": {
-      "en": "Hook test failed: ",
-      "scope": "fragment"
-    },
-    "Cài hook = thêm các mục sự kiện vào ~/.gemini/settings.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi phiên Gemini CLI trực tiếp trên notch.": {
-      "en": "Install hook = adds event entries to ~/.gemini/settings.json (with a dated backup beside it, leaving other tools' hooks untouched) to track Gemini CLI sessions live on the notch.",
-      "scope": "sentence"
-    },
-    "Cài hook vào ~/.gemini/settings.json": {
-      "en": "Install hook in ~/.gemini/settings.json",
-      "scope": "sentence"
-    },
-    "Đã cài hook Gemini CLI.": {
-      "en": "Installed Gemini CLI hook.",
-      "scope": "sentence"
-    },
-    "Khi mở trang Agents trên notch, XFinder hỏi http://127.0.0.1:11434/api/ps để liệt kê các mô hình cục bộ đang nạp trong VRAM. Không chạy bộ hẹn giờ nền khi bạn không xem.": {
-      "en": "When you open the Agents page on the notch, XFinder queries http://127.0.0.1:11434/api/ps to list local models loaded in VRAM. Runs no background timer while closed.",
-      "scope": "sentence"
-    },
-    "Hiện mô hình Ollama đang chạy trên notch": {
-      "en": "Show running Ollama models on the notch",
-      "scope": "sentence"
-    },
-    "Hiển thị tên mô hình cục bộ và dung lượng VRAM đang dùng mỗi khi mở trang Agents. Mặc định tắt.": {
-      "en": "Shows the local model name and active VRAM footprint whenever the Agents page opens. Off by default.",
-      "scope": "sentence"
-    },
-    "MCP & Kỹ năng trên máy": {
-      "en": "Local MCP & Skills",
-      "scope": "sentence"
-    },
-    "Chỉ đọc danh sách tên máy chủ MCP và đếm thư mục SKILL.md cục bộ (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — không đọc khóa API hay biến môi trường.": {
-      "en": "Reads only MCP server names and counts local SKILL.md folders (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — never reads API keys or environment variables.",
-      "scope": "sentence"
-    },
-    "Máy chủ MCP: ": {
-      "en": "MCP servers: ",
-      "scope": "fragment"
-    },
-    "Kỹ năng: ": {
-      "en": "Skills: ",
-      "scope": "fragment"
-    },
-    "Máy Mac này": {
-      "en": "This Mac",
-      "scope": "sentence"
-    },
-    "Gia đình": {
-      "en": "Family",
-      "scope": "sentence"
-    },
-    "Thiết bị trước": {
-      "en": "Previous device",
-      "scope": "sentence"
-    },
-    "Thiết bị tiếp theo": {
-      "en": "Next device",
-      "scope": "sentence"
-    },
-    "Nội bộ": {
-      "en": "Local",
-      "scope": "sentence"
-    },
-    "Đọc trực tiếp từ Thời gian sử dụng của macOS — tốn 0 MB nền.": {
-      "en": "Read directly from macOS Screen Time — 0 MB background footprint.",
-      "scope": "sentence"
-    },
-    "Thiết bị đồng bộ qua iCloud Thời gian sử dụng — trượt ngang để đổi.": {
-      "en": "Synced via iCloud Screen Time — swipe horizontally to switch.",
-      "scope": "sentence"
-    },
-    "Cần quyền Toàn quyền ổ đĩa để đọc dữ liệu Screen Time có sẵn của macOS (0 MB chạy nền, hỗ trợ thiết bị đồng bộ iCloud).": {
-      "en": "Full Disk Access is needed to read macOS's built-in Screen Time database (0 MB background overhead, includes iCloud-synced devices).",
-      "scope": "sentence"
-    },
-    "XFinder chỉ mở tệp thống kê ứng dụng ở chế độ chỉ đọc khi bạn mở trang này.": {
-      "en": "XFinder opens the app-usage database in read-only mode only while this page is open.",
-      "scope": "sentence"
-    },
-    "Cấp Toàn quyền ổ đĩa": {
-      "en": "Grant Full Disk Access",
-      "scope": "sentence"
-    },
-    "Mở Screen Time": {
-      "en": "Open Screen Time",
-      "scope": "sentence"
-    },
-    "Dùng bộ đếm nội bộ": {
-      "en": "Use built-in counter",
-      "scope": "sentence"
-    },
-    "Chưa có cơ sở dữ liệu Thời gian sử dụng trên máy Mac này.": {
-      "en": "No Screen Time database found on this Mac yet.",
-      "scope": "sentence"
-    },
-    "Hãy bật Thời gian sử dụng & Chia sẻ trên các thiết bị trong Cài đặt hệ thống của Apple.": {
-      "en": "Turn on Screen Time & Share Across Devices in Apple System Settings.",
-      "scope": "sentence"
-    },
-    "Chia sẻ trong gia đình · Apple Screen Time": {
-      "en": "Family Sharing · Apple Screen Time",
-      "scope": "sentence"
-    },
-    "Các thiết bị cùng tài khoản iCloud của bạn tự hiện thành các trang bên trái để trượt ngang. Để xem thành viên khác trong Chia sẻ gia đình hoặc giới hạn trẻ em, mở thẳng bảng Gia đình của macOS.": {
-      "en": "Devices signed into your iCloud account appear as pages to the left for horizontal swiping. To view other Family Sharing members or parental limits, open macOS Family Screen Time directly.",
-      "scope": "sentence"
-    },
-    "Mở Gia đình trong Screen Time": {
-      "en": "Open Family in Screen Time",
-      "scope": "sentence"
-    },
-    "Quay về Máy Mac này": {
-      "en": "Back to This Mac",
-      "scope": "sentence"
-    },
-    "Trượt sang trái/phải để xem thiết bị khác hoặc mục Gia đình.": {
-      "en": "Swipe left or right to view other devices or Family.",
-      "scope": "sentence"
-    },
-    "Đang truyền tệp qua Liên kết thiết bị": {
-      "en": "File transfer in progress in Device Hub",
-      "scope": "sentence"
-    },
-    "Thoát XFinder lúc này sẽ làm gián đoạn tệp đang gửi hoặc nhận.": {
-      "en": "Quitting XFinder now will interrupt the active file transfer.",
-      "scope": "sentence"
-    },
-    "Chờ truyền xong": {
-      "en": "Wait for transfer",
-      "scope": "sentence"
-    },
-    "Tắt chuông": {
-      "en": "Silence ringer",
-      "scope": "sentence"
-    },
-    "Nhận tệp từ ứng dụng LocalSend trên mạng nội bộ": {
-      "en": "Receive files from LocalSend on local network",
-      "scope": "sentence"
-    },
-    "Tự mở bộ nhận tương thích LocalSend v2 (cổng 53317, chỉ nhận IP mạng nội bộ) để điện thoại gửi tệp không cần ghép đôi.": {
-      "en": "Starts a LocalSend v2-compatible receiver (port 53317, private LAN IPs only) so phones can send files without pairing.",
-      "scope": "sentence"
-    },
-    "Đã nhận tệp qua LocalSend": {
-      "en": "Received file via LocalSend",
       "scope": "sentence"
     }
   }
