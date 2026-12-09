@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Carbon
 import LocalAuthentication
 import NaturalLanguage
 import SwiftUI
@@ -34,6 +35,15 @@ final class NotchSurfaceController {
     /// SwiftUI-facing state; the view reads this, never the machine.
     let model = NotchSurfaceModel()
     private(set) var state: NotchSurfaceMachine.State = .collapsed
+    /// Global Toggle Notch Carbon hotkey live state (observable by Phím tắt & Giao diện notch views).
+    private(set) var isRecordingToggleHotkey = false
+    private(set) var toggleHotkeyLabel: String =
+        UserDefaults.standard.string(forKey: "notch.toggleHotkeyLabel") ?? "⌥Space"
+
+    @ObservationIgnored private var openedViaHotkey = false
+    @ObservationIgnored private var toggleHotKeyRef: EventHotKeyRef?
+    @ObservationIgnored private var toggleCarbonHandler: EventHandlerRef?
+    @ObservationIgnored private var toggleRecordMonitor: Any?
 
     private var machine = NotchSurfaceMachine.Machine()
     private var panel: SurfacePanel?
@@ -107,6 +117,10 @@ final class NotchSurfaceController {
     private var enabled: Bool {
         UserDefaults.standard.object(forKey: "dropTray.notchEnabled") as? Bool ?? true
     }
+    /// Global hotkey to toggle Notch / Dynamic Island from any app (default on: ⌥Space, Carbon — zero permissions).
+    var toggleHotkeyEnabled: Bool {
+        UserDefaults.standard.object(forKey: "notch.toggleHotkeyEnabled") as? Bool ?? true
+    }
     /// Resting on the notch while files are held peeks them.
     private var hoverEnabled: Bool {
         UserDefaults.standard.object(forKey: "dropTray.hoverEnabled") as? Bool ?? true
@@ -164,6 +178,7 @@ final class NotchSurfaceController {
                                      composing: model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos?.isComposing == true) || (model.extraModule == .imageConvert && (model.imageConvert?.state.isRunning == true || model.imageConvert?.isPickingFiles == true)),
                                      dragging: (NSEvent.pressedMouseButtons & 1 == 1) || isDragOutActive || isDropTargeted || isDropImporting,
                                      pinned: model.isPinned,
+                                     hotkeyOpened: openedViaHotkey,
                                      agentEdgeHover: agentEdgeHover, pointerOnAgentEdge: pointerOnAgentEdge,
                                      dragIntoNotchOpens: notchDropEnabled, shakeOpens: shakeEnabled,
                                      hoverDwell: NotchSurfaceMachine.Settings.hoverDwell(forSpeed: hoverSpeed))
@@ -400,8 +415,10 @@ final class NotchSurfaceController {
             model.destinationAvailability = destinationAvailability
             refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
+            syncToggleHotkey()
             render()
         } else {
+            unregisterToggleHotkey()
             stop()
             AgentSessionMonitor.shared.applySettings(underMaster: false)
             CalendarGlanceMonitor.shared.applySettings(underMaster: false)
@@ -418,7 +435,7 @@ final class NotchSurfaceController {
         AgentTalkSender.shared.onChange = { [weak self] in self?.agentRepliesChanged() }
         CalendarGlanceMonitor.shared.onChange = { [weak self] in self?.calendarChanged() }
         if monitors.isEmpty {
-            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp, .rightMouseDown]
             if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
                 let type = event.type
                 runOnMainActor { self?.handle(type) }
@@ -538,6 +555,10 @@ final class NotchSurfaceController {
         model.newWindowlessText = ""
         model.crewBoard = nil      // P7b review: like the other transient Agents-page states
         model.isPinned = false
+        openedViaHotkey = false
+        unregisterToggleHotkey()
+        releaseToggleRecordMonitor()
+        isRecordingToggleHotkey = false
         model.isSearchingWeatherCity = false
         weatherViewModel?.close()
         wasWeatherOpen = false
@@ -578,8 +599,16 @@ final class NotchSurfaceController {
 
     func reveal(destination: NotchDestinationID?) {
         if !state.isOpen {
-            let pointerScreen = WindowManager.screenUnderPointer()
+            let pointer = NSEvent.mouseLocation
+            let pointerScreen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? WindowManager.screenUnderPointer()
             surfaceScreen = resolveSurfaceScreen(pointerScreen: pointerScreen, busy: false) ?? pointerScreen
+            let targetNotch = Self.notch(on: pointerScreen)
+            // When summoned deliberately while the pointer is away from the notch (e.g. ⌘⇧V, Toggle Notch
+            // hotkey, Command Palette, or URL scheme), hold the surface open until explicit dismiss / click-outside.
+            if !NotchSurfaceLayout.mayHitCollapsedHover(point: pointer, screen: pointerScreen.frame, notch: targetNotch) {
+                openedViaHotkey = true
+                leftAt = nil; graceWork?.cancel(); graceWork = nil
+            }
         }
         let avail = destinationAvailability
         model.destinationAvailability = avail
@@ -674,7 +703,155 @@ final class NotchSurfaceController {
 
     func dismiss() {
         model.isPinned = false
+        openedViaHotkey = false
         dispatch(.dismiss)
+    }
+
+    // MARK: - Global Toggle Notch Hotkey (Carbon, zero permissions)
+
+    /// 'XFdi' — unique Carbon signature for XFinder Dynamic Island toggle hotkey.
+    private static let toggleHotKeySignature: OSType = 0x58466469
+    private static let toggleHotKeyID: UInt32 = 1
+
+    /// Stored chord as `(keyCode, NSEvent.ModifierFlags.rawValue)` — default `⌥Space` (keyCode 49, Option).
+    nonisolated static func storedToggleChordRaw() -> (keyCode: Int, nsModifiers: Int) {
+        let d = UserDefaults.standard
+        let code = d.object(forKey: "notch.toggleHotkeyCode") as? Int ?? 49 // Space
+        let nsRaw = d.object(forKey: "notch.toggleHotkeyModifiers") as? Int
+            ?? Int(NSEvent.ModifierFlags.option.rawValue)
+        return (code, nsRaw)
+    }
+
+    nonisolated private static func storedToggleCarbonHotkey() -> (keyCode: UInt32, carbonModifiers: UInt32) {
+        let (code, nsRaw) = storedToggleChordRaw()
+        var carbon: UInt32 = 0
+        if nsRaw & Int(NSEvent.ModifierFlags.command.rawValue) != 0 { carbon |= UInt32(cmdKey) }
+        if nsRaw & Int(NSEvent.ModifierFlags.option.rawValue) != 0 { carbon |= UInt32(optionKey) }
+        if nsRaw & Int(NSEvent.ModifierFlags.control.rawValue) != 0 { carbon |= UInt32(controlKey) }
+        if nsRaw & Int(NSEvent.ModifierFlags.shift.rawValue) != 0 { carbon |= UInt32(shiftKey) }
+        return (UInt32(code), carbon)
+    }
+
+    func syncToggleHotkey() {
+        guard enabled, toggleHotkeyEnabled, !isRecordingToggleHotkey else {
+            unregisterToggleHotkey()
+            return
+        }
+        registerToggleHotkey()
+    }
+
+    private func registerToggleHotkey() {
+        installToggleCarbonHandlerIfNeeded()
+        unregisterToggleHotkey()
+        let hk = Self.storedToggleCarbonHotkey()
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            hk.keyCode, hk.carbonModifiers,
+            EventHotKeyID(signature: Self.toggleHotKeySignature, id: Self.toggleHotKeyID),
+            GetApplicationEventTarget(), 0, &ref
+        )
+        if status == noErr { toggleHotKeyRef = ref }
+    }
+
+    private func unregisterToggleHotkey() {
+        if let ref = toggleHotKeyRef { UnregisterEventHotKey(ref) }
+        toggleHotKeyRef = nil
+    }
+
+    private func installToggleCarbonHandlerIfNeeded() {
+        guard toggleCarbonHandler == nil else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                 eventKind: UInt32(kEventHotKeyPressed))
+        let callback: EventHandlerUPP = { _, event, userData in
+            guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            GetEventParameter(event,
+                              UInt32(kEventParamDirectObject),
+                              UInt32(typeEventHotKeyID),
+                              nil,
+                              MemoryLayout<EventHotKeyID>.size,
+                              nil,
+                              &id)
+            guard id.signature == NotchSurfaceController.toggleHotKeySignature,
+                  id.id == NotchSurfaceController.toggleHotKeyID
+            else { return OSStatus(eventNotHandledErr) }
+            let c = Unmanaged<NotchSurfaceController>.fromOpaque(userData).takeUnretainedValue()
+            Task { @MainActor in c.toggleNotchFromHotkey() }
+            return noErr
+        }
+        InstallEventHandler(GetApplicationEventTarget(), callback, 1, &spec,
+                            Unmanaged.passUnretained(self).toOpaque(), &toggleCarbonHandler)
+    }
+
+    func toggleNotchFromHotkey() {
+        guard enabled else { return }
+        if case .expanded = state {
+            dismiss()
+            return
+        }
+        let pid = captureClipboardTargetPIDOnOpen(existing: nil)
+        model.clipboard.beginSession(lockOn: ClipboardShelfController.shared.touchIDLockEnabled, targetPID: pid)
+        openedViaHotkey = true
+        leftAt = nil; graceWork?.cancel(); graceWork = nil
+        reveal(destination: nil)
+    }
+
+    func beginRecordingToggleHotkey() {
+        guard !isRecordingToggleHotkey else { return }
+        isRecordingToggleHotkey = true
+        unregisterToggleHotkey()
+        toggleRecordMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 { // Esc — cancel
+                Task { @MainActor in self.cancelRecordingToggleHotkey() }
+                return nil
+            }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard !mods.intersection([.command, .option, .control]).isEmpty else { return event }
+            let code = Int(event.keyCode)
+            let modsRaw = Int(mods.rawValue)
+            let chars = event.charactersIgnoringModifiers ?? ""
+            Task { @MainActor in
+                self.finishRecordingToggleHotkey(keyCode: code, modifiersRaw: modsRaw, characters: chars)
+            }
+            return nil
+        }
+    }
+
+    func cancelRecordingToggleHotkey() {
+        releaseToggleRecordMonitor()
+        isRecordingToggleHotkey = false
+        syncToggleHotkey()
+    }
+
+    private func finishRecordingToggleHotkey(keyCode: Int, modifiersRaw: Int, characters: String) {
+        let d = UserDefaults.standard
+        d.set(keyCode, forKey: "notch.toggleHotkeyCode")
+        d.set(modifiersRaw, forKey: "notch.toggleHotkeyModifiers")
+        let label = Self.formatHotkeyLabel(keyCode: keyCode, modifiersRaw: modifiersRaw, characters: characters)
+        d.set(label, forKey: "notch.toggleHotkeyLabel")
+        toggleHotkeyLabel = label
+        releaseToggleRecordMonitor()
+        isRecordingToggleHotkey = false
+        syncToggleHotkey()
+    }
+
+    private func releaseToggleRecordMonitor() {
+        if let m = toggleRecordMonitor { NSEvent.removeMonitor(m) }
+        toggleRecordMonitor = nil
+    }
+
+    nonisolated private static func formatHotkeyLabel(keyCode: Int, modifiersRaw: Int, characters: String) -> String {
+        var s = ""
+        if modifiersRaw & Int(NSEvent.ModifierFlags.control.rawValue) != 0 { s += "⌃" }
+        if modifiersRaw & Int(NSEvent.ModifierFlags.option.rawValue) != 0 { s += "⌥" }
+        if modifiersRaw & Int(NSEvent.ModifierFlags.shift.rawValue) != 0 { s += "⇧" }
+        if modifiersRaw & Int(NSEvent.ModifierFlags.command.rawValue) != 0 { s += "⌘" }
+        if keyCode == 49 { return s + "Space" }
+        let named = ShortcutCatalog.Chord.keyName(for: UInt16(clamping: keyCode))
+        if !named.hasPrefix("Key ") { return s + named }
+        let upper = characters.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return s + (upper.isEmpty ? "#\(keyCode)" : upper)
     }
 
     func setUtilityEditing(_ editing: Bool) {
@@ -1614,6 +1791,18 @@ final class NotchSurfaceController {
     // MARK: Detection
 
     private func handle(_ type: NSEvent.EventType) {
+        if (type == .leftMouseDown || type == .rightMouseDown), openedViaHotkey, state.isOpen {
+            let point = NSEvent.mouseLocation
+            let insideSurface = (panel?.isVisible ?? false) && drawnFrame.insetBy(dx: -12, dy: -12).contains(point)
+            let insideDetail = (detailPanel?.isVisible ?? false) && (detailPanel?.frame.contains(point) ?? false)
+            let insidePopup = NSApp.windows.contains {
+                $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue && $0.frame.contains(point)
+            }
+            if !insideSurface && !insideDetail && !insidePopup {
+                dismiss()
+                return
+            }
+        }
         switch type {
         case .leftMouseDown:
             let currentCount = NSPasteboard(name: .drag).changeCount
@@ -1625,6 +1814,8 @@ final class NotchSurfaceController {
             lastIdleDragChangeCount = NSPasteboard(name: .drag).changeCount
             hideDragSensor()
             samples.removeAll()
+        case .rightMouseDown:
+            return
         default:
             break
         }
@@ -1862,6 +2053,7 @@ final class NotchSurfaceController {
         } else {
             model.traySelection.clear()
             model.isPinned = false
+            openedViaHotkey = false
             if wasExpanded {
                 model.clipboard.targetPID = nil
                 // When collapsing while Dynamic Island wings keep the panel visible, ordering out first
@@ -2310,6 +2502,8 @@ final class NotchSurfaceController {
         if case .expanded(.clipboard) = state { dismiss(); return }
         let pid = captureClipboardTargetPIDOnOpen(existing: nil)
         model.clipboard.beginSession(lockOn: ClipboardShelfController.shared.touchIDLockEnabled, targetPID: pid)
+        openedViaHotkey = true
+        leftAt = nil; graceWork?.cancel(); graceWork = nil
         reveal(page: .clipboard)
     }
 

@@ -190,11 +190,11 @@ enum FeatureCatalog {
                    symbol: "sparkles", group: .clipboard, enabledKey: "clipboard.intelligentSuggestions",
                    defaultOn: true, permissions: [], idle: .nothingAtRest),
 
-        // XF-T28 (2026-10-24). On by default: nothing runs until a browser window is opened.
+        // XF-T28 (2026-10-24). Temporarily paused by default while prioritizing Notch & Command Palette.
         FeatureDef(id: .fileBrowser, titleKey: "Trình duyệt tệp",
                    subtitleKey: "Finder nhiều ngăn: chép giữa các ngăn, tìm bằng một câu thường, hàng đợi chép an toàn.",
                    symbol: "square.split.2x2", group: .tools, enabledKey: "fileBrowser.enabled",
-                   defaultOn: true, permissions: [], idle: .onlyWhileOpen),
+                   defaultOn: false, permissions: [], idle: .onlyWhileOpen),
         FeatureDef(id: .quickSearch, titleKey: "Bảng lệnh ⌘K",
                    subtitleKey: "Tìm ứng dụng, tệp và tính toán từ một ô nhập.",
                    symbol: "magnifyingglass", group: .tools, enabledKey: "quickSearch.enabled",

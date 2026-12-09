@@ -538,6 +538,43 @@ extension AgentSessionTests {
             XCTAssertNotNil(NSImage(systemSymbolName: kind.brand.glyph, accessibilityDescription: nil), "missing SF Symbol for \(kind)")
         }
     }
+
+    func testAntigravitySubagentsEndOnStopAndRootConversationsAgeOutAfterSharedHostIdleTimeout() {
+        let rootID = "aaaaaaaa-1111-2222-3333-444444444444"
+        let subID  = "bbbbbbbb-1111-2222-3333-444444444444"
+        func agLine(_ ev: String, sid: String, root: String, at seconds: Double) -> String {
+            let ts = AgentEvents.iso.string(from: t0.addingTimeInterval(seconds))
+            return #"{"received_at":"\#(ts)","agent":"antigravity","env":{"ppid":21341,"bundle_id":"com.google.antigravity"},"payload":{"hookEventName":"\#(ev)","conversationId":"\#(sid)","rootConversationId":"\#(root)","cwd":"/Users/me/Projects/XFinder"}}"#
+        }
+
+        // Subagent is live while running, then immediately `.ended` upon Stop (never waits for user input).
+        let runningSub = sessions([agLine("PreToolUse", sid: subID, root: rootID, at: 0)], now: 30, alive: [21341])
+        XCTAssertEqual(runningSub.count, 1)
+        XCTAssertTrue(runningSub[0].isSubagent)
+        XCTAssertEqual(runningSub[0].status, .running(tool: nil))
+
+        let stoppedSub = sessions([
+            agLine("PreToolUse", sid: subID, root: rootID, at: 0),
+            agLine("Stop", sid: subID, root: rootID, at: 10),
+        ], now: 30, alive: [21341])
+        XCTAssertEqual(stoppedSub.count, 1)
+        XCTAssertEqual(stoppedSub[0].status, .ended, "finished subagent must not count as live / waitingForInput")
+        XCTAssertNil(AgentSessionRules.wingSummary(stoppedSub), "collapsed notch must not count finished subagents")
+
+        // Root Antigravity conversation stays waitingForInput for 10 min, then ages out after 15 min even while
+        // the shared IDE language_server PID (21341) remains alive.
+        let rootLines = [
+            agLine("PreToolUse", sid: rootID, root: rootID, at: 0),
+            agLine("Stop", sid: rootID, root: rootID, at: 10),
+        ]
+        let freshRoot = sessions(rootLines, now: 10 * 60, alive: [21341])
+        XCTAssertEqual(freshRoot[0].status, .waitingForInput)
+        XCTAssertEqual(AgentSessionRules.wingSummary(freshRoot)?.live, 1)
+
+        let staleRoot = sessions(rootLines, now: 16 * 60, alive: [21341])
+        XCTAssertEqual(staleRoot[0].status, .ended, "silent Antigravity root turn past 15m ages out despite shared PID")
+        XCTAssertNil(AgentSessionRules.wingSummary(staleRoot))
+    }
 }
 
 private typealias Activity = AgentSessionRules.Activity

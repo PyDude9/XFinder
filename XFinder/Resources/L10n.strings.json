@@ -257,6 +257,10 @@
       "en": " opens the floating palette, Spotlight / Raycast / TinyCast style",
       "scope": "fragment"
     },
+    " mở hoặc thu gọn Dynamic Island từ bất kỳ ứng dụng nào": {
+      "en": " toggles Dynamic Island from any app",
+      "scope": "fragment"
+    },
     " mục": {
       "en": " items",
       "scope": "fragment"
@@ -1797,6 +1801,10 @@
       "en": "Turn on the two wheel-tilt directions",
       "scope": "sentence"
     },
+    "Bật hoặc thu gọn bề mặt Dynamic Island của XFinder": {
+      "en": "Expand or collapse XFinder's Dynamic Island surface",
+      "scope": "sentence"
+    },
     "Bật lại ít nhất một mục trong Cài đặt để hiện trên Dynamic Island. Kéo thả tệp vào notch vẫn hoạt động bình thường.": {
       "en": "Turn on at least one destination in Settings to show it on the Dynamic Island. Dragging files into the notch still works.",
       "scope": "sentence"
@@ -1863,6 +1871,10 @@
     },
     "Bật trong Cài đặt để chụp từ Dynamic Island.": {
       "en": "Enable it in Settings to capture from Dynamic Island.",
+      "scope": "sentence"
+    },
+    "Bật trong Giao diện notch ▸ Cách mở": {
+      "en": "Enable in Notch Interface ▸ Opening",
       "scope": "sentence"
     },
     "Bật trình duyệt tệp": {
@@ -6469,6 +6481,10 @@
       "en": "Snap the active window to this layout",
       "scope": "sentence"
     },
+    "Gọi hoặc thu gọn Dynamic Island từ mọi ứng dụng — không tự đóng khi con trỏ ở ngoài notch.": {
+      "en": "Summon or collapse Dynamic Island from any app — stays open even when the pointer is outside the notch.",
+      "scope": "sentence"
+    },
     "Gọn": {
       "en": "Compact",
       "scope": "sentence"
@@ -10829,6 +10845,10 @@
       "en": "Open ",
       "scope": "fragment"
     },
+    "Mở / đóng Dynamic Island (Notch)": {
+      "en": "Toggle Dynamic Island (Notch)",
+      "scope": "sentence"
+    },
     "Mở Apple Stocks": {
       "en": "Open Apple Stocks",
       "scope": "sentence"
@@ -12735,6 +12755,14 @@
     },
     "Phím tắt kích hoạt": {
       "en": "Activation shortcut",
+      "scope": "sentence"
+    },
+    "Phím tắt mở / đóng Notch": {
+      "en": "Toggle Notch Shortcut",
+      "scope": "sentence"
+    },
+    "Phím tắt mở Notch đang tắt.": {
+      "en": "Notch toggle shortcut is off.",
       "scope": "sentence"
     },
     "Phím tắt mở trình duyệt": {
@@ -16261,6 +16289,10 @@
       "en": "Up to 50 images, in XFinder's own folder on this Mac.",
       "scope": "sentence"
     },
+    "Tổ hợp mở Notch": {
+      "en": "Notch Shortcut",
+      "scope": "sentence"
+    },
     "Tổ hợp mở trình duyệt": {
       "en": "Browser shortcut keys",
       "scope": "sentence"
@@ -18360,6 +18392,10 @@
     },
     "Đang ghi — bấm nút trên chuột (Esc để hủy).": {
       "en": "Recording — press a button on the mouse (Esc to cancel).",
+      "scope": "sentence"
+    },
+    "Đang ghi — nhấn tổ hợp phím mới (phải có ⌘/⌥/⌃). Esc để hủy.": {
+      "en": "Recording — press a new shortcut (must include ⌘/⌥/⌃). Press Esc to cancel.",
       "scope": "sentence"
     },
     "Đang ghi — nhấn tổ hợp phím mới (phải có ⌘/⌥/⌃, ví dụ ⌘Space). Esc để hủy.": {

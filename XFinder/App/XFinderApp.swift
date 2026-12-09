@@ -117,8 +117,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // XF-T28: the optional global hotkey, an interrupted-operation report, and the browser windows of the last session.
         LicenseManager.shared.refresh()                // XF-T29: starts the 14-day trial on first launch; DEBUG builds stay full
         BrowserSettings.shared.applySettings()
-        FileOperationQueue.shared.loadRecovery()
-        if BrowserSettings.isEnabled { BrowserWindowController.shared.restoreSessionAtLaunch() }
+        if BrowserSettings.isEnabled {
+            FileOperationQueue.shared.loadRecovery()
+            BrowserWindowController.shared.restoreSessionAtLaunch()
+        }
         let browserMs = elapsedMs(since: browserStart)
         let notchStart = ContinuousClock.now
         AlertMonitor.shared.applySettings()

@@ -84,6 +84,8 @@ struct NotchInterfaceDetailView: View {
     // Master switch of the whole notch surface (NotchSurfaceController.swift:63-64) — turning it off
     // disables the tray, clipboard, now playing, agents and calendar surfaces all at once.
     @AppStorage("dropTray.notchEnabled") private var notchEnabled = true
+    @AppStorage("notch.toggleHotkeyEnabled") private var toggleHotkeyEnabled = true
+    @State private var notchController = NotchSurfaceController.shared
 
     // Every hover on the notch is gated by this one switch (NotchSurfaceMachine.swift:151) — off, a
     // file drag and a shake still open the tray, but resting the pointer on the notch never does.
@@ -654,6 +656,32 @@ struct NotchInterfaceDetailView: View {
                       subtitle: L10n.t("Nút chính của mọi hiệu ứng rê chuột trên notch. Tắt thì kéo file vào notch hoặc lắc khi đang kéo file vẫn mở được khay — chỉ riêng việc dừng con trỏ ở notch là không còn phản ứng."),
                       isOn: $hoverEnabled)
                 .settingsRow()
+            SettingsDivider()
+            ToggleRow(title: L10n.t("Phím tắt mở / đóng Notch"),
+                      subtitle: L10n.t("Gọi hoặc thu gọn Dynamic Island từ mọi ứng dụng — không tự đóng khi con trỏ ở ngoài notch."),
+                      isOn: $toggleHotkeyEnabled)
+                .onChange(of: toggleHotkeyEnabled) { NotchSurfaceController.shared.syncToggleHotkey() }
+                .settingsRow()
+            if toggleHotkeyEnabled {
+                SettingsDivider()
+                HStack(spacing: XFinderTokens.Space.inline) {
+                    Text(L10n.t("Tổ hợp mở Notch"))
+                        .font(XFinderTokens.Font.row)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    if notchController.isRecordingToggleHotkey {
+                        Text(L10n.t("Đang ghi — nhấn tổ hợp phím mới (phải có ⌘/⌥/⌃). Esc để hủy."))
+                            .font(XFinderTokens.Font.caption).foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(L10n.t("Hủy ghi")) { notchController.cancelRecordingToggleHotkey() }
+                            .controlSize(.small)
+                    } else {
+                        ShortcutChip(label: notchController.toggleHotkeyLabel, isActive: notchEnabled && toggleHotkeyEnabled)
+                        Button(L10n.t("Đổi phím…")) { notchController.beginRecordingToggleHotkey() }
+                            .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                .settingsRow()
+            }
             SettingsDivider()
             HStack(alignment: .firstTextBaseline, spacing: XFinderTokens.Space.inline) {
                 VStack(alignment: .leading, spacing: 2) {

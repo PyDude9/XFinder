@@ -51,6 +51,8 @@ enum AgentEvents {
         var agentPID: Int32?
         var terminal: Terminal
         var dropped: Bool = false
+        /// True when the IDE reports `rootConversationId` different from `conversationId` (a spawned subagent).
+        var isSubagent: Bool = false
     }
 
     /// Where the session lives, so "Mở terminal" can bring the right app forward. All optional: a hook run
@@ -120,6 +122,8 @@ enum AgentEvents {
             ?? nonEmpty((payload["message"] as? [String: Any])?["model"])
         e.prompt = nonEmpty(payload["prompt"]) ?? nonEmpty(payload["lastUserInput"])
         e.dropped = (payload["xfinder_dropped"] as? Bool) ?? false
+        let rootConversationID = nonEmpty(payload["rootConversationId"]) ?? nonEmpty(payload["root_conversation_id"])
+        e.isSubagent = (rootConversationID != nil && rootConversationID != sessionID)
         if let p = env["ppid"] as? Int, p > 0 { e.agentPID = Int32(p) }
         let defaultBundle: String? = e.agent == .antigravity ? "com.google.antigravity" : nil
         e.terminal = Terminal(bundleID: nonEmpty(env["bundle_id"]) ?? defaultBundle, termProgram: nonEmpty(env["term_program"]),
@@ -364,6 +368,8 @@ struct AgentSession: Equatable, Identifiable {
     /// P7a — XFinder hosts this session's process right now (a windowless session): a reply goes to its stdin. Set only
     /// by the merge with `WindowlessSessionManager`'s live records, never by a hook line.
     var hostedByXFinder: Bool = false
+    /// Spawned child/subagent session (`conversationId != rootConversationId`). Never waits for user input after Stop.
+    var isSubagent: Bool = false
     /// `true` once something asked for the person: the badge and the live activity count these.
     var needsYou: Bool {
         switch status { case .waitingForInput, .waitingForPermission: return true; default: return false }
@@ -514,8 +520,19 @@ enum AgentSessionRules {
     /// A `waitingForInput` ("Your turn") session silent for 12+ hours ages out even if its host daemon
     /// (such as ChatGPT/Codex Desktop's background `codex` process) stays alive indefinitely.
     static let maxIdleAfter: TimeInterval = 12 * 3600
+    /// Shared-daemon IDE agents (`antigravity`, `cursor`) run every conversation under one long-lived
+    /// `language_server` PID and never emit `SessionEnd`; aging finished turns out after 15 minutes stops
+    /// old conversations from piling up as phantom live sessions on the collapsed notch badge.
+    static let sharedHostIdleAfter: TimeInterval = 15 * 60
     /// Ended sessions older than this are not listed at all.
     static let keepEndedFor: TimeInterval = 60 * 60
+
+    static func idleTimeout(for agent: AgentKind) -> TimeInterval {
+        switch agent {
+        case .antigravity, .cursor: return sharedHostIdleAfter
+        default: return maxIdleAfter
+        }
+    }
 
     /// The replay of events no longer held in memory. A tail keeps only its newest `AgentSessionMonitor` window of
     /// events and folds what it trims off the front into this (measured 2026-10-25: 20 000 kept events held ~25 MB —
@@ -542,7 +559,7 @@ enum AgentSessionRules {
         for key in seed.order {
             guard let s = seed.byID[key] else { continue }
             let old = now.timeIntervalSince(s.updatedAt) > keepEndedFor
-            let idleAgedOut = s.status == .waitingForInput && now.timeIntervalSince(s.updatedAt) > maxIdleAfter
+            let idleAgedOut = s.status == .waitingForInput && now.timeIntervalSince(s.updatedAt) > idleTimeout(for: s.agent)
             let over = s.status == .ended || idleAgedOut || s.agentPID.map { !isAlive($0) } ?? true
             if old && over && !keep.contains(key) { continue }
             out.byID[key] = s
@@ -567,7 +584,7 @@ enum AgentSessionRules {
             if s.status != .ended {
                 if let pid = s.agentPID, !isAlive(pid) { s.status = .ended }
                 else if s.agentPID == nil, now.timeIntervalSince(s.updatedAt) > staleAfter { s.status = .ended }
-                else if s.status == .waitingForInput, now.timeIntervalSince(s.updatedAt) > maxIdleAfter { s.status = .ended }
+                else if s.status == .waitingForInput, now.timeIntervalSince(s.updatedAt) > idleTimeout(for: s.agent) { s.status = .ended }
             }
             if s.status == .ended, now.timeIntervalSince(s.updatedAt) > keepEndedFor { continue }
             out.append(s)
@@ -588,6 +605,7 @@ enum AgentSessionRules {
         if let t = e.transcriptPath { s.transcriptPath = t }
         if let p = e.agentPID { s.agentPID = p }
         if let m = e.model { s.model = m }
+        if e.isSubagent { s.isSubagent = true }
         if e.terminal != AgentEvents.Terminal() { s.terminal = e.terminal }
         // P12: the work went on — a prompt, a tool, a finished turn — so the limit no longer stops it.
         switch e.name {
@@ -648,17 +666,21 @@ enum AgentSessionRules {
             default: break
             }
         case .stop, .interrupt:
-            s.status = .waitingForInput
+            // A finished subagent never waits for user input — mark it ended immediately so spawned subagents
+            // never inflate the live session count on the collapsed notch.
+            s.status = s.isSubagent ? .ended : .waitingForInput
         case .stopFailure:
             // It runs INSTEAD of Stop when a turn ends on an API error (docs) — ignoring it left the row "running"
             // until the 15-minute staleness rule. The turn is over either way; only `rate_limit` is a limit stop.
-            s.status = .waitingForInput
+            s.status = s.isSubagent ? .ended : .waitingForInput
             if AgentQuotaRules.isLimitStop(claudeError: e.errorType) {
                 s.limitStop = AgentSession.LimitStop(reason: e.errorType ?? "", since: e.receivedAt)
             }
         case .sessionEnd:
             s.status = .ended
-        case .subagentStart, .subagentStop, .preCompact, .postCompact, .messageDisplay, .other:
+        case .subagentStop:
+            if s.isSubagent { s.status = .ended }
+        case .subagentStart, .preCompact, .postCompact, .messageDisplay, .other:
             break
         }
         state.byID[key] = s

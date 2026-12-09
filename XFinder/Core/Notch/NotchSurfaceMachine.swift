@@ -62,6 +62,10 @@ enum NotchSurfaceMachine {
         /// Ref-29 Pin toggle: when pinned by the user, `pointerAway` never auto-collapses the hub;
         /// explicit `dismiss` or `disabled` still closes it.
         var pinned = false
+        /// Deliberate summon via global hotkey (⌘⇧V clipboard, Toggle Notch hotkey, or URL scheme) while the
+        /// pointer is elsewhere: `pointerAway` never auto-collapses the surface until the user dismisses it
+        /// (Esc, second hotkey press, clicking a clipboard item to paste, or clicking outside the surface).
+        var hotkeyOpened = false
         /// P10 — `notch.agentEdgeHover`: pointing at the agent wing opens the Agents page.
         var agentEdgeHover = false
         /// P10 — a fact, like `nowPlayingActive`: the pointer is over the agent item of the collapsed left wing.
@@ -278,7 +282,7 @@ enum NotchSurfaceMachine {
                 guard activeExtra != .settings else { return }
                 if taskRunning || s.composing { return }
                 if s.dragging { return }
-                if s.pinned { return }
+                if s.pinned || s.hotkeyOpened { return }
                 // The shaken-open tray holding files never auto-closes: the user dropped them to
                 // act on them next, and a tray that vanished mid-task was a reported bug. At the
                 // notch the files are not lost either — the collapsed badge keeps showing them.

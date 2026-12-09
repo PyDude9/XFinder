@@ -70,7 +70,7 @@ final class QuickSearchEngine {
 
         let now = Date().timeIntervalSince1970
         let topApps = AppLauncher.shared.zeroQueryApps(frecency: frecency, now: now, limit: 6)
-        let quickCmds = commandIndex
+        let quickCmds = activeCommands
             .filter(\.isQuickSuggestion)
             .prefix(3)
             .map { makeCommandResult($0, matchScore: 600) }
@@ -161,7 +161,7 @@ final class QuickSearchEngine {
         case .commands(let subQuery):
             isSearching = false
             if subQuery.isEmpty {
-                results = commandIndex.prefix(12).map { makeCommandResult($0, matchScore: 700) }
+                results = activeCommands.prefix(12).map { makeCommandResult($0, matchScore: 700) }
             } else {
                 results = rankComposite(searchCommands(query: subQuery, limit: 12))
             }
@@ -463,11 +463,17 @@ final class QuickSearchEngine {
 
     // MARK: - Built-In TinyCast Commands Catalog
 
+    /// Filters out commands whose backing feature is temporarily switched off (e.g. File Browser).
+    private var activeCommands: [IndexedCommand] {
+        let browserOn = BrowserSettings.isEnabled
+        return browserOn ? commandIndex : commandIndex.filter { $0.id != "browser.open" }
+    }
+
     private func searchCommands(query: String, limit: Int) -> [QuickSearchResult] {
         let qFold = QuickSearchMatcher.fold(query)
         guard !qFold.isEmpty else { return [] }
         var hits: [(Int, IndexedCommand)] = []
-        for cmd in commandIndex {
+        for cmd in activeCommands {
             guard let s = QuickSearchMatcher.bestScore(
                 queryFolded: qFold,
                 primaryFolded: cmd.foldedTitle,
@@ -548,6 +554,17 @@ final class QuickSearchEngine {
                 let target: SystemControls.AppearanceMode = SystemControls.isDarkMode() ? .light : .dark
                 _ = await SystemControls.setAppearance(target)
             }
+        }
+
+        add(
+            id: "notch.toggle",
+            titleKey: "Mở / đóng Dynamic Island (Notch)",
+            subtitleKey: "Bật hoặc thu gọn bề mặt Dynamic Island của XFinder",
+            symbol: "rectangle.topthird.inset.filled",
+            aliases: ["notch", "dynamic island", "toggle notch", "island", "tai tho"],
+            quick: true
+        ) {
+            NotchSurfaceController.shared.toggleNotchFromHotkey()
         }
 
         add(

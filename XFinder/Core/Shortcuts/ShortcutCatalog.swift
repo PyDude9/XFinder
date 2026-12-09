@@ -66,6 +66,7 @@ enum ShortcutCatalog {
         private static let namedKeys: [UInt16: String] = [
             123: "←", 124: "→", 126: "↑", 125: "↓",
             49: "Space", 36: "↩", 48: "Tab", 53: "Esc", 51: "⌫",
+            39: "'", 42: "\\", 50: "`", 33: "[", 30: "]", 41: ";", 43: ",", 47: ".", 44: "/", 27: "-", 24: "=",
         ]
 
         static func keyName(for keyCode: UInt16) -> String {

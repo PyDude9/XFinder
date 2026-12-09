@@ -1,3 +1,29 @@
+## XF-NOTCH-HOTKEY-ANTIGRAVITY-FIX — Toggle Notch Hotkey, ⌘⇧V Auto-Close Fix, Antigravity Count Fix & Pause File Browser
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `f2b7520`
+- **Root causes & fixes:**
+  1. **Notch auto-closing after `⌘⇧V` (Clipboard) & hotkey summons:** `toggleClipboardFromHotkey()` opened the Notch while the pointer was still inside the source app (outside the Notch), so the next `mouseMoved` started `leftAt` and auto-collapsed after `leaveGrace` (`0.38s`). Added `hotkeyOpened` fact in `NotchSurfaceMachine.Settings` (bypassing `.pointerAway` auto-collapse), set `openedViaHotkey = true` in `toggleClipboardFromHotkey()`, `toggleNotchFromHotkey()`, and away-pointer `reveal(destination:)`, and added global/local outside-click (`.leftMouseDown`/`.rightMouseDown`) dismissal while keeping `Esc`, second hotkey press, and clipboard-paste dismissal intact.
+  2. **Global Toggle Notch / Dynamic Island hotkey:** Added zero-permission Carbon hotkey (`'XFdi'` `0x58466469`, default `⌥Space`, key `notch.toggleHotkeyEnabled` default `true`, live re-recordable via `Đổi phím…`) in `NotchSurfaceController`, surfaced in both `NotchInterfaceDetailView` (`Cách mở`) and `ShortcutsDetailView` (wired into cross-shortcut conflict detection), plus Command Palette command `Mở / đóng Dynamic Island (Notch)`.
+  3. **Antigravity collapsed Notch badge showing `36` / `12` phantom live sessions:** Measured live `~/Library/Application Support/XFinder/Agents/antigravity/events/*.jsonl` — all 48 conversations + spawned subagents shared one persistent `language_server` PID (`21341`), never emitted `SessionEnd`, and lingered in `.waitingForInput` for 12 hours (`maxIdleAfter`). Parsed `payload.rootConversationId` (`isSubagent = rootConversationId != conversationId`) so finished subagents transition immediately to `.ended` on `Stop`/`SubagentStop`, and tightened shared-daemon IDE idle timeout (`sharedHostIdleAfter = 15 * 60` for `.antigravity` and `.cursor`).
+  4. **Temporarily paused in-app File Browser (`Trình duyệt tệp`) by default:** Flipped `fileBrowser.enabled` default to `false` across `BrowserSettings`, `FeatureCatalog`, `FileBrowserDetailView`, and `ShortcutsDetailView`, skipped `FileOperationQueue.shared.loadRecovery()` at launch when disabled, and gated `browser.open` in `QuickSearchEngine`.
+- **Gate output (`XF_OUT=/tmp/xf-notch-fix-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3684 tests, with 1 test skipped and 0 failures (0 unexpected) in 54.326 (54.604) seconds
+check-l10n-coverage                TOTAL 0 problems across 5217 entries (5217 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5217 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2675 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             15
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,217 entries).
+
 ## XF-PALETTE-TINYCAST — Sub-ms Command Palette App Indexing & TinyCast Parity
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `8b9188a`

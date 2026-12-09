@@ -163,8 +163,10 @@ final class FeatureKeyDefaultsTests: XCTestCase {
         // Notch System binds lid wake directly to CaffeineController, with no view default.
         Switch(key: "cleaning.minutes", views: ["XFinder/Views/Detail/SystemControlsPanel.swift"],
                reader: "XFinder/Core/SystemMonitor/CleaningModeController.swift"),
-        Switch(key: "fileBrowser.enabled", views: ["XFinder/Views/Detail/FileBrowserDetailView.swift"],
+        Switch(key: "fileBrowser.enabled", views: ["XFinder/Views/Detail/FileBrowserDetailView.swift", "XFinder/Views/Detail/ShortcutsDetailView.swift"],
                reader: "XFinder/Core/Browser/BrowserSettings.swift"),
+        Switch(key: "notch.toggleHotkeyEnabled", views: ["XFinder/Views/Detail/NotchInterfaceDetailView.swift", "XFinder/Views/Detail/ShortcutsDetailView.swift"],
+               reader: "XFinder/Core/Notch/NotchSurfaceController.swift"),
         Switch(key: "fileBrowser.reopenWindows", views: ["XFinder/Views/Browser/BrowserSettingsWindow.swift"],
                reader: "XFinder/Core/Browser/BrowserSettings.swift"),
         Switch(key: "fileBrowser.warnBeforeQuitting", views: ["XFinder/Views/Browser/BrowserSettingsWindow.swift"],
