@@ -514,13 +514,40 @@ struct NotchHomePage: View {
                     Text("AI")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
-                    if model.agentCount > 0 {
-                        Text("\(model.agentCount)")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Self.emerald))
+                    if model.agentsEnabled {
+                        let activity = model.agentSummary?.activity
+                        let dotTint: Color = {
+                            switch activity {
+                            case .waiting: return Color(red: 0.961, green: 0.620, blue: 0.043)
+                            case .working, .thinking: return Color(red: 0.231, green: 0.510, blue: 0.965)
+                            case .yourTurn: return Self.emerald
+                            default: return .white.opacity(0.35)
+                            }
+                        }()
+                        Button {
+                            NotchSurfaceController.shared.selectPrimaryShellTab(.agents)
+                        } label: {
+                            HStack(spacing: 3) {
+                                Circle()
+                                    .fill(dotTint)
+                                    .frame(width: 5, height: 5)
+                                if model.agentCount > 0 {
+                                    Text("\(model.agentCount)")
+                                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.92))
+                                }
+                            }
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule()
+                                    .fill(dotTint.opacity(0.18))
+                                    .overlay(Capsule().strokeBorder(dotTint.opacity(0.45), lineWidth: 0.5))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.agentSummary.map(AgentWingGlyph.label) ?? L10n.t("Agent AI"))
                     }
                 }
                 HStack {

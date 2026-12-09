@@ -1,3 +1,33 @@
+## XF-DN-W5 — Dual-Wing Collapsed AI Agents Status & Live Expanded AI Agents Status Pill
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `aeb4cd3`
+- **Summary of changes:**
+  - **Restored Live AI Agents Status on Collapsed Notch Alongside Focus Timer / Music (`NotchIslandRules.swift`, `NotchSurfaceController.swift`, `NotchSurfaceView.swift`):**
+    - Replaced single-signal collapsed suppression with `NotchCollapsedSignal.dualWingProjection(...)` so Left Wing (`AI Agents` icon + live status dot + count, `Files`) and Right Wing (`Focus Timer` / `Now Playing` + live 3×3 `agentActivity` dot grid) stay independent across the physical camera notch.
+    - Running a Focus Timer (`🔥 19:33`) or playing Music on the right wing no longer hides live AI Agents status on the left wing.
+  - **Live AI Agents Status Access Inside Expanded Notch (`NotchSurfaceView.swift`, `NotchHomePage.swift`):**
+    - Added a compact live `headerAgentsStatusPill` beside the 5-tab capsule (`[AgentBrandTile + live color dot + session count]`, 1-click opens `NotchAgentsPage`).
+    - Upgraded the `AI` Dashboard card's count badge into a clickable live-status pill (`waiting` amber / `working` blue / `ready` emerald) opening `NotchAgentsPage`.
+  - **Tests (`NotchIslandRulesTests.swift`):**
+    - Added `testDualWingProjectionKeepsAIAgentsVisibleAlongsideRunningTimerAndMusic`.
+- **Gate output (`XF_OUT=/tmp/xf-agents-gate sh scripts/gate-all.sh`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3696 tests, with 1 test skipped and 0 failures (0 unexpected) in 51.900 (52.156) seconds
+check-l10n-coverage                TOTAL 0 problems across 5405 entries (5405 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5405 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2718 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             5
+GATE: green
+```
+
+---
+
 ## XF-DN-W4 — Unified Full Settings Inside Dynamic Island, Fixed Edit/Done Notch Clipping & Compact CPU/RAM/Battery % Telemetry
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `fd5fb7b`

@@ -79,6 +79,41 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         }
     }
 
+    /// Dual-wing collapsed projection: Left wing (AI Agents + Files) and Right wing (Focus Timer / Music +
+    /// animated 3×3 AI activity grid) stay independent across the camera notch so a running Focus Timer or
+    /// Now Playing track never extinguishes live AI Agents status on the opposite wing.
+    static func dualWingProjection(
+        itemCount: Int,
+        timerActive: Bool,
+        timerPaused: Bool,
+        nowPlayingActive: Bool,
+        nowPlayingPlaying: Bool,
+        agentActive: Bool,
+        agentBusy: Bool,
+        agentsNeedingYou: Int,
+        agentCount: Int,
+        agentKindCount: Int = 1,
+        visibleDestinations: Set<NotchDestinationID>? = nil
+    ) -> WingProjection {
+        let allow: (NotchDestinationID) -> Bool = { id in
+            visibleDestinations?.contains(id) ?? true
+        }
+        let showAgents = agentActive && allow(.agents)
+        let showFiles = itemCount > 0 && allow(.files)
+        let showTimer = timerActive && allow(.timer)
+        let showMusic = nowPlayingActive && allow(.nowPlaying) && !showTimer && (nowPlayingPlaying || !showAgents)
+
+        return WingProjection(
+            itemCount: showFiles ? max(0, itemCount) : 0,
+            timerActive: showTimer,
+            nowPlayingActive: showMusic,
+            agentActive: showAgents,
+            agentBusy: showAgents && (agentBusy || agentsNeedingYou > 0),
+            agentCount: showAgents ? max(1, agentCount) : 0,
+            agentKindCount: showAgents ? max(1, agentKindCount) : 0
+        )
+    }
+
     var targetPage: NotchSurfaceMachine.Page? {
         switch self {
         case .agentNeedsYou, .agentBusy, .agentIdle: return .agents

@@ -202,10 +202,11 @@ struct NotchSurfaceView: View {
     private typealias N = XFinderTokens.Notch
     private static let m = NotchSurfaceLayout.Metrics.standard
 
-    /// Single highest-priority signal shown on the collapsed Island / external pill.
-    private var collapsedSignal: NotchCollapsedSignal {
+    /// Independent dual-wing projection shared with `NotchSurfaceController` so AI Agents status on the
+    /// left wing stays visible even while Focus Timer or Now Playing runs on the right wing.
+    private var collapsedProjection: NotchCollapsedSignal.WingProjection {
         let visibleSet = Set(model.tabCatalog.visibleDestinations(availability: model.destinationAvailability))
-        return NotchCollapsedSignal.resolve(
+        return NotchCollapsedSignal.dualWingProjection(
             itemCount: model.itemCount,
             timerActive: model.timerText != nil,
             timerPaused: model.timerBadgePaused,
@@ -214,12 +215,10 @@ struct NotchSurfaceView: View {
             agentActive: model.agentActive,
             agentBusy: model.agentBusy,
             agentsNeedingYou: model.agentsNeedingYou,
+            agentCount: model.agentCount,
+            agentKindCount: model.agentKindCount,
             visibleDestinations: visibleSet
         )
-    }
-
-    private var collapsedProjection: NotchCollapsedSignal.WingProjection {
-        collapsedSignal.projection(agentCount: model.agentCount, agentKindCount: model.agentKindCount)
     }
 
     /// The state's own size — shared directly with `NotchSurfaceLayout` (once per state, not once per animation frame).
@@ -988,7 +987,71 @@ struct NotchSurfaceView: View {
                             .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.75)
                     )
             )
+
+            if model.agentsEnabled {
+                headerAgentsStatusPill(isSelected: selected == .agents)
+            }
         }
+    }
+
+    private func headerAgentsStatusPill(isSelected: Bool) -> some View {
+        let summary = model.agentSummary
+        let statusDotColor: Color = {
+            guard let activity = summary?.activity else { return .white.opacity(0.32) }
+            switch activity {
+            case .waiting: return Color(red: 0.961, green: 0.620, blue: 0.043)
+            case .working, .thinking: return Color(red: 0.231, green: 0.510, blue: 0.965)
+            case .yourTurn: return Color(red: 0.133, green: 0.773, blue: 0.369)
+            case .ended: return .white.opacity(0.32)
+            }
+        }()
+        let helpText: String = {
+            if let summary { return AgentWingGlyph.label(summary) }
+            return L10n.t("Agent AI")
+        }()
+        return Button {
+            NotchSurfaceController.shared.selectPrimaryShellTab(.agents)
+        } label: {
+            HStack(spacing: 4) {
+                if let lead = summary?.agents.first {
+                    AgentBrandTile(kind: lead, size: 13)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.56))
+                }
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 5, height: 5)
+                if let live = summary?.live, live > 0 {
+                    Text("\(live)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? Color(red: 0.165, green: 0.165, blue: 0.180) : Color(red: 0.086, green: 0.086, blue: 0.098))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(
+                                summary?.activity == .waiting
+                                    ? Color(red: 0.961, green: 0.620, blue: 0.043).opacity(0.55)
+                                    : Color.white.opacity(isSelected ? 0.20 : 0.09),
+                                lineWidth: 0.75
+                            )
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(helpText)
+        .accessibilityLabel(helpText)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var ref29ClipboardHeaderSearchTrigger: some View {

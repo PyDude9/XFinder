@@ -184,11 +184,12 @@ final class NotchSurfaceController {
                                      hoverDwell: NotchSurfaceMachine.Settings.hoverDwell(forSpeed: hoverSpeed))
     }
 
-    /// Single highest-priority signal rendered on the collapsed Dynamic Island / external pill.
+    /// Independent dual-wing projection rendered on the collapsed Dynamic Island / external pill so live
+    /// AI Agents status on the left wing stays visible alongside Focus Timer / Music on the right wing.
     private var collapsedProjection: NotchCollapsedSignal.WingProjection {
         let visibleSet = Set(model.tabCatalog.visibleDestinations(availability: destinationAvailability))
         let badge = clockSuite.collapsedBadge(at: Date())
-        let signal = NotchCollapsedSignal.resolve(
+        return NotchCollapsedSignal.dualWingProjection(
             itemCount: machine.itemCount,
             timerActive: badge != nil,
             timerPaused: badge?.isPaused == true,
@@ -197,9 +198,10 @@ final class NotchSurfaceController {
             agentActive: model.agentActive,
             agentBusy: model.agentBusy,
             agentsNeedingYou: model.agentsNeedingYou,
+            agentCount: model.agentCount,
+            agentKindCount: model.agentKindCount,
             visibleDestinations: visibleSet
         )
-        return signal.projection(agentCount: model.agentCount, agentKindCount: model.agentKindCount)
     }
 
     /// P10 — the ONE reader of `notch.agentEdgeHover` (OneNotch's "AI edge": point at the agent wing to open the agents).
