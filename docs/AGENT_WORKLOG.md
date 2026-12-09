@@ -1,3 +1,34 @@
+## XF-DN-W3 — Drop Gemini CLI from AI Usage, Strip Release Binary & Eliminate Rebuild Junk Leaks
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `fa3ba50`
+- **Summary of changes:**
+  - **Removed Gemini from AI Usage (`NotchAIUsagePage.swift`, `AIAgentsDetailView.swift`, `AgentUsageMonitor.swift`):**
+    - Removed `.gemini` from `NotchAIUsagePage.Provider` (keeping 3 circular providers: `Antigravity`, `Codex`, `Claude`) and dropped the empty `Gemini CLI` token section from `AIAgentsDetailView.swift`.
+    - Removed periodic `~/.gemini/tmp/*/chats/session-*.json` scanning from `UsageLogReader` in `AgentUsageMonitor.swift` (kept pure `AgentUsage.parseGeminiSession` intact for unit tests).
+  - **Pruned Dead Code (`NotchSurfaceView.swift`):**
+    - Deleted 128 lines of unreferenced legacy bottom-bar buttons (`ref29BottomOverviewButton`, `ref29BottomToolsButton`, `ref29BottomSettingsButton`, `ref29BottomDestinationButton`).
+  - **Release Binary Size & Rebuild Junk Fixes (`scripts/build-and-install-release.sh`, `scripts/gate-all.sh`, 4 unit-test files):**
+    - Added `strip -x "$STAGE/Contents/MacOS/XFinder"` before `codesign` in `scripts/build-and-install-release.sh` (shrinks Release binary from 74 MB to ~27 MB by stripping ~50 MB of unexported `__LINKEDIT` local symbols) and auto-removed `/tmp/xf-final-release`, `/tmp/xf-appex-rel.entitlements`, and `$OUT` after install (opt-out via `XF_KEEP_BUILD=1`).
+    - Updated `scripts/gate-all.sh` to auto-delete its `$TMPDIR/xfinder-gate.*` temp log folder on `GATE: green` (kept on `GATE: RED`).
+    - Fixed `/tmp/xfinder-metadata-tests-*` and `~/Library/Preferences/com.xfinder.tests.*.plist` leaks in `BrowserMetadataTests.swift`, `NotchEmojiCatalogTests.swift`, `StocksRulesTests.swift`, and `LocalAppUsageTrackerTests.swift`.
+- **Gate output (`XF_OUT=/tmp/xf-clean-gate sh scripts/gate-all.sh`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3694 tests, with 1 test skipped and 0 failures (0 unexpected) in 51.125 (51.363) seconds
+check-l10n-coverage                TOTAL 0 problems across 5404 entries (5404 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5404 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2717 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             10
+GATE: green
+```
+
+---
+
 ## XF-DN-W2 — BuildNotch 1:1 Dashboard Unification, Antigravity Pulse Quota Core, Free 120Hz Card Drag & 7 Timer Themes
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `0112831`

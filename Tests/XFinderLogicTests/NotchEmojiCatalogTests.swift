@@ -7,7 +7,7 @@ final class NotchEmojiCatalogTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.xfinder.tests.notchEmoji.\(UUID().uuidString)"
+        suiteName = "com.xfinder.tests.notchEmoji"
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
     }
@@ -15,6 +15,9 @@ final class NotchEmojiCatalogTests: XCTestCase {
     override func tearDown() {
         if let suiteName {
             defaults?.removePersistentDomain(forName: suiteName)
+            let plist = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suiteName).plist")
+            try? FileManager.default.removeItem(at: plist)
         }
         defaults = nil
         suiteName = nil

@@ -307,9 +307,15 @@ final class StocksRulesTests: XCTestCase {
     }
 
     func testDefaultSeedMigrationAndDeliberatelyEmptyWatchlistPersistence() {
-        let suiteName = "com.xfinder.tests.stocks.watchlist.\(UUID().uuidString)"
+        let suiteName = "com.xfinder.tests.stocks.watchlist"
         let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.removePersistentDomain(forName: suiteName)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            let plist = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suiteName).plist")
+            try? FileManager.default.removeItem(at: plist)
+        }
 
         // 1. Fresh unconfigured store seeds exactly S&P 500 index, AAPL, NVDA, CROX, and spot BTC/USD.
         let store = UserDefaultsStocksWatchlistStore(defaults: defaults, key: "wl.test")
@@ -337,9 +343,15 @@ final class StocksRulesTests: XCTestCase {
 
     @MainActor
     func testWeekend24x7BitcoinSessionIndependentFromClosedUSEquitiesAndStaleSelectionCleared() async {
-        let suiteName = "com.xfinder.tests.stocks.weekend.\(UUID().uuidString)"
+        let suiteName = "com.xfinder.tests.stocks.weekend"
         let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.removePersistentDomain(forName: suiteName)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            let plist = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suiteName).plist")
+            try? FileManager.default.removeItem(at: plist)
+        }
 
         let store = UserDefaultsStocksWatchlistStore(defaults: defaults, key: "wl.weekend")
         let sixAssets = StocksWatchlistCatalog.defaultWatchlist + [StocksWatchlistCatalog.longNameInstrument]

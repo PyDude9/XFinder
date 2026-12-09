@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// BuildNotch-grade AI Usage sub-view (`[← Back] AI usage [Quota | Tokens] [Refresh] [Manage]`):
-/// - Centered circular provider switcher (`Antigravity`, `Codex`, `Claude Code`, `Gemini`).
+/// - Centered circular provider switcher (`Antigravity`, `Codex`, `Claude Code`).
 /// - Live Antigravity Pulse multi-pool horizontal progress bars (`5-hour limit` & `Weekly limit`),
 ///   Proto3 exhaustion awareness, burn-rate ETA alerts, tier badge & model availability.
-/// - Codex rate-limit windows (`primary` & `secondary`), Claude 5h/7d statusLine quota + tokens, Gemini tokens.
+/// - Codex rate-limit windows (`primary` & `secondary`), Claude 5h/7d statusLine quota + tokens.
 /// - `Manage` toggle sheet to show/hide tracked AI providers.
 struct NotchAIUsagePage: View {
     var model: NotchSurfaceModel
@@ -23,7 +23,7 @@ struct NotchAIUsagePage: View {
     private enum Tab: Equatable { case quota, tokens }
 
     enum Provider: String, CaseIterable, Identifiable {
-        case antigravity, codex, claude, gemini
+        case antigravity, codex, claude
 
         var id: String { rawValue }
 
@@ -32,7 +32,6 @@ struct NotchAIUsagePage: View {
             case .antigravity: .antigravity
             case .codex: .codex
             case .claude: .claude
-            case .gemini: .gemini
             }
         }
 
@@ -41,7 +40,6 @@ struct NotchAIUsagePage: View {
             case .antigravity: "Antigravity"
             case .codex: "Codex"
             case .claude: "Claude"
-            case .gemini: "Gemini"
             }
         }
     }
@@ -230,8 +228,6 @@ struct NotchAIUsagePage: View {
             if let w = q.fiveHour, ClaudeStatusLine.isCurrent(w, now: now) { return max(0, 100 - w.usedPercent) }
             if let w = q.sevenDay, ClaudeStatusLine.isCurrent(w, now: now) { return max(0, 100 - w.usedPercent) }
             return nil
-        case .gemini:
-            return nil
         }
     }
 
@@ -252,7 +248,6 @@ struct NotchAIUsagePage: View {
                     case .antigravity: antigravityQuotaDetail
                     case .codex: codexQuotaDetail
                     case .claude: claudeQuotaDetail
-                    case .gemini: geminiQuotaDetail
                     }
                 } else {
                     tokensDetail(activeProvider)
@@ -459,22 +454,11 @@ struct NotchAIUsagePage: View {
         }
     }
 
-    @ViewBuilder private var geminiQuotaDetail: some View {
-        if snapshot.gemini7d.messages > 0 {
-            tokenSummaryLine(today: snapshot.geminiToday, week: snapshot.gemini7d)
-        } else {
-            Text(L10n.t("Chưa có dữ liệu token cục bộ trong 7 ngày."))
-                .font(.system(size: 10.5))
-                .foregroundStyle(.white.opacity(0.55))
-        }
-    }
-
     @ViewBuilder private func tokensDetail(_ provider: Provider) -> some View {
         switch provider {
         case .antigravity: tokenBreakdownRows(today: snapshot.antigravityToday, week: snapshot.antigravity7d)
         case .codex: tokenBreakdownRows(today: snapshot.codexToday, week: snapshot.codex7d)
         case .claude: tokenBreakdownRows(today: snapshot.claudeToday, week: snapshot.claude7d)
-        case .gemini: tokenBreakdownRows(today: snapshot.geminiToday, week: snapshot.gemini7d)
         }
     }
 

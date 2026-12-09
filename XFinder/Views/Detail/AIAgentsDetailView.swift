@@ -998,12 +998,12 @@ struct AIAgentsDetailView: View {
     private var googleUsageSection: some View {
         let snapshot = AgentUsageMonitor.shared.snapshot
         return SettingsSection(
-            title: L10n.t("Sử dụng AI · Gemini CLI và Antigravity"),
+            title: L10n.t("Hạn mức AI") + " · Antigravity",
             footer: L10n.t("Token được đọc từ nhật ký phiên trên máy. Hạn mức tài khoản Antigravity đến từ statusLine của CLI.")
         ) {
             VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
                 HStack {
-                    Text("Antigravity CLI").font(XFinderTokens.Font.row)
+                    Text("Antigravity").font(XFinderTokens.Font.row)
                     Spacer()
                     Button(L10n.t("Làm mới")) { AgentUsageMonitor.shared.refresh() }
                 }
@@ -1025,14 +1025,6 @@ struct AIAgentsDetailView: View {
                 if let antigravitySetupNotice {
                     Text(antigravitySetupNotice).font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            .settingsRow()
-            SettingsDivider()
-            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
-                Text("Gemini CLI").font(XFinderTokens.Font.row)
-                googleTokenSummary(today: snapshot.geminiToday, week: snapshot.gemini7d, last: snapshot.geminiLastEvent)
-                Text(L10n.t("Xem hạn mức tài khoản trong CLI") + " · /stats model")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .settingsRow()
         }

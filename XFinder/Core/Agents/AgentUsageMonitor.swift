@@ -207,12 +207,6 @@ actor UsageLogReader {
     private struct CodexFile { var tail = AgentUsage.LogTail(); var limits: AgentUsage.CodexLimits?; var points: [AgentUsage.CodexTokenPoint] = [] }
     private var claude: [URL: ClaudeFile] = [:]
     private var codex: [URL: CodexFile] = [:]
-    private struct GeminiFile {
-        let modified: Date
-        let bytes: Int
-        let lines: [AgentUsage.ClaudeLine]
-    }
-    private var gemini: [URL: GeminiFile] = [:]
     private var antigravity: [URL: ClaudeFile] = [:]
     private var pulseSamples: [String: [AgentUsage.AntigravityQuotaSample]] = [:]
     private static let chunk = 4 << 20
@@ -226,34 +220,12 @@ actor UsageLogReader {
         return (date, bytes)
     }
 
-    private func googleLogs(home: URL, since: Date) -> (gemini: [AgentUsage.ClaudeLine], antigravity: [AgentUsage.ClaudeLine]) {
+    private func antigravityLogs(home: URL, since: Date) -> [AgentUsage.ClaudeLine] {
         let fm = FileManager.default
         let root = home.appendingPathComponent(".gemini")
-        let geminiRoot = ProcessInfo.processInfo.environment["GEMINI_CLI_HOME"]
-            .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0).appendingPathComponent(".gemini") : nil } ?? root
         func list(_ directory: URL) -> [URL] {
             (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
         }
-        let geminiFiles = list(geminiRoot.appendingPathComponent("tmp")).flatMap { project in
-            list(project.appendingPathComponent("chats")).filter {
-                $0.lastPathComponent.hasPrefix("session-") && $0.pathExtension == "json"
-            }
-        }.compactMap { url in Self.logInfo(url, since: since).map { (url, $0.0, $0.1) } }
-        var nextGemini: [URL: GeminiFile] = [:]
-        for (url, modified, bytes) in geminiFiles.sorted(by: { $0.1 > $1.1 }).prefix(100) {
-            if let entry = gemini[url], entry.modified == modified, entry.bytes == bytes {
-                nextGemini[url] = entry
-            } else if let handle = try? FileHandle(forReadingFrom: url) {
-                defer { try? handle.close() }
-                if let data = try? handle.read(upToCount: bytes + 1), data.count == bytes {
-                    let lines = AgentUsage.parseGeminiSession(data).filter { $0.time >= since }
-                    if !lines.isEmpty {
-                        nextGemini[url] = GeminiFile(modified: modified, bytes: bytes, lines: lines)
-                    }
-                }
-            }
-        }
-        gemini = nextGemini
 
         let antigravityFiles = ["antigravity-cli", "antigravity"].flatMap { product in
             list(root.appendingPathComponent("\(product)/brain")).compactMap { folder in
@@ -280,7 +252,7 @@ actor UsageLogReader {
             nextAntigravity[url] = entry
         }
         antigravity = nextAntigravity
-        return (gemini.values.flatMap(\.lines), antigravity.values.flatMap(\.lines))
+        return antigravity.values.flatMap(\.lines)
     }
 
     /// Hands every new complete line of `url` since `tail` to `body`, one chunk at a time. The read sits INSIDE the
@@ -379,14 +351,11 @@ actor UsageLogReader {
         snap.codex = AgentUsage.latest(limits)
         snap.codexToday = AgentUsage.codexWindowTotals(sessions, since: Calendar.current.startOfDay(for: now))
         snap.codex7d = AgentUsage.codexWindowTotals(sessions, since: weekAgo)
-        let google = googleLogs(home: home, since: weekAgo)
+        let antigravityLines = antigravityLogs(home: home, since: weekAgo)
         let today = Calendar.current.startOfDay(for: now)
-        snap.geminiToday = AgentUsage.totals(google.gemini, since: today)
-        snap.gemini7d = AgentUsage.totals(google.gemini, since: weekAgo)
-        snap.antigravityToday = AgentUsage.totals(google.antigravity, since: today)
-        snap.antigravity7d = AgentUsage.totals(google.antigravity, since: weekAgo)
-        snap.geminiLastEvent = google.gemini.map(\.time).max()
-        snap.antigravityLastEvent = google.antigravity.map(\.time).max()
+        snap.antigravityToday = AgentUsage.totals(antigravityLines, since: today)
+        snap.antigravity7d = AgentUsage.totals(antigravityLines, since: weekAgo)
+        snap.antigravityLastEvent = antigravityLines.map(\.time).max()
         // Live Antigravity Pulse loopback RPC (ported from briannguyen86/antigravity-pulse)
         if let pulseReport = await AntigravityPulseClient.fetchLiveReport(home: home, forceRefresh: forceRefresh, now: now) {
             snap.antigravityPulse = pulseReport

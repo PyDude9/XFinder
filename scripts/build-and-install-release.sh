@@ -39,6 +39,8 @@ fi
 
 ditto --norsrc --noextattr --noacl "$SRC" "$STAGE"
 xattr -cr "$STAGE"
+# Strip unexported local symbols from the Release binary (~50 MB __LINKEDIT -> ~1.4 MB) before signing.
+strip -x "$STAGE/Contents/MacOS/XFinder"
 
 APPEX="$STAGE/Contents/PlugIns/XFinderSync.appex"
 if [ -d "$APPEX" ]; then
@@ -82,3 +84,8 @@ pkill -9 XFinder 2>/dev/null || true
 sleep 1
 open /Applications/XFinder.app
 echo "Release app launched from /Applications/XFinder.app"
+
+rm -rf /tmp/xf-final-release /tmp/xf-appex-rel.entitlements
+if [ "${XF_KEEP_BUILD:-0}" != "1" ]; then
+  rm -rf "$OUT"
+fi
