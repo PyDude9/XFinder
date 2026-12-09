@@ -200,6 +200,16 @@ struct NotchPomodoro: Equatable, Codable, Sendable {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// Switches directly to the chosen phase (`focus` / `shortBreak` / `longBreak`) in ready state.
+    func selecting(phase nextPhase: Phase) -> NotchPomodoro {
+        var next = self
+        next.phase = nextPhase
+        next.duration = config.duration(for: nextPhase)
+        next.endsAt = nil
+        next.pausedRemaining = nil
+        return next
+    }
+
     func started(at now: Date) -> NotchPomodoro {
         guard !isRunning else { return self }
         var copy = self

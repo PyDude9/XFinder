@@ -320,3 +320,352 @@ enum NotchHomeRules {
         return nil
     }
 }
+
+// MARK: - Dynamic Notch Dashboard Card Rail & Edit Mode Rules (Pure Foundation)
+
+/// Every card available on the Dynamic Notch Home Horizontal Card Rail:
+/// the 10 core cards from the Dynamic Notch specification PLUS every existing XFinder module
+/// converted into an independently toggleable, reorderable Dashboard Card so zero features are lost.
+enum NotchDashboardCardID: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
+    // Core Dynamic Notch Dashboard Cards (enabled by default)
+    case music
+    case timer
+    case aiApps
+    case favoriteApps
+    case projects
+    case todos
+    case personalNote
+    case quotes
+    case calendar
+    case files
+    // Existing XFinder Modules Converted to Toggleable Dashboard Cards
+    case clipboard
+    case aiUsage
+    case system
+    case audio
+    case weather
+    case stocks
+    case revenue
+    case websiteAnalytics
+    case appUsage
+    case reminders
+    case notes
+    case links
+    case emoji
+    case units
+    case capture
+    case mirror
+    case teleprompter
+    case sounds
+    case imageConvert
+    case shortcuts
+    case localChat
+    case message
+    case feedback
+    case profilePhoto
+
+    var id: String { rawValue }
+
+    var isCoreDefault: Bool {
+        Self.defaultEnabled.contains(self)
+    }
+
+    static let defaultEnabled: Set<NotchDashboardCardID> = [
+        .music, .timer, .aiApps, .favoriteApps, .projects,
+        .todos, .personalNote, .quotes, .calendar, .files,
+    ]
+
+    var titleKey: String {
+        switch self {
+        case .music: return "Đang phát"
+        case .timer: return "Đồng hồ tập trung"
+        case .aiApps: return "Ứng dụng AI"
+        case .favoriteApps: return "Ứng dụng yêu thích"
+        case .projects: return "Thư mục dự án"
+        case .todos: return "Việc cần làm"
+        case .personalNote: return "Ghi chú nhanh"
+        case .quotes: return "Trích dẫn"
+        case .calendar: return "Lịch & Cuộc họp"
+        case .files: return "Khay thả tệp"
+        case .clipboard: return "Clipboard"
+        case .aiUsage: return "Hạn mức AI"
+        case .system: return "Hệ thống"
+        case .audio: return "Âm lượng & Loa"
+        case .weather: return "Thời tiết"
+        case .stocks: return "Chứng khoán"
+        case .revenue: return "Doanh thu"
+        case .websiteAnalytics: return "Phân tích web"
+        case .appUsage: return "Thời gian dùng ứng dụng"
+        case .reminders: return "Lời nhắc"
+        case .notes: return "Ghi chú"
+        case .links: return "Liên kết nhanh"
+        case .emoji: return "Emoji"
+        case .units: return "Đổi đơn vị"
+        case .capture: return "Chụp màn hình"
+        case .mirror: return "Gương"
+        case .teleprompter: return "Máy nhắc chữ"
+        case .sounds: return "Âm thanh nền"
+        case .imageConvert: return "Đổi định dạng ảnh"
+        case .shortcuts: return "Phím tắt Apple"
+        case .localChat: return "Trò chuyện AI cục bộ"
+        case .message: return "Tin nhắn nhanh"
+        case .feedback: return "Góp ý & Chẩn đoán"
+        case .profilePhoto: return "Ảnh đại diện"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .music: return "music.note"
+        case .timer: return "timer"
+        case .aiApps: return "sparkles"
+        case .favoriteApps: return "square.grid.2x2.fill"
+        case .projects: return "folder.fill"
+        case .todos: return "checklist"
+        case .personalNote: return "square.and.pencil"
+        case .quotes: return "quote.opening"
+        case .calendar: return "calendar"
+        case .files: return "tray.and.arrow.down.fill"
+        case .clipboard: return "doc.on.clipboard.fill"
+        case .aiUsage: return "gauge.with.dots.needle.67percent"
+        case .system: return "cpu"
+        case .audio: return "speaker.wave.2.fill"
+        case .weather: return "cloud.sun.fill"
+        case .stocks: return "chart.line.uptrend.xyaxis"
+        case .revenue: return "dollarsign.circle.fill"
+        case .websiteAnalytics: return "chart.bar.xaxis"
+        case .appUsage: return "hourglass"
+        case .reminders: return "bell.badge.fill"
+        case .notes: return "note.text"
+        case .links: return "link"
+        case .emoji: return "face.smiling"
+        case .units: return "arrow.left.arrow.right"
+        case .capture: return "camera.viewfinder"
+        case .mirror: return "person.crop.rectangle"
+        case .teleprompter: return "text.alignleft"
+        case .sounds: return "waveform.circle.fill"
+        case .imageConvert: return "photo.on.rectangle.angled"
+        case .shortcuts: return "bolt.fill"
+        case .localChat: return "bubble.left.and.bubble.right.fill"
+        case .message: return "paperplane.fill"
+        case .feedback: return "exclamationmark.bubble.fill"
+        case .profilePhoto: return "person.crop.circle.fill"
+        }
+    }
+
+    /// Maps the card to its full-view Notch destination when clicked (nil for pure inline cards).
+    var notchDestination: NotchDestinationID? {
+        switch self {
+        case .music: return .nowPlaying
+        case .timer: return .timer
+        case .aiApps: return .agents
+        case .favoriteApps, .projects, .quotes, .profilePhoto: return nil
+        case .todos: return .todos
+        case .personalNote: return .scratchpad
+        case .calendar: return .calendar
+        case .files: return .files
+        case .clipboard: return .clipboard
+        case .aiUsage: return .aiUsage
+        case .system: return .system
+        case .audio: return .audio
+        case .weather: return .weather
+        case .stocks: return .stocks
+        case .revenue: return .revenue
+        case .websiteAnalytics: return .websiteAnalytics
+        case .appUsage: return .appUsage
+        case .reminders: return .reminders
+        case .notes: return .notes
+        case .links: return .links
+        case .emoji: return .emoji
+        case .units: return .units
+        case .capture: return .capture
+        case .mirror: return .mirror
+        case .teleprompter: return .teleprompter
+        case .sounds: return .sounds
+        case .imageConvert: return .imageConvert
+        case .shortcuts: return .shortcuts
+        case .localChat: return .localChat
+        case .message: return .message
+        case .feedback: return .feedback
+        }
+    }
+}
+
+enum NotchDashboardPreset: String, CaseIterable, Identifiable, Sendable {
+    case programmer
+    case personal
+
+    var id: String { rawValue }
+
+    var titleKey: String {
+        switch self {
+        case .programmer: return "Lập trình viên"
+        case .personal: return "Cá nhân"
+        }
+    }
+
+    var subtitleKey: String {
+        switch self {
+        case .programmer: return "AI, đồng hồ tập trung, dự án, việc cần làm & hệ thống"
+        case .personal: return "Nhạc, lịch, ghi chú, thời tiết & tiện ích hằng ngày"
+        }
+    }
+
+    var enabledCards: [NotchDashboardCardID] {
+        switch self {
+        case .programmer:
+            return [.aiApps, .timer, .music, .projects, .todos, .personalNote, .favoriteApps, .quotes, .system, .files]
+        case .personal:
+            return [.music, .timer, .calendar, .personalNote, .todos, .quotes, .favoriteApps, .weather, .files, .profilePhoto]
+        }
+    }
+}
+
+struct NotchDashboardLayoutState: Codable, Equatable, Sendable {
+    static let storageKey = "notch.dashboardLayout.v1"
+
+    var order: [NotchDashboardCardID]
+    var enabled: Set<NotchDashboardCardID>
+
+    static var defaultState: NotchDashboardLayoutState {
+        NotchDashboardLayoutState(
+            order: NotchDashboardCardID.allCases,
+            enabled: NotchDashboardCardID.defaultEnabled
+        )
+    }
+
+    var visibleCards: [NotchDashboardCardID] {
+        order.filter { enabled.contains($0) }
+    }
+
+    func normalized() -> NotchDashboardLayoutState {
+        var seen = Set<NotchDashboardCardID>()
+        var cleanOrder: [NotchDashboardCardID] = []
+        for id in order where seen.insert(id).inserted {
+            cleanOrder.append(id)
+        }
+        for id in NotchDashboardCardID.allCases where seen.insert(id).inserted {
+            cleanOrder.append(id)
+        }
+        return NotchDashboardLayoutState(order: cleanOrder, enabled: enabled)
+    }
+
+    func toggling(_ id: NotchDashboardCardID) -> NotchDashboardLayoutState {
+        var next = normalized()
+        if next.enabled.contains(id) {
+            next.enabled.remove(id)
+        } else {
+            next.enabled.insert(id)
+        }
+        return next
+    }
+
+    /// Moves `source` to the slot currently occupied by `target` within the global `order`.
+    func moving(_ source: NotchDashboardCardID, to target: NotchDashboardCardID) -> NotchDashboardLayoutState {
+        guard source != target else { return self }
+        var next = normalized()
+        guard let fromIdx = next.order.firstIndex(of: source),
+              let toIdx = next.order.firstIndex(of: target) else { return next }
+        let item = next.order.remove(at: fromIdx)
+        next.order.insert(item, at: toIdx)
+        return next
+    }
+
+    /// Moves `id` left (`-1`) or right (`+1`) among currently visible cards.
+    func movingVisible(_ id: NotchDashboardCardID, by delta: Int) -> NotchDashboardLayoutState {
+        let vis = visibleCards
+        guard let visIdx = vis.firstIndex(of: id) else { return self }
+        let destVisIdx = visIdx + delta
+        guard destVisIdx >= 0, destVisIdx < vis.count else { return self }
+        return moving(id, to: vis[destVisIdx])
+    }
+
+    func applyingPreset(_ preset: NotchDashboardPreset) -> NotchDashboardLayoutState {
+        let preferred = preset.enabledCards
+        let rest = NotchDashboardCardID.allCases.filter { !preferred.contains($0) }
+        return NotchDashboardLayoutState(order: preferred + rest, enabled: Set(preferred))
+    }
+
+    static func encode(_ state: NotchDashboardLayoutState) -> Data {
+        (try? JSONEncoder().encode(state.normalized())) ?? Data()
+    }
+
+    static func decode(_ data: Data?) -> NotchDashboardLayoutState {
+        guard let data, !data.isEmpty,
+              let decoded = try? JSONDecoder().decode(NotchDashboardLayoutState.self, from: data) else {
+            return .defaultState
+        }
+        return decoded.normalized()
+    }
+}
+
+struct NotchDashboardProject: Codable, Equatable, Identifiable, Sendable {
+    static let storageKey = "notch.dashboardProjects.v1"
+
+    var id: UUID = UUID()
+    var name: String
+    var path: String
+
+    static func encode(_ list: [NotchDashboardProject]) -> Data {
+        (try? JSONEncoder().encode(list)) ?? Data()
+    }
+
+    static func decode(_ data: Data?) -> [NotchDashboardProject] {
+        guard let data, !data.isEmpty,
+              let decoded = try? JSONDecoder().decode([NotchDashboardProject].self, from: data) else {
+            return []
+        }
+        return decoded.filter { !$0.path.isEmpty }
+    }
+}
+
+struct NotchDashboardFavoriteApp: Codable, Equatable, Identifiable, Sendable {
+    static let storageKey = "notch.dashboardFavoriteApps.v1"
+
+    var id: String { path }
+    var name: String
+    var path: String
+
+    static func encode(_ list: [NotchDashboardFavoriteApp]) -> Data {
+        (try? JSONEncoder().encode(list)) ?? Data()
+    }
+
+    static func decode(_ data: Data?) -> [NotchDashboardFavoriteApp] {
+        guard let data, !data.isEmpty,
+              let decoded = try? JSONDecoder().decode([NotchDashboardFavoriteApp].self, from: data) else {
+            return []
+        }
+        return decoded.filter { !$0.path.isEmpty }
+    }
+}
+
+enum NotchDashboardQuotes {
+    struct Quote: Equatable, Sendable {
+        let text: String
+        let author: String
+    }
+
+    static let catalog: [Quote] = [
+        Quote(text: "Simplicity is the ultimate sophistication.", author: "Steve Jobs"),
+        Quote(text: "Premature optimization is the root of all evil.", author: "Donald Knuth"),
+        Quote(text: "Clean code always looks like it was written by someone who cares.", author: "Robert C. Martin"),
+        Quote(text: "Focus is a matter of deciding what things you are not going to do.", author: "John Carmack"),
+        Quote(text: "Good design is as little design as possible.", author: "Dieter Rams"),
+        Quote(text: "Simplicity is prerequisite for reliability.", author: "Edsger W. Dijkstra"),
+        Quote(text: "Make it work, make it right, make it fast.", author: "Kent Beck"),
+        Quote(text: "Talk is cheap. Show me the code.", author: "Linus Torvalds"),
+        Quote(text: "Simple things should be simple, complex things should be possible.", author: "Alan Kay"),
+        Quote(text: "The most dangerous phrase is: we've always done it this way.", author: "Grace Hopper"),
+    ]
+
+    static func quote(at index: Int) -> Quote {
+        guard !catalog.isEmpty else { return Quote(text: "", author: "") }
+        let normalized = ((index % catalog.count) + catalog.count) % catalog.count
+        return catalog[normalized]
+    }
+
+    static func nextIndex(after index: Int) -> Int {
+        guard !catalog.isEmpty else { return 0 }
+        return (((index % catalog.count) + catalog.count) + 1) % catalog.count
+    }
+}

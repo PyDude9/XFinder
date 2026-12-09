@@ -206,6 +206,8 @@ struct NotchInterfaceDetailView: View {
                     enabledSection
                     openingSection
                         .disabled(!notchEnabled)
+                    dashboardCardsSection
+                        .disabled(!notchEnabled)
                     displayTargetSection
                         .disabled(!notchEnabled)
                     inlineScaleSection
@@ -262,7 +264,9 @@ struct NotchInterfaceDetailView: View {
                     case .display:
                         inlineScaleSection
                         displayTargetSection
-                    case .tabs: inlineTabs
+                    case .tabs:
+                        dashboardCardsSection
+                        inlineTabs
                     case .appearance: appearanceSection
                     case .stocks: stocksWatchlistSection
                         .onAppear { reloadStocksWatchlistForm() }
@@ -737,6 +741,92 @@ struct NotchInterfaceDetailView: View {
                 .labelsHidden().pickerStyle(.menu).frame(width: 170)
             }
             .settingsRow()
+        }
+    }
+
+    // MARK: - Dashboard Cards (Spec Appearance 2-Column Grid + Presets)
+
+    private var dashboardCardsSection: some View {
+        let controller = NotchSurfaceController.shared
+        let layout = controller.model.dashboardLayout
+        let activeCount = layout.visibleCards.count
+        let emerald = Color(red: 0.133, green: 0.773, blue: 0.369)
+
+        return SettingsSection(
+            title: L10n.t("Thẻ trên Dashboard Dynamic Island"),
+            footer: L10n.t("Toàn bộ module của XFinder đều có mặt tại đây dưới dạng thẻ. Bấm để bật/tắt tức thì; bấm Sửa trên thanh đầu Notch để kéo đổi thứ tự thẻ 1..N.")
+        ) {
+            // Presets row: Programmer / Personal / Reset
+            HStack(spacing: XFinderTokens.Space.tight) {
+                ForEach(NotchDashboardPreset.allCases) { preset in
+                    Button {
+                        controller.applyDashboardPreset(preset)
+                    } label: {
+                        Text(L10n.t(preset.titleKey))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help(L10n.t(preset.subtitleKey))
+                }
+                Button(L10n.t("Khôi phục mặc định")) {
+                    controller.resetDashboardLayout()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Spacer()
+                Text("\(activeCount)/\(NotchDashboardCardID.allCases.count)")
+                    .font(XFinderTokens.Font.caption)
+                    .monospacedDigit()
+                    .foregroundColor(.secondary)
+            }
+            .settingsRow()
+
+            SettingsDivider()
+
+            // 2-Column toggle card grid matching Spec §4.2 ("Added to notch" <-> "Hidden")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(NotchDashboardCardID.allCases) { cardID in
+                    let isOn = layout.enabled.contains(cardID)
+                    Button {
+                        controller.toggleDashboardCard(cardID)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: cardID.symbol)
+                                .font(XFinderTokens.Font.row)
+                                .foregroundStyle(isOn ? emerald : .secondary)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(L10n.t(cardID.titleKey))
+                                    .font(XFinderTokens.Font.row)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(isOn ? L10n.t("Đã thêm vào Notch") : L10n.t("Đang ẩn"))
+                                    .font(XFinderTokens.Font.caption)
+                                    .foregroundStyle(isOn ? emerald : .secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                .font(XFinderTokens.Font.row)
+                                .foregroundStyle(isOn ? emerald : .secondary.opacity(0.45))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .fill(isOn ? emerald.opacity(0.12) : Color.primary.opacity(0.04))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .strokeBorder(isOn ? emerald.opacity(0.35) : Color.primary.opacity(0.08), lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
     }
 

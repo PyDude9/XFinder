@@ -197,4 +197,60 @@ final class NotchHomeRulesTests: XCTestCase {
             XCTAssertFalse(entry.en.isEmpty, "Empty English translation for Home key: \(key)")
         }
     }
+
+    // MARK: - Dynamic Notch Dashboard Card Rail & Edit Mode Rules
+
+    func testDashboardDefaultLayoutCoversEveryCardAndEnablesCoreTen() {
+        let state = NotchDashboardLayoutState.defaultState
+        XCTAssertEqual(state.order.count, NotchDashboardCardID.allCases.count)
+        XCTAssertEqual(Set(state.order).count, NotchDashboardCardID.allCases.count)
+        XCTAssertEqual(state.visibleCards.count, 10)
+        XCTAssertEqual(Set(state.visibleCards), NotchDashboardCardID.defaultEnabled)
+    }
+
+    func testDashboardToggleMoveAndPresetRoundTrip() {
+        var state = NotchDashboardLayoutState.defaultState
+        // Toggle off music, toggle on weather
+        state = state.toggling(.music).toggling(.weather)
+        XCTAssertFalse(state.enabled.contains(.music))
+        XCTAssertTrue(state.enabled.contains(.weather))
+
+        // Drag reorder & nudge visible
+        let moved = state.moving(.weather, to: .timer)
+        XCTAssertEqual(moved.order.firstIndex(of: .weather), state.order.firstIndex(of: .timer))
+        let visBefore = moved.visibleCards
+        let nudged = moved.movingVisible(visBefore[0], by: 1)
+        XCTAssertEqual(nudged.visibleCards[1], visBefore[0])
+
+        // Round-trip persistence + corrupt fallback
+        let encoded = NotchDashboardLayoutState.encode(nudged)
+        XCTAssertEqual(NotchDashboardLayoutState.decode(encoded), nudged.normalized())
+        XCTAssertEqual(NotchDashboardLayoutState.decode(Data("corrupt".utf8)), .defaultState)
+
+        // Presets switch sets cleanly
+        let prog = state.applyingPreset(.programmer)
+        XCTAssertEqual(prog.visibleCards, NotchDashboardPreset.programmer.enabledCards)
+        let pers = state.applyingPreset(.personal)
+        XCTAssertEqual(pers.visibleCards, NotchDashboardPreset.personal.enabledCards)
+    }
+
+    func testDashboardQuotesCycleDeterministically() {
+        let total = NotchDashboardQuotes.catalog.count
+        XCTAssertGreaterThanOrEqual(total, 8)
+        XCTAssertEqual(NotchDashboardQuotes.nextIndex(after: total - 1), 0)
+        XCTAssertEqual(NotchDashboardQuotes.quote(at: -1), NotchDashboardQuotes.quote(at: total - 1))
+    }
+
+    func testAllDashboardCardAndPresetL10nKeysExistInStore() throws {
+        let store = try L10nFixture.load()
+        for card in NotchDashboardCardID.allCases {
+            let entry = store.entries[card.titleKey]
+            XCTAssertNotNil(entry, "Missing L10n entry for Dashboard card: \(card.titleKey)")
+            XCTAssertFalse((entry?.en ?? "").isEmpty)
+        }
+        for preset in NotchDashboardPreset.allCases {
+            XCTAssertNotNil(store.entries[preset.titleKey], "Missing L10n entry for preset: \(preset.titleKey)")
+            XCTAssertNotNil(store.entries[preset.subtitleKey], "Missing L10n entry for preset subtitle: \(preset.subtitleKey)")
+        }
+    }
 }

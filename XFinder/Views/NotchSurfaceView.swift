@@ -146,6 +146,12 @@ final class NotchSurfaceModel {
     var traySelection = DropTraySelection()
     /// Ref-29 Pin toggle (wired to `NotchSurfaceMachine.Settings.pinned`).
     var isPinned = false
+    /// Dynamic Notch Home Horizontal Card Rail state (`notch.dashboardLayout.v1`).
+    var dashboardLayout: NotchDashboardLayoutState = .defaultState
+    var isEditingDashboard = false
+    var dashboardProjects: [NotchDashboardProject] = []
+    var dashboardFavoriteApps: [NotchDashboardFavoriteApp] = []
+    var dashboardQuoteIndex: Int = 0
 }
 
 /// D1 #47 — the notch's accent, read by every notch view instead of `Color.accentColor`.
@@ -282,7 +288,8 @@ struct NotchSurfaceView: View {
 
     @ViewBuilder private var surfaceBackdrop: some View {
         ZStack {
-            shape.fill(Color.black)
+            // Pure black when collapsed on physical notch (invisible camera merge); deep OLED Obsidian #09090B when expanded.
+            shape.fill((collapsed && atNotch && !plainScreen) ? Color.black : Color(red: 0.035, green: 0.035, blue: 0.043))
             if !(collapsed && atNotch && !plainScreen) {
                 nowPlayingAmbientWash
             }
@@ -603,6 +610,8 @@ struct NotchSurfaceView: View {
         .foregroundColor(.white)
         .padding(.horizontal, flare.width)                 // the flares are outside the content
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear { SystemMonitorManager.shared.retain() }
+        .onDisappear { SystemMonitorManager.shared.release() }
     }
 
     @ViewBuilder private func pageBody(_ page: Page, isWide: Bool) -> some View {
@@ -800,7 +809,8 @@ struct NotchSurfaceView: View {
         compact: Bool,
         searchPlacement: NotchClipboardRules.SearchPlacement
     ) -> some View {
-        HStack(spacing: 6) {
+        let onNotchWing = atNotch && !plainScreen
+        return HStack(spacing: 5) {
             if model.extraModule == .settings {
                 Button {
                     NotchSurfaceController.shared.returnFromInlineNotchSettings()
@@ -812,38 +822,96 @@ struct NotchSurfaceView: View {
                 .buttonStyle(.plain)
                 .help(L10n.t("Quay lại"))
                 .accessibilityLabel(L10n.t("Quay lại"))
-            }
-            Text(currentDestinationTitle(page: page))
-                .font(.system(size: compact ? 12 : 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.96))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(3)
+                Text(currentDestinationTitle(page: page))
+                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.96))
+                    .lineLimit(1)
+            } else {
+                // Obsidian 5-Tab Primary Shell Strip (Home · AI Agents · File Tray · Clipboard · System)
+                headerPrimaryTabStrip(page: page, compact: onNotchWing)
 
-            if model.extraModule == nil && page == .files && model.itemCount > 0 && !compact {
-                Text("\(model.itemCount)")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.12)))
-                    .fixedSize()
-                    .layoutPriority(2)
-            } else if model.extraModule == nil && page == .clipboard {
-                switch searchPlacement {
-                case .header(let maxW):
-                    NotchClipboardSearchField(model: model.clipboard)
-                        .frame(maxWidth: CGFloat(maxW), alignment: .leading)
-                        .layoutPriority(0)
-                case .contentRow:
-                    if !(model.clipboard.searchFocused || !model.clipboard.query.isEmpty) {
-                        ref29ClipboardHeaderSearchTrigger
-                            .fixedSize()
-                            .layoutPriority(1)
+                if model.extraModule == nil && page == .clipboard {
+                    switch searchPlacement {
+                    case .header(let maxW):
+                        if !onNotchWing {
+                            NotchClipboardSearchField(model: model.clipboard)
+                                .frame(maxWidth: CGFloat(maxW), alignment: .leading)
+                                .layoutPriority(0)
+                        } else {
+                            ref29ClipboardHeaderSearchTrigger
+                                .fixedSize()
+                                .layoutPriority(1)
+                        }
+                    case .contentRow:
+                        if !(model.clipboard.searchFocused || !model.clipboard.query.isEmpty) {
+                            ref29ClipboardHeaderSearchTrigger
+                                .fixedSize()
+                                .layoutPriority(1)
+                        }
                     }
+                } else if !onNotchWing && !compact {
+                    Text(currentDestinationTitle(page: page))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                        .padding(.leading, 4)
                 }
+            }
+        }
+    }
+
+    private func headerPrimaryTabStrip(page: Page, compact: Bool) -> some View {
+        let selected: NotchDestinationID? = if model.showingAllHiddenRecovery {
+            nil
+        } else if let extra = model.extraModule {
+            NotchDestinationID(extra: extra)
+        } else {
+            NotchDestinationID(page: page)
+        }
+        let primaryTabs: [(id: NotchDestinationID, symbol: String, titleKey: String)] = [
+            (.home, "square.grid.2x2.fill", "Tổng quan"),
+            (.agents, "sparkles", "Agent AI"),
+            (.files, "tray.and.arrow.down.fill", "Khay"),
+            (.clipboard, "doc.on.clipboard.fill", "Clipboard"),
+            (.system, "slider.horizontal.3", "Hệ thống"),
+        ]
+        return HStack(spacing: compact ? 2 : 3) {
+            // Compact user/app avatar pill
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 18, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .padding(.trailing, 2)
+
+            ForEach(primaryTabs, id: \.id) { tab in
+                let isSelected = (selected == tab.id)
+                Button {
+                    NotchSurfaceController.shared.selectDestination(tab.id)
+                } label: {
+                    Image(systemName: tab.symbol)
+                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.58))
+                        .frame(width: compact ? 24 : 26, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? Color(red: 0.153, green: 0.153, blue: 0.165) : Color.clear)
+                        )
+                        .overlay(alignment: .topTrailing) {
+                            if (tab.id == .files && model.itemCount > 0)
+                                || (tab.id == .agents && model.agentsNeedingYou > 0) {
+                                Circle()
+                                    .fill(tab.id == .agents ? Color(red: 0.133, green: 0.773, blue: 0.369) : accent)
+                                    .frame(width: 4.5, height: 4.5)
+                                    .padding(2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t(tab.titleKey))
+                .accessibilityLabel(L10n.t(tab.titleKey))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }
@@ -877,8 +945,29 @@ struct NotchSurfaceView: View {
     }
 
     private func ref29HeaderRightWing(page: Page, compact: Bool) -> some View {
-        HStack(spacing: 5) {
-            if hasOngoingFileWork && (page != .files || model.extraModule != nil) {
+        let onNotchWing = atNotch && !plainScreen
+        let metrics = SystemMonitorManager.shared.currentMetrics
+        let cpuPct = Int(metrics.cpuUsage.rounded())
+        return HStack(spacing: 4) {
+            if model.extraModule == .home {
+                let editing = model.isEditingDashboard
+                Button {
+                    NotchSurfaceController.shared.toggleDashboardEditMode()
+                } label: {
+                    Text(editing ? L10n.t("Xong") : L10n.t("Sửa"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(editing ? .black : .white.opacity(0.84))
+                        .padding(.horizontal, 8)
+                        .frame(height: 20)
+                        .background(
+                            Capsule()
+                                .fill(editing ? Color(red: 0.133, green: 0.773, blue: 0.369) : Color.white.opacity(0.09))
+                        )
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help(editing ? L10n.t("Lưu thứ tự thẻ") : L10n.t("Sắp xếp thứ tự thẻ trên Dashboard"))
+            } else if hasOngoingFileWork && (page != .files || model.extraModule != nil) {
                 Button {
                     NotchSurfaceController.shared.closeExtraModule()
                     NotchSurfaceController.shared.switchPage(.files)
@@ -901,6 +990,38 @@ struct NotchSurfaceView: View {
                 .help(L10n.t("Mở Khay thả để xem thao tác đang chạy"))
             }
 
+            // Live CPU · RAM telemetry pill (0% background polling when collapsed)
+            Button {
+                NotchSurfaceController.shared.selectDestination(.system)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                    Text("\(cpuPct)%")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.80))
+                    if !onNotchWing && !compact {
+                        Text("·")
+                            .foregroundStyle(.white.opacity(0.35))
+                        Image(systemName: "memorychip")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                        Text("\(metrics.memoryUsedString)/\(metrics.memoryTotalString)")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.80))
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 20)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(L10n.t("Hệ thống"))
+
             ref29HeaderControlsView
         }
         .fixedSize()
@@ -908,15 +1029,15 @@ struct NotchSurfaceView: View {
     }
 
     private var ref29HeaderControlsView: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Button {
                 NotchSurfaceController.shared.togglePin()
             } label: {
                 Image(systemName: model.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .rotationEffect(.degrees(model.isPinned ? 0 : 35))
                     .foregroundStyle(model.isPinned ? accent : .white.opacity(0.62))
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                     .background(
                         Circle()
                             .fill(model.isPinned ? accent.opacity(0.20) : Color.white.opacity(0.07))
@@ -932,13 +1053,43 @@ struct NotchSurfaceView: View {
             .accessibilityLabel(model.isPinned ? L10n.t("Bỏ ghim") : L10n.t("Ghim"))
             .accessibilityAddTraits(model.isPinned ? .isSelected : [])
 
+            Menu {
+                Button(L10n.t("Cài đặt Dynamic Island…")) {
+                    NotchSurfaceController.shared.openInlineNotchSettings()
+                }
+                Button(L10n.t("Cài đặt đầy đủ…")) {
+                    NotchSurfaceController.shared.openNotchSettings()
+                }
+                Divider()
+                Button(L10n.t("Thoát XFinder")) {
+                    NSApplication.shared.terminate(nil)
+                }
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .frame(width: 22, height: 22)
+                    .background(
+                        Circle()
+                            .fill(Color.white.opacity(0.07))
+                            .overlay(
+                                Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                            )
+                    )
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L10n.t("Cài đặt"))
+
             Button {
                 NotchSurfaceController.shared.dismiss()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(.white.opacity(0.62))
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                     .background(
                         Circle()
                             .fill(Color.white.opacity(0.07))
@@ -987,7 +1138,18 @@ struct NotchSurfaceView: View {
                 .frame(height: 1)
 
             HStack(spacing: isWide ? 6 : 4) {
-                if plan.isAllHidden {
+                if model.extraModule == .home && !plan.isAllHidden {
+                    homeBottomHintBar(isWide: isWide)
+                    Spacer(minLength: 4)
+                    ref29BottomToolsButton(
+                        isSelected: toolsActive,
+                        showLabel: isWide,
+                        overflowCount: 0
+                    )
+                    .fixedSize()
+                    ref29BottomSettingsButton(isSelected: settingsActive)
+                        .fixedSize()
+                } else if plan.isAllHidden {
                     Button(L10n.t("Mở Cài đặt…")) {
                         NotchSurfaceController.shared.openInlineNotchSettings()
                     }
@@ -1031,6 +1193,39 @@ struct NotchSurfaceView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: Self.m.bottomNavHeight)
+    }
+
+    private func homeBottomHintBar(isWide: Bool) -> some View {
+        let hotkey = NotchSurfaceController.shared.toggleHotkeyLabel
+        return HStack(spacing: 10) {
+            hintChip(key: hotkey, label: L10n.t("Đóng/mở"))
+            hintChip(key: "Esc", label: L10n.t("Đóng"))
+            if isWide {
+                hintChip(key: L10n.t("Cuộn"), label: L10n.t("Lướt thẻ"))
+            }
+        }
+    }
+
+    private func hintChip(key: String, label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key)
+                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.76))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                        )
+                )
+            Text(label)
+                .font(.system(size: 10, weight: .regular))
+                .foregroundStyle(.white.opacity(0.46))
+                .lineLimit(1)
+        }
     }
 
     private func ref29BottomOverviewButton(isSelected: Bool, showLabel: Bool) -> some View {

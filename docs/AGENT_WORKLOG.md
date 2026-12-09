@@ -1,3 +1,30 @@
+## XF-DN-W1 — Dynamic Notch Wave 1: Obsidian Shell, Horizontal Card Rail, Edit Mode & 34-Card Dashboard
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `f0aec99`
+- **Architecture (100% Native Swift + Rust `libxfinder_core.a`, `0 MB` WebKit):**
+  - Converted all existing XFinder Notch modules PLUS Dynamic Notch spec cards into 34 toggleable, reorderable Dashboard Cards (`NotchDashboardCardID`, `NotchDashboardLayoutState`, `NotchDashboardPreset` (`Programmer` / `Personal`), `NotchDashboardProject`, `NotchDashboardFavoriteApp`, `NotchDashboardQuotes` in `XFinder/Core/Notch/NotchHomeRules.swift`).
+  - Upgraded `NotchSurfaceView` expanded shell to Obsidian OLED (`#09090B`) while keeping collapsed physical-notch pure `.black`, added the 5-tab Primary Header (`Home | AI Agents | File Tray | Clipboard | System`), live CPU % / RAM GB pill (retained only while expanded, `0%` background overhead when collapsed), `Edit` → emerald `Done` button, `Settings` dropdown menu (`Cài đặt Dynamic Island…`, `Cài đặt đầy đủ…`, `Thoát XFinder`), and Home Bottom Hint Bar (`[⌥Space] Đóng/mở · [Esc] Đóng · [Cuộn] Lướt thẻ`).
+  - Rebuilt `NotchHomePage` as a smooth Horizontal Card Rail with vertical mouse-wheel-to-horizontal scroll translation (`HorizontalWheelScrollForwarder`), `Edit Mode` numbered emerald badges (`1..N`), horizontal drag-and-drop reordering (`DashboardCardDropDelegate`), precision `←`/`→`/hide controls, and rich inline interactive cards (Music transport + progress bar, Focus Timer `[Focus | Short | Long]`, AI Apps 2×2 + Gauge → Usage, Favorite Apps 2×2 + Add, Projects folder pins, inline Tasks, auto-saving Personal Note, emerald Quote card + `Next`, plus live glance cards for all 24+ converted existing XFinder modules).
+  - Added the 2-column 34-card toggle grid (`Đã thêm vào Notch` ↔ `Đang ẩn`) + Preset buttons to `NotchInterfaceDetailView` (available both inline on Notch and in full Settings), and a quick-access summary row in `DashboardDetailView` (`CHUNG ▸ Tổng quan`).
+  - `Toggle Notch` hotkey (`⌥Space`) now lands straight on the Home Horizontal Card Rail when enabled.
+- **Gate output (`XF_OUT=/tmp/xf-dn-w1-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3688 tests, with 1 test skipped and 0 failures (0 unexpected) in 49.909 (50.146) seconds
+check-l10n-coverage                TOTAL 0 problems across 5292 entries (5292 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5292 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2714 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             10
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,292 entries).
+
 ## XF-NOTCH-HOTKEY-ANTIGRAVITY-FIX — Toggle Notch Hotkey, ⌘⇧V Auto-Close Fix, Antigravity Count Fix & Pause File Browser
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `f2b7520`

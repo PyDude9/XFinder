@@ -175,7 +175,7 @@ final class NotchSurfaceController {
                                      allDestinationsHidden: visible.isEmpty,
                                      nowPlayingActive: NowPlayingMonitor.shared.hasTrack,
                                      activityHoldsHover: !(model.activity?.buttons.isEmpty ?? true),
-                                     composing: model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos?.isComposing == true) || (model.extraModule == .imageConvert && (model.imageConvert?.state.isRunning == true || model.imageConvert?.isPickingFiles == true)),
+                                     composing: model.isEditingDashboard || model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos?.isComposing == true) || (model.extraModule == .imageConvert && (model.imageConvert?.state.isRunning == true || model.imageConvert?.isPickingFiles == true)),
                                      dragging: (NSEvent.pressedMouseButtons & 1 == 1) || isDragOutActive || isDropTargeted || isDropImporting,
                                      pinned: model.isPinned,
                                      hotkeyOpened: openedViaHotkey,
@@ -413,6 +413,7 @@ final class NotchSurfaceController {
             refreshAgentHookStatus()
             syncRevenueFromSavedAccounts()
             model.destinationAvailability = destinationAvailability
+            loadDashboardState()
             refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             syncToggleHotkey()
@@ -555,6 +556,7 @@ final class NotchSurfaceController {
         model.newWindowlessText = ""
         model.crewBoard = nil      // P7b review: like the other transient Agents-page states
         model.isPinned = false
+        model.isEditingDashboard = false
         openedViaHotkey = false
         unregisterToggleHotkey()
         releaseToggleRecordMonitor()
@@ -703,6 +705,7 @@ final class NotchSurfaceController {
 
     func dismiss() {
         model.isPinned = false
+        model.isEditingDashboard = false
         openedViaHotkey = false
         dispatch(.dismiss)
     }
@@ -793,7 +796,115 @@ final class NotchSurfaceController {
         model.clipboard.beginSession(lockOn: ClipboardShelfController.shared.touchIDLockEnabled, targetPID: pid)
         openedViaHotkey = true
         leftAt = nil; graceWork?.cancel(); graceWork = nil
-        reveal(destination: nil)
+        if model.tabCatalog.isEnabled(.home) {
+            reveal(destination: .home)
+        } else {
+            reveal(destination: nil)
+        }
+    }
+
+    // MARK: - Dynamic Notch Dashboard Cards, Edit Mode & Persistence
+
+    func loadDashboardState() {
+        let d = UserDefaults.standard
+        model.dashboardLayout = NotchDashboardLayoutState.decode(d.data(forKey: NotchDashboardLayoutState.storageKey))
+        model.dashboardProjects = NotchDashboardProject.decode(d.data(forKey: NotchDashboardProject.storageKey))
+        model.dashboardFavoriteApps = NotchDashboardFavoriteApp.decode(d.data(forKey: NotchDashboardFavoriteApp.storageKey))
+    }
+
+    private func saveDashboardLayout(_ state: NotchDashboardLayoutState) {
+        let clean = state.normalized()
+        model.dashboardLayout = clean
+        UserDefaults.standard.set(NotchDashboardLayoutState.encode(clean), forKey: NotchDashboardLayoutState.storageKey)
+    }
+
+    func toggleDashboardEditMode() {
+        model.isEditingDashboard.toggle()
+        if model.isEditingDashboard {
+            leftAt = nil; graceWork?.cancel(); graceWork = nil
+        }
+    }
+
+    func toggleDashboardCard(_ id: NotchDashboardCardID) {
+        saveDashboardLayout(model.dashboardLayout.toggling(id))
+    }
+
+    func moveDashboardCard(_ source: NotchDashboardCardID, to target: NotchDashboardCardID) {
+        let updated = model.dashboardLayout.moving(source, to: target)
+        guard updated != model.dashboardLayout else { return }
+        saveDashboardLayout(updated)
+    }
+
+    func moveDashboardCardVisible(_ id: NotchDashboardCardID, by delta: Int) {
+        let updated = model.dashboardLayout.movingVisible(id, by: delta)
+        guard updated != model.dashboardLayout else { return }
+        saveDashboardLayout(updated)
+    }
+
+    func applyDashboardPreset(_ preset: NotchDashboardPreset) {
+        saveDashboardLayout(model.dashboardLayout.applyingPreset(preset))
+    }
+
+    func resetDashboardLayout() {
+        saveDashboardLayout(.defaultState)
+    }
+
+    func nextDashboardQuote() {
+        model.dashboardQuoteIndex = NotchDashboardQuotes.nextIndex(after: model.dashboardQuoteIndex)
+    }
+
+    func addDashboardProjectViaPanel() {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.prompt = L10n.t("Thêm")
+        let wasPinned = model.isPinned
+        model.isPinned = true
+        let response = picker.runModal()
+        model.isPinned = wasPinned
+        guard response == .OK, let url = picker.url else { return }
+        let path = url.path
+        var list = model.dashboardProjects
+        guard !list.contains(where: { $0.path == path }) else { return }
+        list.append(NotchDashboardProject(name: url.lastPathComponent, path: path))
+        model.dashboardProjects = list
+        UserDefaults.standard.set(NotchDashboardProject.encode(list), forKey: NotchDashboardProject.storageKey)
+    }
+
+    func removeDashboardProject(_ id: UUID) {
+        var list = model.dashboardProjects
+        list.removeAll { $0.id == id }
+        model.dashboardProjects = list
+        UserDefaults.standard.set(NotchDashboardProject.encode(list), forKey: NotchDashboardProject.storageKey)
+    }
+
+    func openDashboardProject(_ project: NotchDashboardProject) {
+        dismiss()
+        NSWorkspace.shared.open(URL(fileURLWithPath: project.path))
+    }
+
+    func addDashboardFavoriteApp(path: String, name: String) {
+        guard !path.isEmpty else { return }
+        var list = model.dashboardFavoriteApps
+        guard !list.contains(where: { $0.path == path }) else { return }
+        list.append(NotchDashboardFavoriteApp(name: name, path: path))
+        model.dashboardFavoriteApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: NotchDashboardFavoriteApp.storageKey)
+    }
+
+    func removeDashboardFavoriteApp(path: String) {
+        var list = model.dashboardFavoriteApps
+        list.removeAll { $0.path == path }
+        model.dashboardFavoriteApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: NotchDashboardFavoriteApp.storageKey)
+    }
+
+    func selectPomodoroPhase(_ phase: NotchPomodoro.Phase) {
+        let now = Date()
+        clockSuite.selectedMode = .pomodoro
+        clockSuite.pomodoro = clockSuite.pomodoro.selecting(phase: phase)
+        commitClockChange(at: now, forceRender: true)
     }
 
     func beginRecordingToggleHotkey() {
@@ -2010,6 +2121,9 @@ final class NotchSurfaceController {
     private func dispatch(_ event: NotchSurfaceMachine.Event) {
         if case .openExtra(let extra) = event {
             switch extra {
+            case .home:
+                if model.dashboardLayout.enabled.contains(.todos) { _ = ensureTodosModel() }
+                AppLauncher.shared.warmUpInBackground()
             case .websiteAnalytics: _ = ensureWebsiteAnalyticsViewModel()
             case .emoji: _ = ensureEmojiModel()
             case .links: _ = ensureLinksModel()
@@ -2027,6 +2141,9 @@ final class NotchSurfaceController {
         model.extraModule = machine.activeExtra
         if before.activeExtra == .settings, machine.activeExtra != .settings {
             notchSettingsReturnDestination = nil
+        }
+        if before.activeExtra == .home, machine.activeExtra != .home {
+            model.isEditingDashboard = false
         }
         if before.activeExtra == .message, machine.activeExtra != .message {
             NotchMessageModel.shared.isInputFocused = false
@@ -2053,6 +2170,7 @@ final class NotchSurfaceController {
         } else {
             model.traySelection.clear()
             model.isPinned = false
+            model.isEditingDashboard = false
             openedViaHotkey = false
             if wasExpanded {
                 model.clipboard.targetPID = nil

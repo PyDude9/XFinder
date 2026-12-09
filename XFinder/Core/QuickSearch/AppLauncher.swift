@@ -149,6 +149,23 @@ final class AppLauncher: @unchecked Sendable {
         return icon
     }
 
+    /// Lightweight O(n) RAM snapshot of indexed macOS apps (zero disk I/O) for Dynamic Notch AI Apps & Favorite Apps cards.
+    func installedAppsSnapshot() -> [(name: String, path: String, isRunning: Bool)] {
+        cacheLock.lock()
+        let snapshot = cachedApps
+        cacheLock.unlock()
+        guard !snapshot.isEmpty else {
+            warmUpInBackground()
+            return []
+        }
+        let running = Self.runningAppMap()
+        return snapshot.map { app in
+            let isRun = running.byPath[app.path] != nil
+                || (!app.bundleID.isEmpty && running.byBundleID[app.bundleID] != nil)
+            return (name: app.name, path: app.path, isRunning: isRun)
+        }
+    }
+
     // MARK: - Construction & Launch
 
     private func makeResult(for app: AppInfo, matchScore: Int, runningApp: NSRunningApplication?) -> QuickSearchResult {
