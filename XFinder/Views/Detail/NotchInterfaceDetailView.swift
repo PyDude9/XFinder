@@ -39,7 +39,7 @@ struct NotchInterfaceDetailView: View {
 
     var embeddedInNotch = false
     private let toolPage: ToolPage?
-    @State private var inlineSection: InlineSection = .tabs
+    @State private var inlineSection: InlineSection = .appearance
     @State private var draggedTab: NotchDestinationID?
     @State private var draggedPinnedTab: NotchDestinationID?
     @State private var scaleRevision = 0
@@ -47,14 +47,17 @@ struct NotchInterfaceDetailView: View {
     private static let pinnedTabDragType = UTType(importedAs: "com.xfinder.app.island-pinned-tab")
 
     private enum InlineSection: String, CaseIterable {
-        case general, display, tabs, appearance, stocks, revenue, websiteAnalytics, about
+        case general, appearance, profile, github, timer, music, display, stocks, revenue, websiteAnalytics, about
 
         var title: String {
             switch self {
             case .general: L10n.t("Chung")
+            case .appearance: L10n.t("Thẻ & Giao diện")
+            case .profile: L10n.t("Hồ sơ")
+            case .github: "GitHub"
+            case .timer: L10n.t("Đồng hồ")
+            case .music: L10n.t("Nhạc")
             case .display: L10n.t("Màn hình đích")
-            case .tabs: L10n.t("Các tab")
-            case .appearance: L10n.t("Giao diện")
             case .stocks: L10n.t("Chứng khoán")
             case .revenue: L10n.t("Doanh thu")
             case .websiteAnalytics: L10n.t("Phân tích web")
@@ -65,9 +68,12 @@ struct NotchInterfaceDetailView: View {
         var symbol: String {
             switch self {
             case .general: "gearshape"
+            case .appearance: "square.grid.2x2"
+            case .profile: "person.crop.circle"
+            case .github: "chevron.left.forwardslash.chevron.right"
+            case .timer: "timer"
+            case .music: "music.note"
             case .display: "display"
-            case .tabs: "rectangle.bottomthird.inset.filled"
-            case .appearance: "paintbrush"
             case .stocks: "chart.line.uptrend.xyaxis"
             case .revenue: "banknote.fill"
             case .websiteAnalytics: "chart.bar.xaxis"
@@ -76,10 +82,16 @@ struct NotchInterfaceDetailView: View {
         }
     }
 
-    init(embeddedInNotch: Bool = false, showStocks: Bool = false, toolPage: ToolPage? = nil) {
+    init(embeddedInNotch: Bool = false, showStocks: Bool = false, initialSectionKey: String? = nil, toolPage: ToolPage? = nil) {
         self.embeddedInNotch = embeddedInNotch
         self.toolPage = toolPage
-        _inlineSection = State(initialValue: showStocks ? .stocks : .tabs)
+        let resolved: InlineSection = {
+            if let key = initialSectionKey, let matched = InlineSection(rawValue: key) {
+                return matched
+            }
+            return showStocks ? .stocks : .appearance
+        }()
+        _inlineSection = State(initialValue: resolved)
     }
     // Master switch of the whole notch surface (NotchSurfaceController.swift:63-64) — turning it off
     // disables the tray, clipboard, now playing, agents and calendar surfaces all at once.
@@ -116,6 +128,14 @@ struct NotchInterfaceDetailView: View {
     /// during body evaluation, so it can never be the stale copy of a screen that has since left; the
     /// counter only tells SwiftUI to redraw (event-driven — no timer polls the display list).
     @State private var screenRevision = 0
+    @State private var githubUserDraft = ""
+    @State private var githubTokenDraft = ""
+    @State private var timerDraftTheme: NotchTimerTheme = .clean
+    @State private var timerFocusMin = 25
+    @State private var timerShortMin = 5
+    @State private var timerLongMin = 15
+    @State private var timerAutoBreaks = false
+    @State private var timerAutoNextFocus = false
 
     // Explicit Stocks/Crypto watchlist management (persisted independently of quote provider configuration).
     @State private var stocksWatchlist: [StockAssetDescriptor] = []
@@ -194,7 +214,11 @@ struct NotchInterfaceDetailView: View {
                         subtitle: L10n.t("Bật tắt notch, chọn cách nó mở, màn hình đích, hình dạng và quyền riêng tư, cùng các trang nó hiện."))
 
                     HStack(spacing: XFinderTokens.Space.tight) {
-                        Button(L10n.t("Các tab")) { scroll.scrollTo(InlineSection.tabs, anchor: .top) }
+                        Button(L10n.t("Thẻ Dashboard")) { scroll.scrollTo(InlineSection.appearance, anchor: .top) }
+                        Button(L10n.t("Đồng hồ")) { scroll.scrollTo(InlineSection.timer, anchor: .top) }
+                        Button(L10n.t("Nhạc")) { scroll.scrollTo(InlineSection.music, anchor: .top) }
+                        Button("GitHub") { scroll.scrollTo(InlineSection.github, anchor: .top) }
+                        Button(L10n.t("Hồ sơ")) { scroll.scrollTo(InlineSection.profile, anchor: .top) }
                         Button(L10n.t("Chứng khoán")) { AppState.shared.navigate(to: .stocks) }
                     }
                     .buttonStyle(.bordered)
@@ -208,6 +232,19 @@ struct NotchInterfaceDetailView: View {
                         .disabled(!notchEnabled)
                     dashboardCardsSection
                         .disabled(!notchEnabled)
+                        .id(InlineSection.appearance)
+                    timerSettingsSection
+                        .disabled(!notchEnabled)
+                        .id(InlineSection.timer)
+                    musicSettingsSection
+                        .disabled(!notchEnabled)
+                        .id(InlineSection.music)
+                    githubSettingsSection
+                        .disabled(!notchEnabled)
+                        .id(InlineSection.github)
+                    profileSettingsSection
+                        .disabled(!notchEnabled)
+                        .id(InlineSection.profile)
                     displayTargetSection
                         .disabled(!notchEnabled)
                     inlineScaleSection
@@ -216,13 +253,13 @@ struct NotchInterfaceDetailView: View {
                         .disabled(!notchEnabled)
                     pagesSection
                         .disabled(!notchEnabled)
-                        .id(InlineSection.tabs)
                 }
                 .padding(.bottom, XFinderTokens.Space.section)
                 .pageWidthSafe()
             }
         }
         .background(XFinderTokens.Settings.contentBackground)
+        .onAppear { syncBuildNotchDrafts() }
         // macOS reports a plug/unplug/rearrange here; redrawing re-reads the list so a new screen is
         // selectable and a departed one shows as disconnected instead of vanishing from the rows.
     }
@@ -261,13 +298,20 @@ struct NotchInterfaceDetailView: View {
                             AppState.shared.navigate(to: .shortcuts)
                         }
                         .buttonStyle(NotchPillButtonStyle(primary: false))
+                    case .appearance:
+                        dashboardCardsSection
+                        appearanceSection
+                    case .profile:
+                        profileSettingsSection
+                    case .github:
+                        githubSettingsSection
+                    case .timer:
+                        timerSettingsSection
+                    case .music:
+                        musicSettingsSection
                     case .display:
                         inlineScaleSection
                         displayTargetSection
-                    case .tabs:
-                        dashboardCardsSection
-                        inlineTabs
-                    case .appearance: appearanceSection
                     case .stocks: stocksWatchlistSection
                         .onAppear { reloadStocksWatchlistForm() }
                     case .revenue: revenueConnectionsSection
@@ -279,10 +323,16 @@ struct NotchInterfaceDetailView: View {
                             if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                                 Text(version).font(.caption).foregroundStyle(.secondary)
                             }
-                            Button(L10n.t("Cài đặt đầy đủ")) {
-                                NotchSurfaceController.shared.openNotchSettings()
+                            HStack(spacing: XFinderTokens.Space.tight) {
+                                Button(L10n.t("Cài đặt đầy đủ")) {
+                                    NotchSurfaceController.shared.openNotchSettings()
+                                }
+                                .buttonStyle(NotchPillButtonStyle(primary: false))
+                                Button(L10n.t("Thoát XFinder")) {
+                                    NSApplication.shared.terminate(nil)
+                                }
+                                .buttonStyle(NotchPillButtonStyle(primary: false))
                             }
-                            .buttonStyle(NotchPillButtonStyle(primary: false))
                         }
                         .padding(.leading, 8)
                     }
@@ -292,10 +342,28 @@ struct NotchInterfaceDetailView: View {
             .id(inlineSection)
         }
         .environment(\.colorScheme, .dark)
+        .onAppear { syncBuildNotchDrafts() }
+        .onChange(of: notchController.model.inlineSettingsInitialSection) { _, newKey in
+            if let newKey, let matched = InlineSection(rawValue: newKey) {
+                inlineSection = matched
+            }
+        }
         .onDisappear {
             draggedTab = nil
             draggedPinnedTab = nil
         }
+    }
+
+    private func syncBuildNotchDrafts() {
+        let c = NotchSurfaceController.shared
+        githubUserDraft = c.model.githubUsername
+        timerDraftTheme = c.model.timerTheme
+        let cfg = c.model.pomodoro.config
+        timerFocusMin = cfg.focusMinutes
+        timerShortMin = cfg.shortBreakMinutes
+        timerLongMin = cfg.longBreakMinutes
+        timerAutoBreaks = cfg.autoStartBreaks
+        timerAutoNextFocus = cfg.autoStartNextFocus
     }
 
     private var inlineScaleSection: some View {
@@ -821,6 +889,304 @@ struct NotchInterfaceDetailView: View {
                                 .strokeBorder(isOn ? emerald.opacity(0.35) : Color.primary.opacity(0.08), lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+    }
+
+    // MARK: - BuildNotch Timer Settings (7 Visual Themes + Durations + Auto-Start)
+
+    private var timerSettingsSection: some View {
+        let controller = NotchSurfaceController.shared
+        let emerald = Color(red: 0.133, green: 0.773, blue: 0.369)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: XFinderTokens.Space.tight), count: 3)
+
+        return SettingsSection(
+            title: L10n.t("Đồng hồ tập trung"),
+            footer: L10n.t("Chọn phong cách hiển thị trong 7 giao diện đồng hồ, tùy chỉnh thời lượng phiên tập trung và tự động chuyển phiên. Kéo thẻ đồng hồ xuống dưới viền Notch để tách thành cửa sổ nổi.")
+        ) {
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.row) {
+                HStack {
+                    Text(L10n.t("Phong cách đồng hồ"))
+                        .font(XFinderTokens.Font.row)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if timerDraftTheme != controller.model.timerTheme {
+                        Button(L10n.t("Áp dụng")) {
+                            controller.setTimerTheme(timerDraftTheme)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+
+                LazyVGrid(columns: columns, spacing: XFinderTokens.Space.tight) {
+                    ForEach(NotchTimerTheme.allCases) { theme in
+                        let selected = (timerDraftTheme == theme)
+                        Button {
+                            timerDraftTheme = theme
+                            controller.setTimerTheme(theme)
+                        } label: {
+                            VStack(spacing: XFinderTokens.Space.tight) {
+                                TimerThemePreviewThumb(theme: theme)
+                                Text(theme.titleKey)
+                                    .font(XFinderTokens.Font.caption)
+                                    .foregroundStyle(selected ? .primary : .secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                    .fill(selected ? emerald.opacity(0.14) : Color.primary.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                    .strokeBorder(selected ? emerald.opacity(0.65) : Color.primary.opacity(0.08), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
+            SettingsDivider()
+
+            HStack(spacing: XFinderTokens.Space.inline) {
+                Text(L10n.t("Thời lượng (phút)"))
+                    .font(XFinderTokens.Font.row)
+                Spacer()
+                Stepper("\(L10n.t("Tập trung")): \(timerFocusMin)", value: $timerFocusMin, in: 5...90)
+                    .font(XFinderTokens.Font.caption)
+                    .onChange(of: timerFocusMin) { commitTimerConfig() }
+                Stepper("\(L10n.t("Nghỉ ngắn")): \(timerShortMin)", value: $timerShortMin, in: 1...30)
+                    .font(XFinderTokens.Font.caption)
+                    .onChange(of: timerShortMin) { commitTimerConfig() }
+                Stepper("\(L10n.t("Nghỉ dài")): \(timerLongMin)", value: $timerLongMin, in: 5...60)
+                    .font(XFinderTokens.Font.caption)
+                    .onChange(of: timerLongMin) { commitTimerConfig() }
+            }
+            .settingsRow()
+
+            SettingsDivider()
+
+            ToggleRow(
+                title: L10n.t("Tự động bắt đầu giờ nghỉ"),
+                subtitle: L10n.t("Khi hết phiên tập trung, tự động đếm ngược phiên nghỉ ngắn hoặc nghỉ dài."),
+                isOn: $timerAutoBreaks
+            )
+            .onChange(of: timerAutoBreaks) { commitTimerConfig() }
+            .settingsRow()
+
+            SettingsDivider()
+
+            ToggleRow(
+                title: L10n.t("Tự động bắt đầu phiên tập trung kế tiếp"),
+                subtitle: L10n.t("Khi hết giờ nghỉ, tự động quay lại đếm ngược phiên tập trung mới."),
+                isOn: $timerAutoNextFocus
+            )
+            .onChange(of: timerAutoNextFocus) { commitTimerConfig() }
+            .settingsRow()
+        }
+    }
+
+    private func commitTimerConfig() {
+        NotchSurfaceController.shared.updatePomodoroConfig(
+            focusMinutes: timerFocusMin,
+            shortBreakMinutes: timerShortMin,
+            longBreakMinutes: timerLongMin,
+            autoStartBreaks: timerAutoBreaks,
+            autoStartNextFocus: timerAutoNextFocus
+        )
+    }
+
+    // MARK: - BuildNotch Music Settings (Top | Middle | Bottom + Show Paused Media)
+
+    private var musicSettingsSection: some View {
+        let controller = NotchSurfaceController.shared
+        return SettingsSection(
+            title: L10n.t("Nhạc & Đang phát"),
+            footer: L10n.t("Chọn vị trí căn lề của thẻ nhạc trên Dashboard và kiểm soát việc hiện thanh nhạc trên viên thuốc thu gọn khi đang tạm dừng.")
+        ) {
+            HStack(spacing: XFinderTokens.Space.inline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("Vị trí thẻ nhạc")).font(XFinderTokens.Font.row)
+                    Text(L10n.t("Neo thanh điều khiển nhạc ở phía trên, giữa hoặc dưới cột thẻ."))
+                        .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { controller.model.musicCardAlignment },
+                    set: { controller.setMusicCardAlignment($0) }
+                )) {
+                    ForEach(NotchMusicCardAlignment.allCases) { pos in
+                        Text(L10n.t(pos.titleKey)).tag(pos)
+                    }
+                }
+                .pickerStyle(.segmented) // segmented-ok: 3 cases
+                .labelsHidden()
+                .frame(width: 210)
+            }
+            .settingsRow()
+
+            SettingsDivider()
+
+            ToggleRow(
+                title: L10n.t("Hiện nhạc đang tạm dừng trên notch thu gọn"),
+                subtitle: L10n.t("Tắt tùy chọn này sẽ chỉ hiện biểu tượng nhạc khi bài hát thực sự đang phát."),
+                isOn: Binding(
+                    get: { controller.model.showPausedMediaInPill },
+                    set: { controller.setShowPausedMediaInPill($0) }
+                )
+            )
+            .settingsRow()
+        }
+    }
+
+    // MARK: - BuildNotch GitHub Settings (Username + Optional Keychain PAT + Connect)
+
+    private var githubSettingsSection: some View {
+        let controller = NotchSurfaceController.shared
+        return SettingsSection(
+            title: "GitHub",
+            footer: L10n.t("Nhập tên người dùng để hiện lịch sử đóng góp công khai (7×18 tuần), hoặc thêm Personal Access Token (lưu trong Keychain) để tính cả đóng góp riêng tư.")
+        ) {
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.row) {
+                TextField(L10n.t("Tên người dùng GitHub (ví dụ: torvalds)"), text: $githubUserDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .font(XFinderTokens.Font.row)
+
+                SecureField(
+                    controller.hasGitHubToken ? L10n.t("Token đã lưu trong Keychain (nhập mới để thay đổi)") : L10n.t("Token (tùy chọn)"),
+                    text: $githubTokenDraft
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(XFinderTokens.Font.row)
+
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Button(L10n.t("Kết nối")) {
+                        controller.connectGitHub(username: githubUserDraft, token: githubTokenDraft.isEmpty ? nil : githubTokenDraft)
+                        githubTokenDraft = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(githubUserDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || controller.model.githubLoading)
+
+                    Button(L10n.t("Tạo token")) {
+                        if let url = URL(string: "https://github.com/settings/tokens/new?description=XFinder%20Notch&scopes=read:user") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    if !controller.model.githubUsername.isEmpty {
+                        Button(L10n.t("Ngắt kết nối")) {
+                            controller.disconnectGitHub()
+                            githubUserDraft = ""
+                            githubTokenDraft = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+
+                if let status = controller.model.githubStatusMessage, !status.isEmpty {
+                    Text(status)
+                        .font(XFinderTokens.Font.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+    }
+
+    // MARK: - BuildNotch Profile Settings (Avatar + Show in Notch + Personal/Programmer Presets)
+
+    private var profileSettingsSection: some View {
+        let controller = NotchSurfaceController.shared
+        return SettingsSection(
+            title: L10n.t("Hồ sơ & Bộ thẻ mẫu"),
+            footer: L10n.t("Tùy biến ảnh đại diện hiển thị trên thanh đầu Notch và thẻ ảnh hồ sơ, hoặc áp dụng nhanh bộ thẻ theo nhu cầu công việc.")
+        ) {
+            HStack(spacing: XFinderTokens.Space.inline) {
+                Group {
+                    if let img = controller.model.profileAvatarImage {
+                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Image(nsImage: NSApp.applicationIconImage).resizable()
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.t("Ảnh đại diện")).font(XFinderTokens.Font.row)
+                    HStack(spacing: XFinderTokens.Space.tight) {
+                        Button(L10n.t("Đổi ảnh…")) {
+                            controller.pickProfileAvatarViaPanel()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        if controller.model.profileAvatarImage != nil {
+                            Button(L10n.t("Xoá ảnh")) {
+                                controller.clearProfileAvatar()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .settingsRow()
+
+            SettingsDivider()
+
+            ToggleRow(
+                title: L10n.t("Hiện ảnh đại diện trên thanh đầu Notch"),
+                subtitle: L10n.t("Hiển thị ảnh đại diện cạnh cụm 5 tab chính khi Notch mở rộng."),
+                isOn: Binding(
+                    get: { controller.model.showAvatarInNotch },
+                    set: { controller.setShowAvatarInNotch($0) }
+                )
+            )
+            .settingsRow()
+
+            SettingsDivider()
+
+            HStack(spacing: XFinderTokens.Space.tight) {
+                ForEach(NotchDashboardPreset.allCases) { preset in
+                    Button {
+                        controller.applyDashboardPreset(preset)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.t(preset.titleKey))
+                                .font(XFinderTokens.Font.row)
+                                .foregroundStyle(.primary)
+                            Text(L10n.t(preset.subtitleKey))
+                                .font(XFinderTokens.Font.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .fill(Color.primary.opacity(0.05))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                        )
                     }
                     .buttonStyle(.plain)
                 }

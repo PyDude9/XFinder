@@ -253,4 +253,58 @@ final class NotchHomeRulesTests: XCTestCase {
             XCTAssertNotNil(store.entries[preset.subtitleKey], "Missing L10n entry for preset subtitle: \(preset.subtitleKey)")
         }
     }
+
+    func testDevToolsJSONAndBase64Rules() throws {
+        let pretty = try NotchDevToolsRules.formatJSON(#"{"b":1,"a":[2,3]}"#).get()
+        XCTAssertTrue(pretty.contains("\n"))
+        let minified = try NotchDevToolsRules.minifyJSON(pretty).get()
+        XCTAssertEqual(minified, #"{"a":[2,3],"b":1}"#)
+        XCTAssertEqual(NotchDevToolsRules.formatJSON("{bad"), .failure(.invalidJSON))
+
+        let encoded = NotchDevToolsRules.encodeBase64("XFinder Notch 🚀")
+        XCTAssertEqual(try NotchDevToolsRules.decodeBase64(encoded).get(), "XFinder Notch 🚀")
+        XCTAssertEqual(NotchDevToolsRules.decodeBase64("%%%not-b64%%%"), .failure(.invalidBase64))
+    }
+
+    func testGitHubContributionsHTMLAndGraphQLParsing() throws {
+        let html = """
+        <h2>41 contributions in the last year</h2>
+        <table>
+          <td data-date="2026-11-01" data-level="0"></td>
+          <td data-date="2026-11-02" data-level="2"></td>
+          <td data-date="2026-11-03" data-level="4"></td>
+        </table>
+        """
+        let snap = try XCTUnwrap(NotchGitHubRules.parseContributionsHTML(html, username: "torvalds"))
+        XCTAssertEqual(snap.username, "torvalds")
+        XCTAssertEqual(snap.totalContributions, 41)
+        XCTAssertEqual(snap.weeks.first?.count, 3)
+        XCTAssertEqual(snap.weeks.first?[2].level, 4)
+
+        let gql = Data("""
+        {"data":{"user":{"avatarUrl":"https://avatars.githubusercontent.com/u/1","contributionsCollection":{"contributionCalendar":{"totalContributions":12,"weeks":[{"contributionDays":[{"date":"2026-11-01","contributionCount":3,"contributionLevel":"SECOND_QUARTILE"},{"date":"2026-11-02","contributionCount":9,"contributionLevel":"FOURTH_QUARTILE"}]}]}}}}}
+        """.utf8)
+        let gqlSnap = try XCTUnwrap(NotchGitHubRules.parseGraphQLContributions(gql, username: "torvalds"))
+        XCTAssertEqual(gqlSnap.totalContributions, 12)
+        XCTAssertEqual(gqlSnap.weeks.first?.map(\.level), [2, 4])
+    }
+
+    func testTimerThemeAndAutoStartConfigRules() {
+        XCTAssertEqual(NotchTimerTheme.allCases.count, 7)
+        XCTAssertEqual(NotchTimerTheme.parse("focusTerminal"), .focusTerminal)
+        XCTAssertEqual(NotchTimerTheme.parse("unknown"), .clean)
+
+        let now = Date(timeIntervalSince1970: 10_000)
+        let cfg = NotchPomodoro.Config(focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, autoStartBreaks: true, autoStartNextFocus: false)
+        let pomo = NotchPomodoro(config: cfg).started(at: now)
+        let afterFocus = pomo.advancedAfterCompletion(autoStartAt: now.addingTimeInterval(25 * 60))
+        XCTAssertEqual(afterFocus.completed, .focus)
+        XCTAssertEqual(afterFocus.state.phase, .shortBreak)
+        XCTAssertTrue(afterFocus.state.isRunning, "autoStartBreaks=true starts the break automatically")
+
+        let afterBreak = afterFocus.state.advancedAfterCompletion(autoStartAt: now.addingTimeInterval(30 * 60))
+        XCTAssertEqual(afterBreak.completed, .shortBreak)
+        XCTAssertEqual(afterBreak.state.phase, .focus)
+        XCTAssertFalse(afterBreak.state.isRunning, "autoStartNextFocus=false keeps focus ready/idle")
+    }
 }

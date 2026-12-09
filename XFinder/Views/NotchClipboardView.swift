@@ -306,6 +306,12 @@ struct NotchClipboardView: View {
                 statusPill(maxBannerWidth: (searchPlacement.isContentRow && searchOpen) ? 196 : 380)
             }
             if !locked {
+                Text("⌘⇧V")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.133, green: 0.773, blue: 0.369))
+                    .padding(.horizontal, 6)
+                    .frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: 0.133, green: 0.773, blue: 0.369).opacity(0.12)))
                 roundButton("rectangle.stack", help: L10n.t("Mở Thư viện Clipboard")) { NotchSurfaceController.shared.openLibrary() }
                 sortMenu
             }
@@ -346,16 +352,16 @@ struct NotchClipboardView: View {
                 if let label { Text(label).font(.system(size: 11, weight: on ? .semibold : .medium)) }
                 if let count { Text(count.formatted()).font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(on ? 0.78 : 0.65) }
             }
-            .foregroundColor(on ? .white : .white.opacity(0.68))
-            .padding(.horizontal, label == nil ? 7 : 8)
-            .frame(height: 22)
+            .foregroundColor(on ? .black : .white.opacity(0.68))
+            .padding(.horizontal, label == nil ? 7 : 9)
+            .frame(height: 24)
             .background(
-                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
-                    .fill(on ? Color.white.opacity(0.18) : N.capsule)
+                Capsule()
+                    .fill(on ? Color.white : N.capsule)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
-                    .strokeBorder(on ? Color.white.opacity(0.20) : Color.clear, lineWidth: 0.75)
+                Capsule()
+                    .strokeBorder(on ? Color.white.opacity(0.35) : Color.white.opacity(0.08), lineWidth: 0.75)
             )
         }
         .buttonStyle(.plain)

@@ -1081,6 +1081,10 @@
       "en": "AI LLM (OpenAI / DeepSeek / Custom)",
       "scope": "sentence"
     },
+    "AI cục bộ": {
+      "en": "Local AI",
+      "scope": "sentence"
+    },
     "AI hiểu": {
       "en": "AI understood",
       "scope": "sentence"
@@ -1333,6 +1337,10 @@
       "en": "Bug",
       "scope": "sentence"
     },
+    "Báo lỗi & kiểm tra": {
+      "en": "Report & diagnostics",
+      "scope": "sentence"
+    },
     "Báo lỗi / góp ý": {
       "en": "Report a bug / feedback",
       "scope": "sentence"
@@ -1491,6 +1499,10 @@
     },
     "Bản nháp chỉ được giữ vĩnh viễn khi bấm Lưu prompt. Làm sạch lời nói xử lý văn bản, không tự bật micro.": {
       "en": "Drafts are only persisted when you click Save prompt. Dictation cleanup processes text and does not turn on the microphone.",
+      "scope": "sentence"
+    },
+    "Bản nháp cục bộ": {
+      "en": "Local scratchpad",
       "scope": "sentence"
     },
     "Bản này chưa có máy chủ nhận nên chưa gửi gì.": {
@@ -1711,6 +1723,10 @@
     },
     "Bấm để mở khoá (Touch ID)": {
       "en": "Click to unlock (Touch ID)",
+      "scope": "sentence"
+    },
+    "Bấm để xem dự báo": {
+      "en": "Click for forecast",
       "scope": "sentence"
     },
     "Bấm “Ghi chú mới” để tạo ghi chú đầu tiên.": {
@@ -2597,6 +2613,10 @@
       "en": "Regular",
       "scope": "sentence"
     },
+    "Chuỗi Base64 không hợp lệ": {
+      "en": "Invalid Base64 string",
+      "scope": "sentence"
+    },
     "Chuỗi vừa dán không giống một khoá API.": {
       "en": "That does not look like an API key.",
       "scope": "sentence"
@@ -3405,6 +3425,10 @@
       "en": "Runs in an isolated temporary folder and cleans up immediately on finish without touching personal files.",
       "scope": "sentence"
     },
+    "Chạy tự động hoá": {
+      "en": "Run automations",
+      "scope": "sentence"
+    },
     "Chạy đo tốc độ": {
       "en": "Run Speed Test",
       "scope": "sentence"
@@ -3809,6 +3833,10 @@
       "en": "Choose a file to create a link for devices on the same Wi-Fi network.",
       "scope": "sentence"
     },
+    "Chọn hình nền…": {
+      "en": "Choose wallpaper…",
+      "scope": "sentence"
+    },
     "Chọn lời nói của bạn biến thành dạng văn bản nào.": {
       "en": "Choose what your speech turns into.",
       "scope": "sentence"
@@ -3873,12 +3901,20 @@
       "en": "Choose source",
       "scope": "sentence"
     },
+    "Chọn nhanh biểu tượng": {
+      "en": "Quick emoji picker",
+      "scope": "sentence"
+    },
     "Chọn nhanh thời gian": {
       "en": "Quick duration",
       "scope": "sentence"
     },
     "Chọn nhiều": {
       "en": "Select multiple",
+      "scope": "sentence"
+    },
+    "Chọn nhà cung cấp AI muốn theo dõi": {
+      "en": "Choose AI providers to track",
       "scope": "sentence"
     },
     "Chọn nơi lưu tệp cài đặt.": {
@@ -3891,6 +3927,10 @@
     },
     "Chọn nơi xử lý văn bản. Chế độ “Chép nguyên văn” không cần mục này.": {
       "en": "Choose where the text is processed. The “As dictated” mode does not need this.",
+      "scope": "sentence"
+    },
+    "Chọn phong cách hiển thị trong 7 giao diện đồng hồ, tùy chỉnh thời lượng phiên tập trung và tự động chuyển phiên. Kéo thẻ đồng hồ xuống dưới viền Notch để tách thành cửa sổ nổi.": {
+      "en": "Pick from 7 timer styles, adjust session durations, and enable automatic transitions. Drag the timer card below the notch to detach it into a floating window.",
       "scope": "sentence"
     },
     "Chọn phím theo thói quen — ví dụ ⌘Space hoặc ⌥Space. Nếu chọn ⌘Space, hãy tắt ⌘Space của Spotlight trong Cài đặt → Bàn phím → Phím tắt để tránh mở cả hai cùng lúc.": {
@@ -4003,6 +4043,10 @@
     },
     "Chọn văn bản thông minh": {
       "en": "Smart Selection",
+      "scope": "sentence"
+    },
+    "Chọn vị trí căn lề của thẻ nhạc trên Dashboard và kiểm soát việc hiện thanh nhạc trên viên thuốc thu gọn khi đang tạm dừng.": {
+      "en": "Choose vertical alignment for the music card on the Dashboard and control whether paused media appears in the collapsed notch.",
       "scope": "sentence"
     },
     "Chọn ít nhất hai ký tự để dịch.": {
@@ -4291,6 +4335,10 @@
     },
     "Cuộn chuột mượt": {
       "en": "Smooth mouse scrolling",
+      "scope": "sentence"
+    },
+    "Cuộn chữ sát camera": {
+      "en": "Scroll script near camera",
       "scope": "sentence"
     },
     "Cuộn ngang": {
@@ -4685,6 +4733,10 @@
       "en": "PDF Tools",
       "scope": "sentence"
     },
+    "Công cụ lập trình": {
+      "en": "Developer tools",
+      "scope": "sentence"
+    },
     "Công cụ nén của macOS báo lỗi.": {
       "en": "The macOS archive tool reported an error.",
       "scope": "sentence"
@@ -4728,6 +4780,10 @@
     "Cũ nhất": {
       "en": "Oldest",
       "scope": "sentence"
+    },
+    "Cạn sau ": {
+      "en": "Empty in ",
+      "scope": "fragment"
     },
     "Cạnh con trỏ": {
       "en": "Beside the caret",
@@ -5441,6 +5497,10 @@
       "en": "Paste next",
       "scope": "sentence"
     },
+    "Dán tức thì": {
+      "en": "Instant paste",
+      "scope": "sentence"
+    },
     "Dán và di chuyển": {
       "en": "Move Item Here",
       "scope": "sentence"
@@ -5869,6 +5929,10 @@
       "en": "12-hour forecast",
       "scope": "sentence"
     },
+    "Dự án": {
+      "en": "Projects",
+      "scope": "sentence"
+    },
     "Dựng lại": {
       "en": "Rebuild",
       "scope": "sentence"
@@ -6081,6 +6145,10 @@
       "en": "Pin a project folder",
       "scope": "sentence"
     },
+    "Ghim thư mục làm việc để mở nhanh bằng 1 cú bấm.": {
+      "en": "Pin project folders for one-click access.",
+      "scope": "sentence"
+    },
     "Ghim vào": {
       "en": "Pin in",
       "scope": "fragment"
@@ -6161,6 +6229,10 @@
       "en": "Extract ",
       "scope": "fragment"
     },
+    "Giải mã": {
+      "en": "Decode",
+      "scope": "sentence"
+    },
     "Giải mã Base64": {
       "en": "Decode Base64",
       "scope": "sentence"
@@ -6217,6 +6289,10 @@
       "en": "Voice",
       "scope": "sentence"
     },
+    "Giới hạn 5 giờ": {
+      "en": "5-hour limit",
+      "scope": "sentence"
+    },
     "Giới hạn lịch sử": {
       "en": "History limit",
       "scope": "sentence"
@@ -6227,6 +6303,10 @@
     },
     "Giới hạn trên macOS 27": {
       "en": "Limits on macOS 27",
+      "scope": "sentence"
+    },
+    "Giới hạn tuần": {
+      "en": "Weekly limit",
       "scope": "sentence"
     },
     "Giới hạn tốc độ": {
@@ -6417,6 +6497,10 @@
       "en": "Hold ⌘Q to quit, and quit listed apps when you close their last window.",
       "scope": "sentence"
     },
+    "Giữa": {
+      "en": "Middle",
+      "scope": "sentence"
+    },
     "Giữa màn hình": {
       "en": "Center of screen",
       "scope": "sentence"
@@ -6555,6 +6639,10 @@
     },
     "Gắn cửa sổ đang dùng vào bố cục này": {
       "en": "Snap the active window to this layout",
+      "scope": "sentence"
+    },
+    "Gắn lại vào Notch": {
+      "en": "Dock back into Notch",
       "scope": "sentence"
     },
     "Gọi hoặc thu gọn Dynamic Island từ mọi ứng dụng — không tự đóng khi con trỏ ở ngoài notch.": {
@@ -6697,6 +6785,10 @@
       "en": "Send prompt to on-device model",
       "scope": "sentence"
     },
+    "Gửi nhanh nội dung": {
+      "en": "Send quick message",
+      "scope": "sentence"
+    },
     "Gửi qua OpenCode": {
       "en": "Send via OpenCode",
       "scope": "sentence"
@@ -6827,6 +6919,10 @@
     },
     "Hiển thị và quyền riêng tư": {
       "en": "Display and privacy",
+      "scope": "sentence"
+    },
+    "Hiển thị ảnh đại diện cạnh cụm 5 tab chính khi Notch mở rộng.": {
+      "en": "Show profile photo next to the 5 primary tabs in the expanded notch.",
       "scope": "sentence"
     },
     "Hiểu câu tự nhiên và tự tạo câu truy vấn Spotlight — 100% trên máy": {
@@ -6973,6 +7069,10 @@
       "en": "Show group in sidebar",
       "scope": "sentence"
     },
+    "Hiện nhạc đang tạm dừng trên notch thu gọn": {
+      "en": "Show paused media in collapsed notch",
+      "scope": "sentence"
+    },
     "Hiện nút Học sử dụng": {
       "en": "Show Learn button",
       "scope": "sentence"
@@ -7089,6 +7189,10 @@
       "en": "Show full path in title",
       "scope": "sentence"
     },
+    "Hiện ảnh đại diện trên thanh đầu Notch": {
+      "en": "Display photo inside the notch",
+      "scope": "sentence"
+    },
     "Hiệu năng": {
       "en": "Performance",
       "scope": "sentence"
@@ -7189,6 +7293,10 @@
       "en": "Activities",
       "scope": "sentence"
     },
+    "Hoạt động GitHub": {
+      "en": "GitHub activity",
+      "scope": "sentence"
+    },
     "Hoạt động gần nhất": {
       "en": "Most recent activity",
       "scope": "sentence"
@@ -7277,6 +7385,10 @@
       "en": "Shape",
       "scope": "sentence"
     },
+    "Hình nền": {
+      "en": "Wallpaper",
+      "scope": "sentence"
+    },
     "Hình ảnh": {
       "en": "Images",
       "scope": "sentence"
@@ -7335,6 +7447,10 @@
     },
     "Hạn mức": {
       "en": "Quota",
+      "scope": "sentence"
+    },
+    "Hạn mức & Token": {
+      "en": "Quota & Tokens",
       "scope": "sentence"
     },
     "Hạn mức & Token AI": {
@@ -7465,6 +7581,14 @@
       "en": "Ask for confirmation before emptying the macOS Trash",
       "scope": "sentence"
     },
+    "Hồ sơ": {
+      "en": "Profile",
+      "scope": "sentence"
+    },
+    "Hồ sơ & Bộ thẻ mẫu": {
+      "en": "Profile & Presets",
+      "scope": "sentence"
+    },
     "Hồ sơ phím tắt": {
       "en": "Shortcut profile",
       "scope": "sentence"
@@ -7549,6 +7673,10 @@
       "en": "Pretty JSON (sorts keys)",
       "scope": "sentence"
     },
+    "JSON không hợp lệ": {
+      "en": "Invalid JSON",
+      "scope": "sentence"
+    },
     "JSON một dòng": {
       "en": "Minified JSON",
       "scope": "sentence"
@@ -7605,6 +7733,10 @@
       "en": "Drop tray…",
       "scope": "sentence"
     },
+    "Khay trống": {
+      "en": "Tray empty",
+      "scope": "sentence"
+    },
     "Khay trống — bấm để chọn tệp gửi qua AirDrop": {
       "en": "Shelf empty — click to pick files for AirDrop",
       "scope": "sentence"
@@ -7659,6 +7791,14 @@
     },
     "Khi giải nén: gộp vào thư mục có sẵn, thay file trùng tên. Nếu giải nén lỗi, thư mục đích không bị đụng tới. Khi nén: tệp nén cũ không bao giờ bị ghi thêm, bản mới được giữ cả hai.": {
       "en": "When extracting: merge into the existing folder, replacing same-named files. If extraction fails, the destination is left untouched. When compressing: an existing archive is never appended to; the new one is kept alongside.",
+      "scope": "sentence"
+    },
+    "Khi hết giờ nghỉ, tự động quay lại đếm ngược phiên tập trung mới.": {
+      "en": "Automatically start the next focus session when a break finishes.",
+      "scope": "sentence"
+    },
+    "Khi hết phiên tập trung, tự động đếm ngược phiên nghỉ ngắn hoặc nghỉ dài.": {
+      "en": "Automatically start a break when a focus session finishes.",
       "scope": "sentence"
     },
     "Khi màn hình đã xếp lát, cửa sổ mới mở sẽ tự chia vào ô đang chọn.": {
@@ -8609,6 +8749,10 @@
       "en": "The image settings could not be applied: ",
       "scope": "fragment"
     },
+    "Không thể đặt hình nền.": {
+      "en": "Could not set desktop wallpaper.",
+      "scope": "sentence"
+    },
     "Không thể đọc tệp dữ liệu thời lượng.": {
       "en": "Could not read the usage data file.",
       "scope": "sentence"
@@ -8775,6 +8919,10 @@
     },
     "Không tạo được yêu cầu giữ thức khi đóng nắp từ macOS.": {
       "en": "Could not acquire the closed-display wake assertion from macOS.",
+      "scope": "sentence"
+    },
+    "Không tải được dữ liệu GitHub — kiểm tra tên người dùng hoặc mạng.": {
+      "en": "Could not load GitHub data — check username or connection.",
       "scope": "sentence"
     },
     "Không tải được thời tiết": {
@@ -9129,6 +9277,10 @@
       "en": "Quick check",
       "scope": "sentence"
     },
+    "Kiểm tra nhanh camera": {
+      "en": "Quick camera check",
+      "scope": "sentence"
+    },
     "Kiểm tra nội dung thất bại — giữ nguyên thư mục gốc để an toàn.": {
       "en": "Content verification failed — original folder kept for safety.",
       "scope": "sentence"
@@ -9379,6 +9531,10 @@
     },
     "Kết nối Doanh thu bán app (chỉ đọc)": {
       "en": "App Revenue connections (read-only)",
+      "scope": "sentence"
+    },
+    "Kết nối GitHub": {
+      "en": "Connect GitHub",
       "scope": "sentence"
     },
     "Kết nối Google Analytics 4 (chỉ đọc)": {
@@ -9887,6 +10043,10 @@
     },
     "Lượt bấm giờ": {
       "en": "Stopwatch laps",
+      "scope": "sentence"
+    },
+    "Lượt truy cập trực tuyến": {
+      "en": "Live site traffic",
       "scope": "sentence"
     },
     "Lượt xem": {
@@ -10457,12 +10617,20 @@
       "en": "Pairing code expired after 5 minutes — generate a new one.",
       "scope": "sentence"
     },
+    "Mã hoá": {
+      "en": "Encode",
+      "scope": "sentence"
+    },
     "Mã hoá Base64": {
       "en": "Encode Base64",
       "scope": "sentence"
     },
     "Mã hoá URL": {
       "en": "URL-encode",
+      "scope": "sentence"
+    },
+    "Mã hoá UTF-8 Base64": {
+      "en": "Encoded as UTF-8 Base64",
       "scope": "sentence"
     },
     "Mã hóa": {
@@ -10591,6 +10759,10 @@
     },
     "Mưa · Quán cà phê · Sóng": {
       "en": "Rain · Cafe · Waves",
+      "scope": "sentence"
+    },
+    "Mưa · Quán cà phê · Trắng": {
+      "en": "Rain · Cafe · White noise",
       "scope": "sentence"
     },
     "Mưa: ": {
@@ -10985,6 +11157,10 @@
       "en": "Toggle Dynamic Island (Notch)",
       "scope": "sentence"
     },
+    "Mở Antigravity trên máy để tự động đồng bộ hạn mức trực tiếp (Pulse RPC), hoặc bật statusLine trong Cài đặt.": {
+      "en": "Run Antigravity locally to sync live quota via Pulse RPC, or enable statusLine in Settings.",
+      "scope": "sentence"
+    },
     "Mở Apple Stocks": {
       "en": "Open Apple Stocks",
       "scope": "sentence"
@@ -11345,6 +11521,14 @@
       "en": "Quick Open",
       "scope": "sentence"
     },
+    "Mở nhanh bằng 1 chạm": {
+      "en": "One-click bookmarks",
+      "scope": "sentence"
+    },
+    "Mở nhanh ghi chú": {
+      "en": "Open quick notes",
+      "scope": "sentence"
+    },
     "Mở nhanh trang đã lưu": {
       "en": "Open saved quick links",
       "scope": "sentence"
@@ -11619,6 +11803,10 @@
     },
     "Native Visibility Engine (Assessment Mode)": {
       "en": "Native Visibility Engine (Assessment Mode)",
+      "scope": "sentence"
+    },
+    "Neo thanh điều khiển nhạc ở phía trên, giữa hoặc dưới cột thẻ.": {
+      "en": "Anchor the music controls at the top, middle, or bottom of its card column.",
       "scope": "sentence"
     },
     "Neo ở mép trên, không che tài liệu.": {
@@ -11953,6 +12141,14 @@
       "en": "Like Finder's “Keep folders on top” option.",
       "scope": "sentence"
     },
+    "Nhạc": {
+      "en": "Music",
+      "scope": "sentence"
+    },
+    "Nhạc & Đang phát": {
+      "en": "Music & Now Playing",
+      "scope": "sentence"
+    },
     "Nhạc, lịch, ghi chú, thời tiết & tiện ích hằng ngày": {
       "en": "Music, calendar, notes, weather & daily tools",
       "scope": "sentence"
@@ -12105,6 +12301,14 @@
       "en": "Re-enter password",
       "scope": "sentence"
     },
+    "Nhập lệnh zsh bên dưới và nhấn Enter": {
+      "en": "Type a zsh command below and press Return",
+      "scope": "sentence"
+    },
+    "Nhập lệnh…": {
+      "en": "Enter command…",
+      "scope": "sentence"
+    },
     "Nhập mã cổ phiếu hoặc chỉ số để thêm": {
       "en": "Enter a stock ticker or index to add",
       "scope": "sentence"
@@ -12137,6 +12341,10 @@
       "en": "Type a short message for the Island…",
       "scope": "sentence"
     },
+    "Nhập tên người dùng để hiện lịch sử đóng góp công khai (7×18 tuần), hoặc thêm Personal Access Token (lưu trong Keychain) để tính cả đóng góp riêng tư.": {
+      "en": "Enter your username to show public commits (7×18 weeks), or add a Personal Access Token (stored in Keychain) to include private contributions.",
+      "scope": "sentence"
+    },
     "Nhập tên thành phố...": {
       "en": "Enter city name...",
       "scope": "sentence"
@@ -12163,6 +12371,10 @@
     },
     "Nhắc việc": {
       "en": "Reminders",
+      "scope": "sentence"
+    },
+    "Nhắc việc Apple": {
+      "en": "Apple Reminders",
       "scope": "sentence"
     },
     "Nhắc việc cần macOS 14 trở lên.": {
@@ -12287,6 +12499,10 @@
     },
     "Nén & Sắp xếp": {
       "en": "Compress & Sort",
+      "scope": "sentence"
+    },
+    "Nén 1 dòng": {
+      "en": "Minify",
       "scope": "sentence"
     },
     "Nén ZIP": {
@@ -12784,6 +13000,10 @@
     "Phiên: ": {
       "en": "Sessions: ",
       "scope": "fragment"
+    },
+    "Phong cách đồng hồ": {
+      "en": "Timer style",
+      "scope": "sentence"
     },
     "Phát": {
       "en": "Play",
@@ -13745,6 +13965,10 @@
       "en": "Coming up",
       "scope": "sentence"
     },
+    "SẴN SÀNG": {
+      "en": "READY",
+      "scope": "sentence"
+    },
     "Sẵn sàng": {
       "en": "Ready",
       "scope": "sentence"
@@ -14117,6 +14341,10 @@
       "en": "System Monitor",
       "scope": "sentence"
     },
+    "Theo dõi mã cổ phiếu": {
+      "en": "Track market tickers",
+      "scope": "sentence"
+    },
     "Theo dõi phiên OpenCode": {
       "en": "Follow OpenCode sessions",
       "scope": "sentence"
@@ -14373,6 +14601,10 @@
       "en": "Add Text",
       "scope": "sentence"
     },
+    "Thêm dự án": {
+      "en": "Add project",
+      "scope": "sentence"
+    },
     "Thêm hậu tố": {
       "en": "Add suffix",
       "scope": "sentence"
@@ -14475,6 +14707,10 @@
     },
     "Thêm tập tin…": {
       "en": "Add files…",
+      "scope": "sentence"
+    },
+    "Thêm tệp": {
+      "en": "Add files",
       "scope": "sentence"
     },
     "Thêm tệp…": {
@@ -14777,8 +15013,16 @@
       "en": "Drop files here",
       "scope": "sentence"
     },
+    "Thả tệp để giữ tạm": {
+      "en": "Drop files to hold",
+      "scope": "sentence"
+    },
     "Thả vào tai thỏ": {
       "en": "Drop onto the notch",
+      "scope": "sentence"
+    },
+    "Thả ảnh để chuyển đổi": {
+      "en": "Drop images to convert",
       "scope": "sentence"
     },
     "Thấp": {
@@ -14795,6 +15039,14 @@
     },
     "Thẻ": {
       "en": "Tag",
+      "scope": "sentence"
+    },
+    "Thẻ & Giao diện": {
+      "en": "Appearance",
+      "scope": "sentence"
+    },
+    "Thẻ Dashboard": {
+      "en": "Dashboard cards",
       "scope": "sentence"
     },
     "Thẻ gần đây": {
@@ -14817,6 +15069,14 @@
       "en": "Tags…",
       "scope": "sentence"
     },
+    "Thị trường": {
+      "en": "Markets",
+      "scope": "sentence"
+    },
+    "Thống kê hôm nay": {
+      "en": "Today overview",
+      "scope": "sentence"
+    },
     "Thời gian": {
       "en": "Time",
       "scope": "sentence"
@@ -14827,6 +15087,10 @@
     },
     "Thời gian dàn một nấc ra thành chuyển động — cao hơn là trôi lâu hơn.": {
       "en": "How long one notch is spread over — higher glides longer.",
+      "scope": "sentence"
+    },
+    "Thời gian dùng": {
+      "en": "App usage",
       "scope": "sentence"
     },
     "Thời gian dùng ứng dụng": {
@@ -14855,6 +15119,10 @@
     },
     "Thời lượng": {
       "en": "Duration",
+      "scope": "sentence"
+    },
+    "Thời lượng (phút)": {
+      "en": "Durations (min)",
       "scope": "sentence"
     },
     "Thời lượng TB": {
@@ -15117,6 +15385,10 @@
       "en": "Tokens",
       "scope": "sentence"
     },
+    "Token (tùy chọn)": {
+      "en": "Token (optional)",
+      "scope": "sentence"
+    },
     "Token Admin API chỉ đọc": {
       "en": "Read-only Admin API token",
       "scope": "sentence"
@@ -15127,6 +15399,10 @@
     },
     "Token vào": {
       "en": "Input tokens",
+      "scope": "sentence"
+    },
+    "Token đã lưu trong Keychain (nhập mới để thay đổi)": {
+      "en": "Token saved in Keychain (enter new to replace)",
       "scope": "sentence"
     },
     "Token được đọc từ nhật ký phiên trên máy. Hạn mức tài khoản Antigravity đến từ statusLine của CLI.": {
@@ -15365,6 +15641,10 @@
       "en": "Local AI Chat",
       "scope": "sentence"
     },
+    "Trò chuyện nhanh ngoại tuyến": {
+      "en": "Offline local chat",
+      "scope": "sentence"
+    },
     "Trùng khớp": {
       "en": "They match",
       "scope": "sentence"
@@ -15451,6 +15731,10 @@
     },
     "Trống": {
       "en": "Empty",
+      "scope": "sentence"
+    },
+    "Trống lịch": {
+      "en": "No upcoming events",
       "scope": "sentence"
     },
     "Trời quang": {
@@ -15581,6 +15865,10 @@
       "en": "Background compress & extract",
       "scope": "sentence"
     },
+    "Tách đồng hồ thành cửa sổ nổi": {
+      "en": "Detach timer into floating window",
+      "scope": "sentence"
+    },
     "Tên": {
       "en": "Name",
       "scope": "sentence"
@@ -15617,6 +15905,10 @@
       "en": "Names beginning with a dot are hidden.",
       "scope": "sentence"
     },
+    "Tên dự án": {
+      "en": "Project name",
+      "scope": "sentence"
+    },
     "Tên hiển thị": {
       "en": "Display name",
       "scope": "sentence"
@@ -15647,6 +15939,10 @@
     },
     "Tên miền cửa hàng (*.myshopify.com)": {
       "en": "Store domain (*.myshopify.com)",
+      "scope": "sentence"
+    },
+    "Tên người dùng GitHub (ví dụ: torvalds)": {
+      "en": "GitHub username (e.g. torvalds)",
       "scope": "sentence"
     },
     "Tên nhóm": {
@@ -15905,6 +16201,10 @@
       "en": "Custom",
       "scope": "sentence"
     },
+    "Tùy biến ảnh đại diện hiển thị trên thanh đầu Notch và thẻ ảnh hồ sơ, hoặc áp dụng nhanh bộ thẻ theo nhu cầu công việc.": {
+      "en": "Customize the avatar shown in the Notch header and Profile card, or apply a preset layout for your workflow.",
+      "scope": "sentence"
+    },
     "Tùy chỉnh phím tắt và cách hoạt động của bàn phím trong Finder.": {
       "en": "Customize Finder's keyboard shortcuts and behavior.",
       "scope": "sentence"
@@ -15947,6 +16247,10 @@
     },
     "Tương thích media": {
       "en": "Media Compatibility",
+      "scope": "sentence"
+    },
+    "TẠM DỪNG": {
+      "en": "PAUSED",
       "scope": "sentence"
     },
     "Tạm dừng": {
@@ -16075,6 +16379,10 @@
     },
     "Tạo thẻ Anki": {
       "en": "Anki card generator",
+      "scope": "sentence"
+    },
+    "Tạo token": {
+      "en": "Create token",
       "scope": "sentence"
     },
     "Tạo vault mã hóa": {
@@ -16339,6 +16647,10 @@
     },
     "Tắt tiếng": {
       "en": "Mute",
+      "scope": "sentence"
+    },
+    "Tắt tùy chọn này sẽ chỉ hiện biểu tượng nhạc khi bài hát thực sự đang phát.": {
+      "en": "Turn off to only show the music pill while media is actively playing.",
       "scope": "sentence"
     },
     "Tắt tăng tốc con trỏ chuột": {
@@ -16645,6 +16957,14 @@
       "en": "Automatic",
       "scope": "sentence"
     },
+    "Tự động bắt đầu giờ nghỉ": {
+      "en": "Auto-start breaks",
+      "scope": "sentence"
+    },
+    "Tự động bắt đầu phiên tập trung kế tiếp": {
+      "en": "Auto-start the next focus session",
+      "scope": "sentence"
+    },
     "Tự động dán sau khi chọn": {
       "en": "Auto-paste after selection",
       "scope": "sentence"
@@ -16745,8 +17065,16 @@
       "en": "Title Case",
       "scope": "sentence"
     },
+    "Viết ghi chú hoặc kế hoạch hôm nay…": {
+      "en": "Write a note or plan…",
+      "scope": "sentence"
+    },
     "Viết nhanh ghi chú tạm ngay trên Dynamic Island": {
       "en": "Jot down a quick scratchpad note on Dynamic Island",
+      "scope": "sentence"
+    },
+    "Viết nhanh đoạn mã hoặc ghi chú tại đây…": {
+      "en": "Draft code or notes here…",
       "scope": "sentence"
     },
     "Viết ý kiến hoặc mô tả lỗi…": {
@@ -16767,6 +17095,10 @@
     },
     "Việc cần làm": {
       "en": "To-Do",
+      "scope": "sentence"
+    },
+    "Việc mới": {
+      "en": "New task",
       "scope": "sentence"
     },
     "Việc mới…": {
@@ -16851,6 +17183,10 @@
     },
     "Vùng chọn quá dài để dịch tại chỗ (tối đa 5 000 ký tự).": {
       "en": "The selection is too long to translate in place (5,000 characters at most).",
+      "scope": "sentence"
+    },
+    "Vùng chọn · Cửa sổ · OCR": {
+      "en": "Area · Window · OCR",
       "scope": "sentence"
     },
     "Vùng cắt — chiều cao": {
@@ -16939,6 +17275,10 @@
     },
     "Vị trí khay": {
       "en": "Tray position",
+      "scope": "sentence"
+    },
+    "Vị trí thẻ nhạc": {
+      "en": "Music card position",
       "scope": "sentence"
     },
     "Vị trí tự kéo": {
@@ -17211,6 +17551,10 @@
     },
     "Xem chi tiết": {
       "en": "View details",
+      "scope": "sentence"
+    },
+    "Xem chi tiết hạn mức": {
+      "en": "View quota breakdown",
       "scope": "sentence"
     },
     "Xem các workspace đã lưu…": {
@@ -17548,6 +17892,10 @@
     "Xoá workspace “": {
       "en": "Delete the workspace “",
       "scope": "fragment"
+    },
+    "Xoá ảnh": {
+      "en": "Remove photo",
+      "scope": "sentence"
     },
     "Xoá ảnh chụp sau": {
       "en": "Delete captures after",
@@ -17906,6 +18254,10 @@
       "en": "aka ",
       "scope": "fragment"
     },
+    "còn lại": {
+      "en": "left",
+      "scope": "sentence"
+    },
     "còn trống ": {
       "en": "free ",
       "scope": "fragment"
@@ -17964,6 +18316,10 @@
     },
     "hoặc": {
       "en": "or",
+      "scope": "sentence"
+    },
+    "hạn mức": {
+      "en": "usage",
       "scope": "sentence"
     },
     "iCloud Drive": {
@@ -18038,6 +18394,10 @@
       "en": "pull down",
       "scope": "fragment"
     },
+    "liên kết": {
+      "en": "links",
+      "scope": "sentence"
+    },
     "loại: PDF": {
       "en": "kind: PDF",
       "scope": "sentence"
@@ -18081,6 +18441,14 @@
     "lúc ": {
       "en": "at ",
       "scope": "fragment"
+    },
+    "lượt": {
+      "en": "turns",
+      "scope": "sentence"
+    },
+    "lời nhắc": {
+      "en": "reminders",
+      "scope": "sentence"
     },
     "macOS 15 trở lên, ngay trên máy": {
       "en": "macOS 15 or later, on device",
@@ -18230,6 +18598,10 @@
       "en": "qlmanage reported an error — close any open Quick Look window and try again.",
       "scope": "sentence"
     },
+    "ra": {
+      "en": "out",
+      "scope": "sentence"
+    },
     "rồi": {
       "en": "then",
       "scope": "fragment"
@@ -18278,6 +18650,10 @@
       "en": "tmux did not accept the Enter key.",
       "scope": "sentence"
     },
+    "token": {
+      "en": "tokens",
+      "scope": "sentence"
+    },
     "trong ": {
       "en": "in ",
       "scope": "fragment"
@@ -18302,8 +18678,16 @@
       "en": "name contains: ",
       "scope": "fragment"
     },
+    "tệp": {
+      "en": "files",
+      "scope": "sentence"
+    },
     "viết thường": {
       "en": "lowercase",
+      "scope": "sentence"
+    },
+    "vào": {
+      "en": "in",
       "scope": "sentence"
     },
     "vào ": {
@@ -18316,6 +18700,10 @@
     },
     "vừa xong": {
       "en": "just now",
+      "scope": "sentence"
+    },
+    "zsh đang sẵn sàng": {
+      "en": "zsh running",
       "scope": "sentence"
     },
     "© 2026 XFinder · Giấy phép MIT": {
@@ -18410,6 +18798,10 @@
       "en": "Volume & Audio",
       "scope": "sentence"
     },
+    "Âm lượng & đầu ra": {
+      "en": "Volume & output",
+      "scope": "sentence"
+    },
     "Âm lượng trước đó sẽ được khôi phục ngay khi bạn bấm Đã tìm thấy.": {
       "en": "Previous volume and mute state will be restored as soon as you click Found it.",
       "scope": "sentence"
@@ -18492,6 +18884,10 @@
     },
     "Ăn trưa với Team": {
       "en": "Team Lunch",
+      "scope": "sentence"
+    },
+    "ĐANG CHẠY": {
+      "en": "RUNNING",
       "scope": "sentence"
     },
     "Đang bận": {
@@ -18740,6 +19136,10 @@
     },
     "Đang kết nối lại…": {
       "en": "Reconnecting…",
+      "scope": "sentence"
+    },
+    "Đang kết nối…": {
+      "en": "Connecting…",
       "scope": "sentence"
     },
     "Đang lau bàn phím": {
@@ -19018,6 +19418,10 @@
       "en": "Indexing…",
       "scope": "sentence"
     },
+    "Đang đọc GitHub…": {
+      "en": "Reading GitHub…",
+      "scope": "sentence"
+    },
     "Đang đọc danh sách cổng…": {
       "en": "Reading the port list…",
       "scope": "sentence"
@@ -19084,6 +19488,10 @@
     },
     "Điều kiện phải kéo dài đủ lâu mới báo; báo rồi phải hạ xuống mới báo lại.": {
       "en": "A condition must last long enough to alert; after an alert it must clear before alerting again.",
+      "scope": "sentence"
+    },
+    "Điểm dừng an toàn trước khi tệp đi tiếp đến nơi cần đến.": {
+      "en": "A safe stop between here and wherever it goes next.",
       "scope": "sentence"
     },
     "Điểm gắn:": {
@@ -19643,6 +20051,10 @@
       "en": "Ended",
       "scope": "sentence"
     },
+    "Đã liên kết ": {
+      "en": "Linked ",
+      "scope": "fragment"
+    },
     "Đã làm lại": {
       "en": "Redone",
       "scope": "sentence"
@@ -20023,6 +20435,10 @@
       "en": "Toggled split orientation.",
       "scope": "sentence"
     },
+    "Đã đặt hình nền màn hình.": {
+      "en": "Desktop wallpaper set.",
+      "scope": "sentence"
+    },
     "Đã đặt: ": {
       "en": "Placed: ",
       "scope": "fragment"
@@ -20033,6 +20449,10 @@
     },
     "Đã đến giới hạn chiều cao.": {
       "en": "Reached the height limit.",
+      "scope": "sentence"
+    },
+    "Đã định dạng": {
+      "en": "Formatted",
       "scope": "sentence"
     },
     "Đã đọc hết kịch bản": {
@@ -20195,6 +20615,10 @@
       "en": "Toggle mute on the default audio output device",
       "scope": "sentence"
     },
+    "Đầu vào": {
+      "en": "Input",
+      "scope": "sentence"
+    },
     "Đầy ngữ cảnh": {
       "en": "Context full",
       "scope": "sentence"
@@ -20238,6 +20662,10 @@
     "Đặt làm nút giữ": {
       "en": "Use as hold button",
       "scope": "sentence"
+    },
+    "Đặt lại ": {
+      "en": "Resets ",
+      "scope": "fragment"
     },
     "Đặt lại Pomodoro": {
       "en": "Reset Pomodoro",
@@ -20499,6 +20927,10 @@
       "en": "Sync finished at ",
       "scope": "fragment"
     },
+    "Đồng hồ": {
+      "en": "Timer",
+      "scope": "sentence"
+    },
     "Đồng hồ tập trung": {
       "en": "Focus Timer",
       "scope": "sentence"
@@ -20655,12 +21087,20 @@
       "en": "Convert units",
       "scope": "sentence"
     },
+    "Đổi đơn vị & tiền tệ": {
+      "en": "Units & currency",
+      "scope": "sentence"
+    },
     "Đổi đơn vị nhanh": {
       "en": "Quick Unit Converter",
       "scope": "sentence"
     },
     "Đổi định dạng ảnh": {
       "en": "Image Converter",
+      "scope": "sentence"
+    },
+    "Đổi ảnh…": {
+      "en": "Change photo…",
       "scope": "sentence"
     },
     "Độ C": {
@@ -20763,6 +21203,10 @@
       "en": "moved",
       "scope": "fragment"
     },
+    "đã dùng": {
+      "en": "used",
+      "scope": "sentence"
+    },
     "đã qua giờ reset": {
       "en": "past its reset",
       "scope": "sentence"
@@ -20774,6 +21218,10 @@
     "đã sao chép": {
       "en": "copied",
       "scope": "fragment"
+    },
+    "đóng góp · 18 tuần": {
+      "en": "contributions · last 18 weeks",
+      "scope": "sentence"
     },
     "để trống nếu không khoá": {
       "en": "leave blank for no password",

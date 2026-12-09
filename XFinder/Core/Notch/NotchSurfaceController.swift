@@ -3,6 +3,7 @@ import AVFoundation
 import Carbon
 import LocalAuthentication
 import NaturalLanguage
+import Security
 import SwiftUI
 import ImageIO
 import os
@@ -312,12 +313,14 @@ final class NotchSurfaceController {
         render()
     }
 
-    func openInlineNotchSettings(showStocks: Bool = false) {
+    func openInlineNotchSettings(showStocks: Bool = false, section: String? = nil) {
         guard enabled else { openNotchSettings(); return }
-        guard machine.activeExtra != .settings else { return }
-        notchSettingsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
         model.inlineSettingsShowsStocks = showStocks
-        dispatch(.openExtra(.settings))
+        model.inlineSettingsInitialSection = section ?? (showStocks ? "stocks" : nil)
+        if machine.activeExtra != .settings {
+            notchSettingsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
+            dispatch(.openExtra(.settings))
+        }
         ensurePanelKeyForKeyboard()
     }
 
@@ -803,13 +806,365 @@ final class NotchSurfaceController {
         }
     }
 
-    // MARK: - Dynamic Notch Dashboard Cards, Edit Mode & Persistence
+    // MARK: - Dynamic Notch Dashboard Cards, Edit Mode, Timer Detach, Profile & GitHub Persistence
+
+    private static let customAIAppsKey = "notch.dashboardCustomAIApps.v1"
+    private static let showAvatarKey = "notch.profile.showAvatarInNotch.v1"
+    private var floatingTimerPanel: NSPanel?
+    private var floatingTimerMoveObserver: NSObjectProtocol?
 
     func loadDashboardState() {
         let d = UserDefaults.standard
         model.dashboardLayout = NotchDashboardLayoutState.decode(d.data(forKey: NotchDashboardLayoutState.storageKey))
         model.dashboardProjects = NotchDashboardProject.decode(d.data(forKey: NotchDashboardProject.storageKey))
         model.dashboardFavoriteApps = NotchDashboardFavoriteApp.decode(d.data(forKey: NotchDashboardFavoriteApp.storageKey))
+        model.dashboardCustomAIApps = NotchDashboardFavoriteApp.decode(d.data(forKey: Self.customAIAppsKey))
+        model.timerTheme = NotchTimerTheme.parse(d.string(forKey: NotchTimerTheme.storageKey))
+        model.musicCardAlignment = NotchMusicCardAlignment.parse(d.string(forKey: NotchMusicCardAlignment.storageKey))
+        model.showPausedMediaInPill = d.object(forKey: NotchMusicCardAlignment.showPausedInPillKey) as? Bool ?? true
+        model.showAvatarInNotch = d.object(forKey: Self.showAvatarKey) as? Bool ?? true
+        model.profileAvatarImage = loadSavedProfileAvatar()
+        let ghUser = (d.string(forKey: NotchGitHubRules.usernameStorageKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        model.githubUsername = ghUser
+        if !ghUser.isEmpty {
+            refreshGitHubActivity()
+        }
+    }
+
+    /// Unconditionally opens one of the 5 BuildNotch top-level shell tabs (`Home`, `Dev Tools`, `File Tray`,
+    /// `Clipboard`, `System`) or `AI Usage` / any Dashboard Card detail destination without being blocked by
+    /// legacy `tabCatalog` hiding.
+    func selectPrimaryShellTab(_ id: NotchDestinationID) {
+        if id != .home && model.isEditingDashboard {
+            model.isEditingDashboard = false
+        }
+        sectionsReturnDestination = nil
+        openResolvedDestination(id)
+    }
+
+    func addDashboardCustomAIApp(path: String, name: String) {
+        guard !path.isEmpty else { return }
+        var list = model.dashboardCustomAIApps
+        guard !list.contains(where: { $0.path == path }) else { return }
+        list.insert(NotchDashboardFavoriteApp(name: name, path: path), at: 0)
+        model.dashboardCustomAIApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: Self.customAIAppsKey)
+    }
+
+    func removeDashboardCustomAIApp(path: String) {
+        var list = model.dashboardCustomAIApps
+        list.removeAll { $0.path == path }
+        model.dashboardCustomAIApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: Self.customAIAppsKey)
+    }
+
+    // MARK: - Timer Themes, Config & Detached Floating Timer Window (BuildNotch Spec §1.1.2 & §3.1.C)
+
+    func setTimerTheme(_ theme: NotchTimerTheme) {
+        model.timerTheme = theme
+        UserDefaults.standard.set(theme.rawValue, forKey: NotchTimerTheme.storageKey)
+    }
+
+    func updatePomodoroConfig(
+        focusMinutes: Int,
+        shortBreakMinutes: Int,
+        longBreakMinutes: Int,
+        autoStartBreaks: Bool,
+        autoStartNextFocus: Bool
+    ) {
+        let now = Date()
+        let cfg = NotchPomodoro.Config(
+            focusMinutes: focusMinutes,
+            shortBreakMinutes: shortBreakMinutes,
+            longBreakMinutes: longBreakMinutes,
+            cyclesBeforeLongBreak: clockSuite.pomodoro.config.cyclesBeforeLongBreak,
+            autoStartBreaks: autoStartBreaks,
+            autoStartNextFocus: autoStartNextFocus
+        )
+        clockSuite.pomodoro = clockSuite.pomodoro.updating(config: cfg)
+        commitClockChange(at: now, forceRender: true)
+    }
+
+    func detachFocusTimer() {
+        guard !model.isTimerDetached else { return }
+        model.isTimerDetached = true
+        let screen = surfaceScreen ?? NSScreen.main ?? NSScreen.screens.first
+        let size = CGSize(width: 196, height: 210)
+        let origin: CGPoint = {
+            guard let f = screen?.visibleFrame else { return CGPoint(x: 420, y: 420) }
+            return CGPoint(x: f.midX + 180, y: f.maxY - size.height - 96)
+        }()
+
+        let floatPanel = NSPanel(
+            contentRect: CGRect(origin: origin, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        floatPanel.isOpaque = false
+        floatPanel.backgroundColor = .clear
+        floatPanel.hasShadow = true
+        floatPanel.level = .floating
+        floatPanel.isMovableByWindowBackground = true
+        floatPanel.hidesOnDeactivate = false
+        floatPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let root = DetachedFocusTimerHost(model: model) { [weak self] in
+            self?.redockFocusTimer()
+        }
+        floatPanel.contentView = NSHostingView(rootView: root)
+        floatPanel.orderFrontRegardless()
+        floatingTimerPanel = floatPanel
+
+        floatingTimerMoveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: floatPanel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkFloatingTimerRedockProximity()
+            }
+        }
+
+        // Collapse Notch to Pill (amber countdown shows automatically while Timer runs)
+        dismiss()
+        syncClockModel(at: Date())
+        render()
+    }
+
+    func redockFocusTimer() {
+        if let obs = floatingTimerMoveObserver {
+            NotificationCenter.default.removeObserver(obs)
+            floatingTimerMoveObserver = nil
+        }
+        floatingTimerPanel?.orderOut(nil)
+        floatingTimerPanel = nil
+        guard model.isTimerDetached else { return }
+        model.isTimerDetached = false
+        syncClockModel(at: Date())
+        render()
+    }
+
+    private func checkFloatingTimerRedockProximity() {
+        guard let floating = floatingTimerPanel,
+              let notchPanel = panel,
+              notchPanel.isVisible,
+              case .expanded = machine.state else { return }
+        // If user drags the floating Timer widget back inside the open Notch area, re-dock immediately.
+        let center = CGPoint(x: floating.frame.midX, y: floating.frame.midY)
+        if notchPanel.frame.insetBy(dx: 12, dy: 12).contains(center), NSEvent.pressedMouseButtons == 0 {
+            redockFocusTimer()
+        }
+    }
+
+    // MARK: - Music Settings (BuildNotch Spec §4.6)
+
+    func setMusicCardAlignment(_ alignment: NotchMusicCardAlignment) {
+        model.musicCardAlignment = alignment
+        UserDefaults.standard.set(alignment.rawValue, forKey: NotchMusicCardAlignment.storageKey)
+    }
+
+    func setShowPausedMediaInPill(_ show: Bool) {
+        model.showPausedMediaInPill = show
+        UserDefaults.standard.set(show, forKey: NotchMusicCardAlignment.showPausedInPillKey)
+        render()
+    }
+
+    // MARK: - Profile Avatar Settings (BuildNotch Spec §4.3)
+
+    private func profileAvatarURL() -> URL {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/XFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("profile-avatar.png")
+    }
+
+    private func loadSavedProfileAvatar() -> NSImage? {
+        let url = profileAvatarURL()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return NSImage(contentsOf: url)
+    }
+
+    func pickProfileAvatarViaPanel() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.image]
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        let wasPinned = model.isPinned
+        model.isPinned = true
+        let response = picker.runModal()
+        model.isPinned = wasPinned
+        guard response == .OK, let src = picker.url, let img = NSImage(contentsOf: src),
+              let tiff = img.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let dest = profileAvatarURL()
+        try? png.write(to: dest, options: .atomic)
+        model.profileAvatarImage = NSImage(data: png)
+    }
+
+    func clearProfileAvatar() {
+        try? FileManager.default.removeItem(at: profileAvatarURL())
+        model.profileAvatarImage = nil
+    }
+
+    func setShowAvatarInNotch(_ show: Bool) {
+        model.showAvatarInNotch = show
+        UserDefaults.standard.set(show, forKey: Self.showAvatarKey)
+    }
+
+    // MARK: - GitHub Activity Connector & Keychain Storage (BuildNotch Spec §3.1.G & §4.4)
+
+    var hasGitHubToken: Bool {
+        Self.readGitHubTokenFromKeychain() != nil
+    }
+
+    func connectGitHub(username: String, token: String?) {
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "@", with: "")
+        model.githubUsername = cleanUser
+        UserDefaults.standard.set(cleanUser, forKey: NotchGitHubRules.usernameStorageKey)
+        if let token {
+            let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedToken.isEmpty {
+                Self.saveGitHubTokenToKeychain(trimmedToken)
+            }
+        }
+        guard !cleanUser.isEmpty else {
+            model.githubSnapshot = nil
+            model.githubAvatarImage = nil
+            model.githubStatusMessage = nil
+            return
+        }
+        refreshGitHubActivity()
+    }
+
+    func disconnectGitHub() {
+        model.githubUsername = ""
+        model.githubSnapshot = nil
+        model.githubAvatarImage = nil
+        model.githubStatusMessage = nil
+        UserDefaults.standard.removeObject(forKey: NotchGitHubRules.usernameStorageKey)
+        Self.deleteGitHubTokenFromKeychain()
+    }
+
+    func refreshGitHubActivity() {
+        let username = model.githubUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !username.isEmpty else { return }
+        let token = Self.readGitHubTokenFromKeychain()
+        model.githubLoading = true
+        model.githubStatusMessage = L10n.t("Đang đọc GitHub…")
+
+        Task.detached(priority: .utility) {
+            let snap = await Self.fetchGitHubHeatmap(username: username, token: token)
+            var avatarImg: NSImage? = nil
+            if let urlStr = snap?.avatarURL, let url = URL(string: urlStr),
+               let (data, resp) = try? await URLSession.shared.data(from: url),
+               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                avatarImg = NSImage(data: data)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.model.githubLoading = false
+                if let snap {
+                    self.model.githubSnapshot = snap
+                    if let avatarImg { self.model.githubAvatarImage = avatarImg }
+                    self.model.githubStatusMessage = "\(L10n.t("Đã liên kết "))@\(snap.username)"
+                } else {
+                    self.model.githubStatusMessage = L10n.t("Không tải được dữ liệu GitHub — kiểm tra tên người dùng hoặc mạng.")
+                }
+            }
+        }
+    }
+
+    private nonisolated static func fetchGitHubHeatmap(username: String, token: String?) async -> NotchGitHubRules.Snapshot? {
+        let now = Date()
+        if let token, !token.isEmpty, let url = URL(string: "https://api.github.com/graphql") {
+            let query = """
+            query($login: String!) {
+              user(login: $login) {
+                avatarUrl(size: 96)
+                contributionsCollection {
+                  contributionCalendar {
+                    totalContributions
+                    weeks {
+                      contributionDays {
+                        date
+                        contributionCount
+                        contributionLevel
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """
+            let payload: [String: Any] = ["query": query, "variables": ["login": username]]
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 8
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("XFinder", forHTTPHeaderField: "User-Agent")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let parsed = NotchGitHubRules.parseGraphQLContributions(data, username: username, now: now) {
+                return parsed
+            }
+        }
+
+        guard let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://github.com/users/\(encoded)/contributions") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("XFinder", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let html = String(data: data, encoding: .utf8) else { return nil }
+        return NotchGitHubRules.parseContributionsHTML(html, username: username, now: now)
+    }
+
+    private nonisolated static func readGitHubTokenFromKeychain() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.xfinder.app.github",
+            kSecAttrAccount as String: "pat",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              let str = String(data: data, encoding: .utf8), !str.isEmpty else { return nil }
+        return str
+    }
+
+    private nonisolated static func saveGitHubTokenToKeychain(_ token: String) {
+        guard let data = token.data(using: .utf8) else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.xfinder.app.github",
+            kSecAttrAccount as String: "pat",
+        ]
+        let attrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+            var insert = query
+            insert.merge(attrs) { _, new in new }
+            SecItemAdd(insert as CFDictionary, nil)
+        }
+    }
+
+    private nonisolated static func deleteGitHubTokenFromKeychain() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.xfinder.app.github",
+            kSecAttrAccount as String: "pat",
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 
     private func saveDashboardLayout(_ state: NotchDashboardLayoutState) {
@@ -3576,7 +3931,8 @@ final class NotchSurfaceController {
         model.pomodoro = clockSuite.pomodoro
         model.hydration = clockSuite.hydration
         model.timerNow = now
-        if let badge = clockSuite.collapsedBadge(at: now) {
+        if let badge = clockSuite.collapsedBadge(at: now),
+           !(model.isTimerDetached && badge.mode == .pomodoro && badge.isPaused) {
             model.timerText = badge.text
             model.timerBadgeMode = badge.mode
             model.timerBadgeSymbol = badge.symbol
@@ -3935,5 +4291,24 @@ private final class NotchDragSensorView: NSView {
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard Self.pasteboardHasFiles(sender.draggingPasteboard) else { return [] }
         return .copy
+    }
+}
+
+/// Root SwiftUI host for the detached `FloatingTimerPanel` — shares the live `@Observable` `NotchSurfaceModel`
+/// so Play/Pause/Reset/Theme changes stay 100% synchronized in 0 ms with the collapsed pill and Notch.
+private struct DetachedFocusTimerHost: View {
+    var model: NotchSurfaceModel
+    var onRedock: () -> Void
+
+    var body: some View {
+        FocusTimerCardView(
+            model: model,
+            theme: model.timerTheme,
+            isDetachedWindow: true,
+            onDetach: nil,
+            onRedock: onRedock
+        )
+        .frame(width: 194, height: 208)
+        .padding(1)
     }
 }

@@ -1,3 +1,37 @@
+## XF-DN-W2 — BuildNotch 1:1 Dashboard Unification, Antigravity Pulse Quota Core, Free 120Hz Card Drag & 7 Timer Themes
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `0112831`
+- **Summary of changes (100% Pure Native Swift + Core Rust `libxfinder_core.a`, `0 MB` WebKit):**
+  - **Eliminated Legacy Notch Chrome & Unified 5-Tab Obsidian Shell (`NotchSurfaceLayout.swift`, `NotchSurfaceView.swift`, `NotchSurfaceController.swift`):**
+    - Removed the legacy bottom icon navigation bar and `Tools` drawer across every Notch tab; replaced with BuildNotch's single centered Bottom Hint Bar (`[⌥Space] Đóng/mở · [Esc] Đóng · [Cuộn] Lướt thẻ`, plus `[← Tổng quan]` when inside a secondary module detail).
+    - Upgraded expanded shell geometry to spacious BuildNotch proportions (`798 × 292` notched / `798 × 290` notchless; `224 pt` tall card viewport, `36 pt` header, `28 pt` bottom hint bar) with rounded 5-tab header capsule (`Home | Dev Tools | File Tray | Clipboard | System`), custom profile avatar, live `CPU % · RAM GB` pill, `Edit` → emerald `Done`, `Pin`, `Settings` menu, and `Close`.
+    - Upgraded Tab 2 (`NotchScratchpadPage.swift`) into full native **Developer Tools** (`Code` line-numbered scratchpad + language picker, live macOS `zsh` `Terminal` preserving `cwd`, and 2-column split `Format` supporting JSON pretty/minify + UTF-8 Base64 encode/decode).
+    - Upgraded Tab 5 (`NotchSystemPage.swift`) with blue master Volume slider synced to CoreAudio + 3-column macOS Wallpaper Switcher + `Choose wallpaper…` + compact telemetry/Caffeine bar, polished Tab 3 (`File Tray`) and Tab 4 (`Clipboard` emerald `⌘⇧V` pill + 1-click instant paste).
+  - **Antigravity Pulse Quota Core & BuildNotch `AI usage` View (`AgentUsage.swift`, `AgentUsageMonitor.swift`, `NotchAIUsagePage.swift`):**
+    - Ported `briannguyen86/antigravity-pulse` discovery & quota normalization: scans `~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/daemon/hub_*.json`, verifies live PID, queries loopback `GetUserStatus` + `RetrieveUserQuotaSummary` RPC (`x-codeium-csrf-token`, loopback-only self-signed TLS delegate), handles Proto3 zero-omission exhaustion, normalizes multi-pool 5h/weekly buckets + effective per-model availability, masks email, and computes EMA burn-rate ETA forecasts.
+    - Rebuilt `NotchAIUsagePage.swift` to match BuildNotch (`[Quay lại] Hạn mức AI [Hạn mức|Token] [Làm mới] [Quản lý]`, centered circular provider switcher with remaining-quota rings, horizontal `5-hour limit` & `Weekly limit` progress bars + reset date + burn-rate alerts, and inline `Manage` provider toggles).
+  - **True 120Hz Free Card Reordering, 7 Timer Themes, Floating Timer Window & GitHub Heatmap (`NotchHomePage.swift`, `NotchClockEngine.swift`, `NotchHomeRules.swift`, `NotchInterfaceDetailView.swift`):**
+    - Removed overlapping `←`/`→` buttons and unreliable `NSDraggingSession`; implemented direct SwiftUI `DragGesture(coordinateSpace: .named("dashboardRail"))` with live slot swapping and offset compensation + emerald `1..N` badges.
+    - Added all 7 pure SwiftUI/Canvas Focus Timer themes (`Clean`, `Pixel dusk`, `Dots` 5×7 LED matrix, `Retro clock`, `Zen`, `Cyber HUD`, `Focus terminal`), duration steppers + `Auto-start breaks` / `Auto-start next focus session`, and **Detach / Re-dock Floating Timer Window (`FloatingTimerPanel`)** with amber collapsed pill countdown that hides immediately on pause.
+    - Added live `7×18` GitHub Contribution Heatmap card (public contributions + optional Keychain-backed PAT GraphQL), Top/Middle/Bottom Music Card alignment + `Show paused media in collapsed notch`, Profile avatar picker, and complete Settings sections in both inline Notch Settings and the main Settings window (all 35 cards toggleable).
+- **Gate output (`XF_OUT=/tmp/xf-buildnotch-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3694 tests, with 1 test skipped and 0 failures (0 unexpected) in 50.717 (50.957) seconds
+check-l10n-coverage                TOTAL 0 problems across 5404 entries (5404 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5404 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2717 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             17
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,404 entries).
+
 ## XF-DN-W1 — Dynamic Notch Wave 1: Obsidian Shell, Horizontal Card Rail, Edit Mode & 34-Card Dashboard
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `f0aec99`

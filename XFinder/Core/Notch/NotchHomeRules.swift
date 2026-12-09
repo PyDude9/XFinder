@@ -330,6 +330,7 @@ enum NotchDashboardCardID: String, CaseIterable, Codable, Hashable, Identifiable
     // Core Dynamic Notch Dashboard Cards (enabled by default)
     case music
     case timer
+    case github
     case aiApps
     case favoriteApps
     case projects
@@ -371,14 +372,15 @@ enum NotchDashboardCardID: String, CaseIterable, Codable, Hashable, Identifiable
     }
 
     static let defaultEnabled: Set<NotchDashboardCardID> = [
-        .music, .timer, .aiApps, .favoriteApps, .projects,
-        .todos, .personalNote, .quotes, .calendar, .files,
+        .music, .timer, .github, .aiApps, .favoriteApps, .projects,
+        .todos, .personalNote, .quotes, .profilePhoto,
     ]
 
     var titleKey: String {
         switch self {
         case .music: return "Đang phát"
         case .timer: return "Đồng hồ tập trung"
+        case .github: return "Hoạt động GitHub"
         case .aiApps: return "Ứng dụng AI"
         case .favoriteApps: return "Ứng dụng yêu thích"
         case .projects: return "Thư mục dự án"
@@ -418,6 +420,7 @@ enum NotchDashboardCardID: String, CaseIterable, Codable, Hashable, Identifiable
         switch self {
         case .music: return "music.note"
         case .timer: return "timer"
+        case .github: return "chevron.left.forwardslash.chevron.right"
         case .aiApps: return "sparkles"
         case .favoriteApps: return "square.grid.2x2.fill"
         case .projects: return "folder.fill"
@@ -459,7 +462,7 @@ enum NotchDashboardCardID: String, CaseIterable, Codable, Hashable, Identifiable
         case .music: return .nowPlaying
         case .timer: return .timer
         case .aiApps: return .agents
-        case .favoriteApps, .projects, .quotes, .profilePhoto: return nil
+        case .favoriteApps, .projects, .quotes, .profilePhoto, .github: return nil
         case .todos: return .todos
         case .personalNote: return .scratchpad
         case .calendar: return .calendar
@@ -514,7 +517,7 @@ enum NotchDashboardPreset: String, CaseIterable, Identifiable, Sendable {
     var enabledCards: [NotchDashboardCardID] {
         switch self {
         case .programmer:
-            return [.aiApps, .timer, .music, .projects, .todos, .personalNote, .favoriteApps, .quotes, .system, .files]
+            return [.music, .timer, .github, .aiApps, .favoriteApps, .projects, .todos, .personalNote, .quotes, .profilePhoto]
         case .personal:
             return [.music, .timer, .calendar, .personalNote, .todos, .quotes, .favoriteApps, .weather, .files, .profilePhoto]
         }
@@ -667,5 +670,209 @@ enum NotchDashboardQuotes {
     static func nextIndex(after index: Int) -> Int {
         guard !catalog.isEmpty else { return 0 }
         return (((index % catalog.count) + catalog.count) + 1) % catalog.count
+    }
+}
+
+// MARK: - Music Card Alignment & Paused Media Rules (BuildNotch Spec §3.1.B & §4.6)
+
+enum NotchMusicCardAlignment: String, CaseIterable, Codable, Equatable, Identifiable, Sendable {
+    case top
+    case middle
+    case bottom
+
+    static let storageKey = "notch.music.cardAlignment.v1"
+    static let showPausedInPillKey = "notch.music.showPausedInPill.v1"
+
+    var id: String { rawValue }
+
+    var titleKey: String {
+        switch self {
+        case .top: return "Trên"
+        case .middle: return "Giữa"
+        case .bottom: return "Dưới"
+        }
+    }
+
+    static func parse(_ raw: String?) -> NotchMusicCardAlignment {
+        guard let raw, let parsed = NotchMusicCardAlignment(rawValue: raw) else { return .bottom }
+        return parsed
+    }
+}
+
+// MARK: - Pure Developer Tools Formatter (JSON Pretty/Minify & UTF-8 Base64)
+
+enum NotchDevToolsRules {
+    enum FormatError: Error, Equatable, Sendable {
+        case emptyInput
+        case invalidJSON
+        case invalidBase64
+        case invalidUTF8
+    }
+
+    static func formatJSON(_ raw: String) -> Result<String, FormatError> {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.emptyInput) }
+        guard let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              let pretty = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let out = String(data: pretty, encoding: .utf8) else {
+            return .failure(.invalidJSON)
+        }
+        return .success(out)
+    }
+
+    static func minifyJSON(_ raw: String) -> Result<String, FormatError> {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.emptyInput) }
+        guard let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              let compact = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let out = String(data: compact, encoding: .utf8) else {
+            return .failure(.invalidJSON)
+        }
+        return .success(out)
+    }
+
+    static func encodeBase64(_ raw: String) -> String {
+        Data(raw.utf8).base64EncodedString()
+    }
+
+    static func decodeBase64(_ raw: String) -> Result<String, FormatError> {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return .failure(.emptyInput) }
+        guard let data = Data(base64Encoded: cleaned, options: [.ignoreUnknownCharacters]) else {
+            return .failure(.invalidBase64)
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            return .failure(.invalidUTF8)
+        }
+        return .success(text)
+    }
+}
+
+// MARK: - Pure GitHub Activity Heatmap Rules (7×18 Grid, Public Calendar & GraphQL)
+
+enum NotchGitHubRules {
+    static let usernameStorageKey = "notch.github.username.v1"
+    static let weeksCount = 18
+    static let daysPerWeek = 7
+
+    struct DayCell: Equatable, Hashable, Sendable {
+        let date: String
+        let count: Int
+        let level: Int // 0...4
+    }
+
+    struct Snapshot: Equatable, Sendable {
+        let username: String
+        let avatarURL: String?
+        let totalContributions: Int
+        /// Exactly up to 18 columns (oldest -> newest), each column up to 7 rows (Sun -> Sat).
+        let weeks: [[DayCell]]
+        let fetchedAt: Date
+    }
+
+    /// Parses GitHub's public `/users/<username>/contributions` HTML fragment into a 7×18 heatmap grid.
+    static func parseContributionsHTML(_ html: String, username: String, now: Date = Date()) -> Snapshot? {
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanUser.isEmpty else { return nil }
+        // Match <td ... data-date="YYYY-MM-DD" ... data-level="0..4" ...> in any attribute order.
+        guard let tdRegex = try? NSRegularExpression(pattern: #"<td\b[^>]*data-date="(\d{4}-\d{2}-\d{2})"[^>]*>"#, options: [.caseInsensitive]),
+              let levelRegex = try? NSRegularExpression(pattern: #"data-level="([0-4])""#, options: [.caseInsensitive]) else {
+            return nil
+        }
+        let ns = html as NSString
+        let matches = tdRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
+        var byDate: [String: DayCell] = [:]
+        for m in matches {
+            let tag = ns.substring(with: m.range)
+            let date = ns.substring(with: m.range(at: 1))
+            var level = 0
+            if let lm = levelRegex.firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)) {
+                level = Int((tag as NSString).substring(with: lm.range(at: 1))) ?? 0
+            }
+            byDate[date] = DayCell(date: date, count: level, level: min(4, max(0, level)))
+        }
+        guard !byDate.isEmpty else { return nil }
+
+        let sortedDays = byDate.keys.sorted().compactMap { byDate[$0] }
+        let trailing = Array(sortedDays.suffix(weeksCount * daysPerWeek))
+        let weeks = chunkWeeks(trailing)
+
+        // Extract total contributions banner count if present ("1,234 contributions in the last year").
+        var total = trailing.reduce(0) { $0 + $1.level }
+        if let countRegex = try? NSRegularExpression(pattern: #"([\d,]+)\s+contributions?"#, options: [.caseInsensitive]),
+           let cm = countRegex.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)) {
+            let digits = ns.substring(with: cm.range(at: 1)).replacingOccurrences(of: ",", with: "")
+            if let parsed = Int(digits) { total = parsed }
+        }
+
+        return Snapshot(
+            username: cleanUser,
+            avatarURL: "https://github.com/\(cleanUser).png?size=96",
+            totalContributions: total,
+            weeks: weeks,
+            fetchedAt: now
+        )
+    }
+
+    /// Parses GitHub GraphQL `user.contributionsCollection.contributionCalendar` JSON (supports private contributions with PAT).
+    static func parseGraphQLContributions(_ data: Data, username: String, now: Date = Date()) -> Snapshot? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any],
+              let user = dataObj["user"] as? [String: Any],
+              let collection = user["contributionsCollection"] as? [String: Any],
+              let cal = collection["contributionCalendar"] as? [String: Any],
+              let rawWeeks = cal["weeks"] as? [[String: Any]] else { return nil }
+
+        let tailWeeks = rawWeeks.suffix(weeksCount)
+        var parsedWeeks: [[DayCell]] = []
+        var windowSum = 0
+        for wk in tailWeeks {
+            let days = (wk["contributionDays"] as? [[String: Any]]) ?? []
+            var col: [DayCell] = []
+            for d in days.prefix(daysPerWeek) {
+                let date = (d["date"] as? String) ?? ""
+                let count = (d["contributionCount"] as? NSNumber)?.intValue ?? 0
+                let lvlName = ((d["contributionLevel"] as? String) ?? "").uppercased()
+                let level: Int = {
+                    switch lvlName {
+                    case "FIRST_QUARTILE": return 1
+                    case "SECOND_QUARTILE": return 2
+                    case "THIRD_QUARTILE": return 3
+                    case "FOURTH_QUARTILE": return 4
+                    default:
+                        if count <= 0 { return 0 }
+                        if count <= 2 { return 1 }
+                        if count <= 5 { return 2 }
+                        if count <= 9 { return 3 }
+                        return 4
+                    }
+                }()
+                windowSum += count
+                col.append(DayCell(date: date, count: count, level: level))
+            }
+            if !col.isEmpty { parsedWeeks.append(col) }
+        }
+        guard !parsedWeeks.isEmpty else { return nil }
+        let avatar = (user["avatarUrl"] as? String) ?? "https://github.com/\(username).png?size=96"
+        return Snapshot(
+            username: username,
+            avatarURL: avatar,
+            totalContributions: windowSum,
+            weeks: parsedWeeks,
+            fetchedAt: now
+        )
+    }
+
+    private static func chunkWeeks(_ days: [DayCell]) -> [[DayCell]] {
+        var cols: [[DayCell]] = []
+        var idx = 0
+        while idx < days.count {
+            let end = min(days.count, idx + daysPerWeek)
+            cols.append(Array(days[idx..<end]))
+            idx = end
+        }
+        return Array(cols.suffix(weeksCount))
     }
 }

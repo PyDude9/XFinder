@@ -64,19 +64,19 @@ enum NotchSurfaceLayout {
         var nowPlayingPeekWing: CGFloat = 118
         /// Height of the peek strip below the notch.
         var peekDrop: CGFloat = 40
-        /// Ref-29 shell geometry (650 × 228 wide / 420 × 228 narrow at a physical notch; 650 × 222 / 420 × 222
-        /// on notchless screens): top header (`32pt` notched / `26pt` plain, +`2pt` pad inside view),
-        /// `156pt` middle content container, and `36pt` bottom navigation bar (+`4pt` shell slack below header).
-        var bandHeight: CGFloat = 32
-        var plainHeaderHeight: CGFloat = 26
-        var narrowWidth: CGFloat = 382
-        var wideWidth: CGFloat = 612
-        var narrowDrop: CGFloat = 196     // 228 − 32
-        var wideDrop: CGFloat = 196       // 228 − 32
-        var toolDrop: CGFloat = 196       // 228 − 32
-        var expandedBodyHeight: CGFloat = 156
-        var settingsBodyHeight: CGFloat = 322
-        var bottomNavHeight: CGFloat = 36
+        /// BuildNotch-unified expanded shell geometry (798 × 292 notched / 798 × 290 notchless):
+        /// top header (`36pt` notched / `34pt` plain), `224pt` tall Dashboard Card Rail viewport,
+        /// and `28pt` minimal Bottom Hint Bar (+`4pt` shell slack = `256pt` drop below header).
+        var bandHeight: CGFloat = 36
+        var plainHeaderHeight: CGFloat = 34
+        var narrowWidth: CGFloat = 460
+        var wideWidth: CGFloat = 760
+        var narrowDrop: CGFloat = 256     // 292 − 36
+        var wideDrop: CGFloat = 256       // 292 − 36
+        var toolDrop: CGFloat = 256       // 292 − 36
+        var expandedBodyHeight: CGFloat = 224
+        var settingsBodyHeight: CGFloat = 360
+        var bottomNavHeight: CGFloat = 28
         var shellBodySlack: CGFloat = 4
 
         var settingsExtraHeight: CGFloat { settingsBodyHeight - expandedBodyHeight }
@@ -87,72 +87,66 @@ enum NotchSurfaceLayout {
             result.narrowWidth += scale.widthAdjustment / 2
             return result
         }
-        /// The expanded shape flares into the top edge: the top edge is 650 / 420 for a 612 / 382 body (measured),
-        /// so 19 pt each side, settling within a few points of height. The flares sit OUTSIDE the content, so a hub
-        /// at the notch is 2 × 19 pt wider than its body. A pointer tray has no top edge to flare into.
+        /// The expanded shape flares into the top edge: 19 pt each side.
         var topFillet: CGFloat = 19
         var topFilletDepth: CGFloat = 8
-        /// Measured per-row insets of the tall shapes fit a continuous corner of ≈ 30 (a circle needs r ≈ 35).
-        var expandedBottomRadius: CGFloat = 30
+        /// Continuous corner radius matching BuildNotch's Obsidian shell.
+        var expandedBottomRadius: CGFloat = 24
 
         /// Unified expanded width across all main Dynamic Island pages so switching between
-        /// Tray, Clipboard, Timer, Calendar, Now Playing, System, and AI Usage never jumps width.
+        /// Home, Dev Tools, File Tray, Clipboard, System, and AI Usage never jumps width.
         static func isWide(_ page: NotchSurfaceMachine.Page) -> Bool {
             true
         }
 
-        /// Internal page content budget inside `expandedBodyHeight` (`156pt`), verified per page by
+        /// Internal page content budget inside `expandedBodyHeight` (`224pt`), verified per page by
         /// `NotchSurfaceLayoutTests.testPageBudgetsFillTheirBodiesExactly`.
         func contentBudget(for page: NotchSurfaceMachine.Page) -> CGFloat {
             switch page {
-            case .nowPlaying: return 136
-            case .files, .clipboard, .agents: return 150
-            case .calendar, .timer, .aiUsage: return 156
+            case .nowPlaying: return 196
+            case .files, .clipboard, .agents: return 212
+            case .calendar, .timer, .aiUsage: return 224
             }
         }
 
-        /// P1 page budgets. Two pages fill their body to the point, so the numbers live HERE, the views read them, and
-        /// `testPageBudgetsFillTheirBodiesExactly` asserts they add up (P1 review: the two halves of each sum had lived in
-        /// different files with nothing tying them together).
-        /// Clipboard (wide body, 150): 2 + chip row 22 + 6 + card 112 + 8. OneNotch's cards are 163 × 123 in a hub with no
-        /// chip row; XFinder keeps its filters, so the card gives up 11 pt of height.
+        /// Page budgets inside the 224-pt BuildNotch viewport:
+        /// Clipboard (212): 2 + chip row 26 + 8 + card 168 + 8 = 212.
         var clipboardTopInset: CGFloat = 2
-        var chipRowHeight: CGFloat = 22
-        var chipToDeckGap: CGFloat = 6
-        var clipCardWidth: CGFloat = 162
-        var clipCardHeight: CGFloat = 112
-        var clipCardGap: CGFloat = 11
+        var chipRowHeight: CGFloat = 26
+        var chipToDeckGap: CGFloat = 8
+        var clipCardWidth: CGFloat = 174
+        var clipCardHeight: CGFloat = 168
+        var clipCardGap: CGFloat = 10
         var clipboardBottomInset: CGFloat = 8
-        /// Every other page: 4 on top, 12 below. Now Playing (narrow body, 136): 4 + artwork 88 + 6 + progress 26 + 12.
-        /// (OneNotch's artwork was measured "115" wide, but 115 + the bar + the times cannot fit a 136-pt body.)
-        var pageTopInset: CGFloat = 4
+        /// Now Playing (196): 6 + artwork 140 + 10 + progress 28 + 12 = 196.
+        var pageTopInset: CGFloat = 6
         var pageBottomInset: CGFloat = 12
-        var artworkSide: CGFloat = 88
-        var artworkToProgressGap: CGFloat = 6
-        var progressAreaHeight: CGFloat = 26
-        /// P2. Agents (wide, 150): 4 + header 18 + 6 + two 52-pt rows 6 apart + 12.
-        var agentsHeaderHeight: CGFloat = 18
-        var agentsHeaderGap: CGFloat = 6
-        var agentRowHeight: CGFloat = 52
-        var agentRowGap: CGFloat = 6
-        /// AI usage (wide, 156): 4 + header (provider tabs, Quota | Tokens) 22 + 6 + two columns 112 + 12.
-        var usageHeaderHeight: CGFloat = 22
-        var usageHeaderGap: CGFloat = 6
-        var usageColumnsHeight: CGFloat = 112
-        /// Calendar (narrow, 156): 4 + header 28 + 4 + nine-day strip 40 + 6 + list 62 + 12.
+        var artworkSide: CGFloat = 140
+        var artworkToProgressGap: CGFloat = 10
+        var progressAreaHeight: CGFloat = 28
+        /// Agents (212): 6 + header 22 + 8 + two 78-pt rows 8 apart + 12 = 212.
+        var agentsHeaderHeight: CGFloat = 22
+        var agentsHeaderGap: CGFloat = 8
+        var agentRowHeight: CGFloat = 78
+        var agentRowGap: CGFloat = 8
+        /// AI usage (224): 6 + header 24 + 8 + detail area 174 + 12 = 224.
+        var usageHeaderHeight: CGFloat = 24
+        var usageHeaderGap: CGFloat = 8
+        var usageColumnsHeight: CGFloat = 174
+        /// Calendar (224): 6 + header 28 + 6 + nine-day strip 46 + 8 + list 118 + 12 = 224.
         var calendarHeaderHeight: CGFloat = 28
-        var calendarHeaderGap: CGFloat = 4
-        var calendarStripHeight: CGFloat = 40
-        var calendarStripGap: CGFloat = 6
-        var calendarListHeight: CGFloat = 62
-        /// Timer (narrow, 156): 4 + title 16 + 6 + time 46 + 4 + ruler 22 + 6 + controls 40 + 12.
-        var timerTitleHeight: CGFloat = 16
-        var timerTitleGap: CGFloat = 6
-        var timerTimeHeight: CGFloat = 46
-        var timerTimeGap: CGFloat = 4
-        var timerRulerHeight: CGFloat = 22
-        var timerRulerGap: CGFloat = 6
-        var timerControlsHeight: CGFloat = 40
+        var calendarHeaderGap: CGFloat = 6
+        var calendarStripHeight: CGFloat = 46
+        var calendarStripGap: CGFloat = 8
+        var calendarListHeight: CGFloat = 118
+        /// Timer (224): 6 + title 20 + 8 + time 68 + 8 + ruler 34 + 12 + controls 56 + 12 = 224.
+        var timerTitleHeight: CGFloat = 20
+        var timerTitleGap: CGFloat = 8
+        var timerTimeHeight: CGFloat = 68
+        var timerTimeGap: CGFloat = 8
+        var timerRulerHeight: CGFloat = 34
+        var timerRulerGap: CGFloat = 12
+        var timerControlsHeight: CGFloat = 56
         /// The band's capsules (P2 review: three tools + a separate ✕ needed 93 pt in a narrow page's 86.5-pt right wing).
         /// The ✕ is now the toolbar capsule's last slot; `testTheBandsCapsulesFitTheirWings` keeps both wings honest.
         var bandInset: CGFloat = 12
