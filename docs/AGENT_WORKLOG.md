@@ -1,3 +1,32 @@
+## XF-DN-W4 — Unified Full Settings Inside Dynamic Island, Fixed Edit/Done Notch Clipping & Compact CPU/RAM/Battery % Telemetry
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `fd5fb7b`
+- **Summary of changes (Refactoring UI + macOS WindowServer engineering):**
+  - **Unified Full Settings Inside Dynamic Island (`RootView.swift`, `NotchInterfaceDetailView.swift`, `NotchSurfaceController.swift`, `AppState.swift`, `XFinderTokens.swift`, `NotchSurfaceLayout.swift`):**
+    - Built `NotchUnifiedSettingsView` (`216pt` Obsidian `#0E0E11` sidebar with instant bilingual `SidebarSearch` + `SettingsSearchIndex`, collapsible groups surfacing `NOTCH` first, `20×20` colored SF Symbol tiles, accent left bar, `Pro`/`About`/`Quit` footer + full `DetailHostView` on Obsidian `#09090B` canvas via adaptive `XFinderTokens.Settings.contentBackground`).
+    - Unified `NotchInterfaceDetailView` into one clean tabbed layout (`Thẻ & Giao diện | Chung | Đồng hồ | Nhạc | GitHub | Hồ sơ | Màn hình đích`), removing duplicate inline vs window layouts and duplicate `Stocks`/`Revenue`/`Website Analytics`/`About` sub-tabs.
+    - Routed `AppState.shared.navigate(to:)`, Notch Gear button (single click), Menu Bar `Cài đặt…`, `⌘,`, and all Notch Settings links directly into Dynamic Island Unified Settings (`920×540` screen-clamped drawer), with automatic fallback to `MainWindowController` when Notch is disabled plus a 1-click `Mở trong cửa sổ riêng` pop-out escape hatch.
+    - Engineered modal/file-picker window-level safety: `syncPanelLevelForModals()` observes key/close/sheet notifications and steps the `.statusBar` panel down to `.floating` whenever `NSOpenPanel`/`NSSavePanel`/sheet/alert is active (and guards outside-click dismiss) so system dialogs never slide behind Dynamic Island Settings.
+  - **Fixed `Edit → Done` Clipped Corner & Compact `CPU% · RAM% · Pin%` Header Capsule (`NotchSurfaceView.swift`, `NotchSurfaceLayout.swift`, `NotchSurfaceLayoutTests.swift`):**
+    - Eliminated the `24.5–32pt` right-wing overflow that pushed `Edit`/`Done` under the physical MacBook Pro camera notch cutout by switching RAM from `"26,89 GB/36 GB"` to compact `"75%"`, adding live internal Battery `%` (dynamic SF Symbol level + charging bolt + amber/coral low-battery cue + full tooltip), keeping `Edit`/`Done` consistent `22pt` continuous `6pt` pills with `checkmark`/`square.grid.2x2`, and adapting to icon-only on narrow wings (`wing < 266pt`).
+- **Gate output (`XF_OUT=/tmp/xf-merge-gate sh scripts/gate-all.sh` + `--no-build` after L10n scope update):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3695 tests, with 1 test skipped and 0 failures (0 unexpected) in 60.736 (61.111) seconds
+check-l10n-coverage                TOTAL 0 problems across 5405 entries (5405 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5405 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2718 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             13
+GATE: green
+```
+
+---
+
 ## XF-DN-W3 — Drop Gemini CLI from AI Usage, Strip Release Binary & Eliminate Rebuild Junk Leaks
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `fa3ba50`

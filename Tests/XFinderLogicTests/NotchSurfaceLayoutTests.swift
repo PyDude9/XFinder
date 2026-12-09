@@ -12,9 +12,33 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         let settingsSize = try XCTUnwrap(NotchSurfaceLayout.size(for: .expanded(.aiUsage), anchor: .notch,
                                                                 itemCount: 0, notch: notch, settingsPresented: true, metrics: large))
         XCTAssertEqual(settingsSize.height - normalSize.height, large.settingsExtraHeight)
-        XCTAssertEqual(settingsSize.width - normalSize.width, NotchDisplayScale.large.widthAdjustment)
+        XCTAssertEqual(settingsSize.width - normalSize.width,
+                       (large.settingsWidth - regular.wideWidth))
         XCTAssertEqual(NotchSurfaceLayout.panelSize(notch: notch, settingsPresented: true, metrics: large),
                        settingsSize)
+    }
+
+    func testUnifiedSettingsClampingAndRightWingNotchClearance() {
+        let m = NotchSurfaceLayout.Metrics.standard
+        // 16" MBP keeps the full 540pt unified settings body height.
+        XCTAssertEqual(
+            NotchSurfaceLayout.clampedSettingsBodyHeight(screenHeight: 1117, visibleHeight: 1015, topClearance: 36, metrics: m),
+            540
+        )
+        // Compact scaled display (640pt tall, 540pt visible) clamps cleanly above the Dock.
+        let compactHeight = NotchSurfaceLayout.clampedSettingsBodyHeight(screenHeight: 640, visibleHeight: 540, topClearance: 36, metrics: m)
+        XCTAssertLessThan(compactHeight, 540)
+        XCTAssertGreaterThanOrEqual(compactHeight, 280)
+
+        // Regular MBP (760pt body, 185pt camera notch) gives 271.5pt right wing -> fits full Edit/Done pill + CPU/RAM/Battery %.
+        let mbpWing = NotchSurfaceLayout.headerWingWidth(bodyWidth: m.wideWidth, notchWidth: 185, horizontalPadding: 16)
+        XCTAssertEqual(mbpWing, 271.5, accuracy: 0.01)
+        XCTAssertTrue(NotchSurfaceLayout.rightWingFitsEditLabel(wingWidth: mbpWing))
+
+        // Small scale (712pt body, 200pt camera notch) gives 240pt right wing -> collapses Edit/Done to icon-only to avoid camera clipping.
+        let smallWing = NotchSurfaceLayout.headerWingWidth(bodyWidth: m.resized(.small).wideWidth, notchWidth: 200, horizontalPadding: 16)
+        XCTAssertEqual(smallWing, 240, accuracy: 0.01)
+        XCTAssertFalse(NotchSurfaceLayout.rightWingFitsEditLabel(wingWidth: smallWing))
     }
     typealias L = NotchSurfaceLayout
     typealias S = NotchSurfaceMachine.State

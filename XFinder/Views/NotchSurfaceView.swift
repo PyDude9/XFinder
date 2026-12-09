@@ -141,6 +141,8 @@ final class NotchSurfaceModel {
     /// Layout toggle so Ref29 shell can exercise narrow (`382 pt`) vs wide (`612 pt`) responsive layouts cleanly.
     var preferNarrowExtraModule = false
     var displayScale: NotchDisplayScale = .regular
+    var settingsBodyHeight: CGFloat = NotchSurfaceLayout.Metrics.standard.settingsBodyHeight
+    var settingsWidth: CGFloat = NotchSurfaceLayout.Metrics.standard.settingsWidth
     var inlineSettingsShowsStocks = false
     var inlineSettingsInitialSection: String? = nil
     /// Multi-selection state for the Drop Tray inside the expanded Island (shared with keyboard shortcuts).
@@ -231,6 +233,9 @@ struct NotchSurfaceView: View {
         }()
         let useCollapsed = (model.state == .collapsed)
         let proj = collapsedProjection
+        var metrics = Self.m.resized(model.displayScale)
+        metrics.settingsBodyHeight = model.settingsBodyHeight
+        metrics.settingsWidth = model.settingsWidth
         return NotchSurfaceLayout.size(for: layoutState, anchor: model.anchor,
                                        itemCount: useCollapsed ? proj.itemCount : model.itemCount,
                                        notch: notch,
@@ -242,7 +247,7 @@ struct NotchSurfaceView: View {
                                        agentKindCount: useCollapsed ? proj.agentKindCount : model.agentKindCount,
                                        pillOnPlainScreens: model.pillOnPlainScreens, compactActivity: compactHUD,
                                        settingsPresented: model.extraModule == .settings,
-                                       metrics: Self.m.resized(model.displayScale)) ?? .zero
+                                       metrics: metrics) ?? .zero
     }
 
     /// Volume / brightness feedback wears the collapsed wings' shape (glyph left, level right), not the notice strip.
@@ -619,7 +624,7 @@ struct NotchSurfaceView: View {
                         removal: .opacity
                     ))
             }
-            .frame(height: model.extraModule == .settings ? Self.m.settingsBodyHeight : Self.m.expandedBodyHeight)
+            .frame(height: model.extraModule == .settings ? model.settingsBodyHeight : Self.m.expandedBodyHeight)
             .clipped()
             .animation(reduceMotion ? N.pageFade : N.tabTransition, value: activeID)
 
@@ -640,11 +645,7 @@ struct NotchSurfaceView: View {
                 switch extra {
                 case .sections: NotchSectionsView(model: model)
                 case .settings:
-                    NotchInterfaceDetailView(
-                        embeddedInNotch: true,
-                        showStocks: model.inlineSettingsShowsStocks,
-                        initialSectionKey: model.inlineSettingsInitialSection
-                    )
+                    NotchUnifiedSettingsView()
                 case .home: NotchHomePage(model: model, excludedQuickDestinationID: .home)
                 case .system: NotchSystemPage()
                 case .audio: NotchAudioPage()
@@ -667,8 +668,7 @@ struct NotchSurfaceView: View {
                     NotchCapturePage(
                         onPrepareForCapture: NotchSurfaceController.shared.hideForCapture,
                         onOpenCaptureSettings: {
-                            NotchSurfaceController.shared.dismiss()
-                            AppState.shared.navigate(to: .capture)
+                            NotchSurfaceController.shared.openUnifiedSettings(destination: .capture)
                         }
                     )
                 case .units:
@@ -686,8 +686,7 @@ struct NotchSurfaceView: View {
                         NotchLinksPage(
                             model: links,
                             onOpenSettings: {
-                                NotchSurfaceController.shared.dismiss()
-                                AppState.shared.navigate(to: .finderSearch)
+                                NotchSurfaceController.shared.openUnifiedSettings(destination: .finderSearch)
                             },
                             onSearchFocusChanged: NotchSurfaceController.shared.setUtilityEditing
                         )
@@ -802,24 +801,25 @@ struct NotchSurfaceView: View {
         if onNotchWing {
             let notchGap = model.notchSize.width
             let inner = stateSize.width - 2 * flare.width
-            let wing = max(56, (inner - notchGap - 32) / 2)
+            let wing = NotchSurfaceLayout.headerWingWidth(bodyWidth: inner, notchWidth: notchGap, horizontalPadding: 16)
             HStack(spacing: 0) {
                 ref29HeaderLeftWing(page: page, compact: !isWide, searchPlacement: searchPlacement)
                     .frame(width: wing, alignment: .leading)
 
                 Color.clear.frame(width: notchGap)
 
-                ref29HeaderRightWing(page: page, compact: !isWide)
+                ref29HeaderRightWing(page: page, compact: !isWide, availableWidth: wing)
                     .frame(width: wing, alignment: .trailing)
             }
             .padding(.horizontal, 16)
             .frame(height: max(model.notchSize.height, Self.m.bandHeight) + 2)
         } else {
+            let inner = stateSize.width - 2 * flare.width
             HStack(spacing: 8) {
                 ref29HeaderLeftWing(page: page, compact: !isWide, searchPlacement: searchPlacement)
                 Spacer(minLength: 8)
                     .overlay { if !atNotch { WindowDragHandle().help(L10n.t("Kéo để dời khay")) } }
-                ref29HeaderRightWing(page: page, compact: !isWide)
+                ref29HeaderRightWing(page: page, compact: !isWide, availableWidth: inner * 0.6)
             }
             .padding(.horizontal, 16)
             .frame(height: Self.m.plainHeaderHeight + 2)
@@ -837,17 +837,60 @@ struct NotchSurfaceView: View {
                 Button {
                     NotchSurfaceController.shared.returnFromInlineNotchSettings()
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(L10n.t("Quay lại"))
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(.white.opacity(0.86))
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.white.opacity(0.08))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                            )
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t("Quay lại"))
                 .accessibilityLabel(L10n.t("Quay lại"))
-                Text(currentDestinationTitle(page: page))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.96))
+
+                Text(L10n.t("Cài đặt"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.94))
                     .lineLimit(1)
+
+                Text("·")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.32))
+
+                Text(AppState.shared.selection.titleVI)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.58))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Button {
+                    NotchSurfaceController.shared.popOutSettingsToWindow()
+                } label: {
+                    Image(systemName: "macwindow.on.rectangle")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.54))
+                        .frame(width: 22, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.white.opacity(0.06))
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("Mở trong cửa sổ riêng"))
+                .accessibilityLabel(L10n.t("Mở trong cửa sổ riêng"))
             } else {
                 // BuildNotch 5-Tab Obsidian Capsule (Home · Dev Tools · File Tray · Clipboard · System)
                 headerPrimaryTabStrip(page: page, compact: onNotchWing)
@@ -976,12 +1019,44 @@ struct NotchSurfaceView: View {
         .accessibilityIdentifier("notch.clipboard.headerSearchButton")
     }
 
-    private func ref29HeaderRightWing(page: Page, compact: Bool) -> some View {
+    private func ref29HeaderRightWing(page: Page, compact: Bool, availableWidth: CGFloat) -> some View {
         let onNotchWing = atNotch && !plainScreen
         let metrics = SystemMonitorManager.shared.currentMetrics
         let cpuPct = Int(metrics.cpuUsage.rounded())
+        let ramPct = Int(metrics.memoryPercentage.rounded())
+        let hasBattery = metrics.batteryLevel > 0
+        let batPct = Int(metrics.batteryLevel.rounded())
         let editing = model.isEditingDashboard && model.extraModule == .home
-        return HStack(spacing: 6) {
+        let showEditLabel = !onNotchWing || NotchSurfaceLayout.rightWingFitsEditLabel(wingWidth: availableWidth)
+        let emerald = Color(red: 0.133, green: 0.773, blue: 0.369)
+        let batterySymbol: String = {
+            if metrics.isCharging { return "battery.100percent.bolt" }
+            if batPct >= 88 { return "battery.100percent" }
+            if batPct >= 63 { return "battery.75percent" }
+            if batPct >= 38 { return "battery.50percent" }
+            if batPct >= 15 { return "battery.25percent" }
+            return "battery.0percent"
+        }()
+        let batteryIconColor: Color = {
+            if metrics.isCharging { return emerald }
+            if batPct <= 10 { return Color(red: 0.937, green: 0.267, blue: 0.267) }
+            if batPct <= 20 { return Color(red: 0.961, green: 0.620, blue: 0.043) }
+            return .white.opacity(0.48)
+        }()
+        let telemetryHelp: String = {
+            var parts = [
+                "CPU \(cpuPct)%",
+                "RAM \(ramPct)% (\(metrics.memoryUsedString)/\(metrics.memoryTotalString))",
+            ]
+            if hasBattery {
+                parts.append(metrics.isCharging
+                    ? "\(L10n.t("Pin")) \(batPct)% (\(L10n.t("Đang sạc")))"
+                    : "\(L10n.t("Pin")) \(batPct)%")
+            }
+            return parts.joined(separator: " · ")
+        }()
+
+        return HStack(spacing: 5) {
             if model.extraModule != .settings {
                 Button {
                     if model.extraModule != .home {
@@ -994,55 +1069,93 @@ struct NotchSurfaceView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        if !editing {
-                            Image(systemName: "square.grid.2x2")
-                                .font(.system(size: 9.5, weight: .medium))
+                        Image(systemName: editing ? "checkmark" : "square.grid.2x2")
+                            .font(.system(size: 9.5, weight: editing ? .bold : .medium))
+                        if showEditLabel {
+                            Text(editing ? L10n.t("Xong") : L10n.t("Sửa"))
+                                .font(.system(size: 10.5, weight: .semibold))
                         }
-                        Text(editing ? L10n.t("Xong") : L10n.t("Sửa"))
-                            .font(.system(size: 10.5, weight: .semibold))
                     }
-                    .foregroundStyle(editing ? .black : .white.opacity(0.76))
-                    .padding(.horizontal, 8)
-                    .frame(height: 21)
+                    .foregroundStyle(editing ? Color.black : .white.opacity(0.84))
+                    .padding(.horizontal, showEditLabel ? 8 : 6)
+                    .frame(height: 22)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(editing ? Color(red: 0.133, green: 0.773, blue: 0.369) : Color.white.opacity(0.06))
+                            .fill(editing ? emerald : Color(red: 0.105, green: 0.105, blue: 0.120))
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(
+                                editing ? Color.white.opacity(0.24) : Color.white.opacity(0.10),
+                                lineWidth: 0.75
+                            )
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
                 .help(editing ? L10n.t("Lưu thứ tự thẻ") : L10n.t("Sắp xếp thứ tự thẻ trên Dashboard"))
+                .accessibilityLabel(editing ? L10n.t("Xong") : L10n.t("Sửa"))
             }
 
-            // Live CPU · RAM telemetry pill (BuildNotch right wing)
+            // Compact live CPU% · RAM% · Pin% telemetry capsule (Refactoring UI §2.7.1 & §4.7.2)
             Button {
-                NotchSurfaceController.shared.selectPrimaryShellTab(.system)
+                if model.extraModule == .settings {
+                    AppState.shared.selectDestination(.system)
+                } else {
+                    NotchSurfaceController.shared.selectPrimaryShellTab(.system)
+                }
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "cpu")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.50))
-                    Text("\(cpuPct)%")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.78))
-                    if !compact {
-                        Image(systemName: "memorychip")
+                HStack(spacing: 6) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "cpu")
                             .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.50))
-                            .padding(.leading, 3)
-                        Text("\(metrics.memoryUsedString)/\(metrics.memoryTotalString)")
+                            .foregroundStyle(.white.opacity(0.48))
+                        Text("\(cpuPct)%")
                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.78))
+                            .foregroundStyle(.white.opacity(0.86))
+                    }
+                    if !compact {
+                        HStack(spacing: 3) {
+                            Image(systemName: "memorychip")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.48))
+                            Text("\(ramPct)%")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.86))
+                        }
+                        if hasBattery {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: batterySymbol)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(batteryIconColor)
+                                Text("\(batPct)%")
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .monospacedDigit()
+                                    .foregroundStyle(batPct <= 10 && !metrics.isCharging ? Color(red: 0.96, green: 0.45, blue: 0.45) : .white.opacity(0.86))
+                            }
+                        }
                     }
                 }
-                .padding(.horizontal, 6)
-                .frame(height: 21)
+                .padding(.horizontal, 7)
+                .frame(height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(red: 0.082, green: 0.082, blue: 0.094))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .fixedSize()
-            .help(L10n.t("Hệ thống"))
+            .help(telemetryHelp)
+            .accessibilityLabel(telemetryHelp)
 
             ref29HeaderControlsView(compact: onNotchWing)
         }
@@ -1051,18 +1164,20 @@ struct NotchSurfaceView: View {
     }
 
     private func ref29HeaderControlsView(compact: Bool) -> some View {
-        HStack(spacing: 4) {
+        let inSettings = model.extraModule == .settings
+        let emerald = Color(red: 0.133, green: 0.773, blue: 0.369)
+        return HStack(spacing: 3) {
             Button {
                 NotchSurfaceController.shared.togglePin()
             } label: {
                 Image(systemName: model.isPinned ? "pin.fill" : "pin")
                     .font(.system(size: 10, weight: .medium))
                     .rotationEffect(.degrees(model.isPinned ? 0 : 35))
-                    .foregroundStyle(model.isPinned ? Color(red: 0.133, green: 0.773, blue: 0.369) : .white.opacity(0.56))
-                    .frame(width: 22, height: 22)
+                    .foregroundStyle(model.isPinned ? emerald : .white.opacity(0.56))
+                    .frame(width: 21, height: 22)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(model.isPinned ? Color(red: 0.133, green: 0.773, blue: 0.369).opacity(0.16) : Color.clear)
+                            .fill(model.isPinned ? emerald.opacity(0.16) : Color.clear)
                     )
                     .contentShape(Rectangle())
             }
@@ -1071,28 +1186,27 @@ struct NotchSurfaceView: View {
             .accessibilityLabel(model.isPinned ? L10n.t("Bỏ ghim") : L10n.t("Ghim"))
             .accessibilityAddTraits(model.isPinned ? .isSelected : [])
 
-            Menu {
-                Button(L10n.t("Cài đặt Dynamic Island…")) {
-                    NotchSurfaceController.shared.openInlineNotchSettings()
-                }
-                Button(L10n.t("Cài đặt đầy đủ…")) {
-                    NotchSurfaceController.shared.openNotchSettings()
-                }
-                Divider()
-                Button(L10n.t("Thoát XFinder")) {
-                    NSApplication.shared.terminate(nil)
+            Button {
+                if inSettings {
+                    NotchSurfaceController.shared.returnFromInlineNotchSettings()
+                } else {
+                    NotchSurfaceController.shared.openUnifiedSettings(destination: .notchInterface)
                 }
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.58))
-                    .frame(width: 22, height: 22)
+                    .font(.system(size: 10.5, weight: inSettings ? .semibold : .medium))
+                    .foregroundStyle(inSettings ? .white : .white.opacity(0.58))
+                    .frame(width: 21, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(inSettings ? Color.white.opacity(0.14) : Color.clear)
+                    )
                     .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .buttonStyle(.plain)
             .help(L10n.t("Cài đặt"))
+            .accessibilityLabel(L10n.t("Cài đặt"))
+            .accessibilityAddTraits(inSettings ? .isSelected : [])
 
             Button {
                 NotchSurfaceController.shared.dismiss()
@@ -1101,7 +1215,7 @@ struct NotchSurfaceView: View {
                     if compact {
                         Image(systemName: "xmark")
                             .font(.system(size: 10, weight: .bold))
-                            .frame(width: 22, height: 22)
+                            .frame(width: 21, height: 22)
                     } else {
                         Text(L10n.t("Đóng"))
                             .font(.system(size: 11, weight: .medium))

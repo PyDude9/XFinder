@@ -11633,6 +11633,10 @@
       "en": "Open in New Window",
       "scope": "sentence"
     },
+    "Mở trong cửa sổ riêng": {
+      "en": "Open in separate window",
+      "scope": "sentence"
+    },
     "Mở trong ngăn kia": {
       "en": "Open in Other Pane",
       "scope": "sentence"

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// P3 (2026-10-13): `SidebarTile` (a name, Foundation-only, in `SidebarDestination.swift`) resolved to a real
 /// `Color` here — the only file that needs AppKit's `NSColor.system*` constants, so the model stays testable.
-private extension SidebarTile {
+extension SidebarTile {
     var color: Color {
         switch self {
         case .gray: return Color(nsColor: .systemGray)

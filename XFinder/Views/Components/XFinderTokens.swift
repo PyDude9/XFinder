@@ -193,8 +193,13 @@ enum XFinderTokens {
         static let rowVerticalPadding: CGFloat = 8
         /// Gap between two sections (title + card), aligned to 4pt scale.
         static let sectionGap: CGFloat = 24
-        /// Subtle canvas behind elevated grouped cards (follows Light/Dark natively).
-        static let contentBackground = Color(nsColor: .windowBackgroundColor)
+        /// Subtle canvas behind elevated grouped cards (Obsidian #09090B in Dark mode so Unified Settings
+        /// merges seamlessly inside Dynamic Island; native windowBackgroundColor in Light mode).
+        static let contentBackground = Color(nsColor: NSColor(name: "XFinderSettingsCanvas") { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(red: 0.035, green: 0.035, blue: 0.043, alpha: 1.0)
+                : NSColor.windowBackgroundColor
+        })
         /// A keyboard shortcut drawn as a keycap ("⌘⇧V").
         static let keycap = SwiftUI.Font.system(size: 12, weight: .medium, design: .rounded)
     }

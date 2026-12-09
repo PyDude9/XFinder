@@ -104,8 +104,7 @@ final class NotchSurfaceController {
         }
         feedback.onOpenIssuesPage = { NSWorkspace.shared.open($0) }
         feedback.onOpenDiagnostics = { [weak self] in
-            self?.dismiss()
-            AppState.shared.navigate(to: .about)
+            self?.openUnifiedSettings(destination: .about)
             return true
         }
         DropTrayStore.shared.onItemsChanged = { [weak self] count in
@@ -267,13 +266,16 @@ final class NotchSurfaceController {
         }
     }
 
+    /// Whether Dynamic Island is enabled in user preferences (read by `AppState.navigate`).
+    var isNotchEnabled: Bool { enabled }
+
     func openNotchSettings() {
-        dismiss()
-        AppState.shared.navigate(to: .notchInterface)
+        openUnifiedSettings(destination: .notchInterface)
     }
 
     private var notchSettingsReturnDestination: NotchDestinationID?
     private var sectionsReturnDestination: NotchDestinationID?
+    private var modalWindowObservers: [NSObjectProtocol] = []
 
     func refreshPinnedTools() {
         model.pinnedToolIDs = NotchToolsDirectoryRules.resolvedPinned(
@@ -314,14 +316,65 @@ final class NotchSurfaceController {
     }
 
     func openInlineNotchSettings(showStocks: Bool = false, section: String? = nil) {
-        guard enabled else { openNotchSettings(); return }
-        model.inlineSettingsShowsStocks = showStocks
-        model.inlineSettingsInitialSection = section ?? (showStocks ? "stocks" : nil)
+        let dest: SidebarDestination = {
+            if showStocks || section == "stocks" { return .stocks }
+            if section == "revenue" { return .revenue }
+            if section == "websiteAnalytics" { return .websiteAnalytics }
+            if section == "about" { return .about }
+            return .notchInterface
+        }()
+        let notchSub: String? = (dest == .notchInterface) ? section : nil
+        openUnifiedSettings(destination: dest, notchSection: notchSub)
+    }
+
+    /// Unified Settings hub hosted directly inside Dynamic Island (falls back to the standalone window only
+    /// when Dynamic Island itself is disabled so the user can never be locked out).
+    func openUnifiedSettings(destination: SidebarDestination? = nil, notchSection: String? = nil) {
+        let target = destination ?? AppState.shared.selection
+        guard enabled else {
+            AppState.shared.openStandaloneSettingsWindow(destination: target)
+            return
+        }
+        AppState.shared.selectDestination(target)
+        model.inlineSettingsShowsStocks = (target == .stocks)
+        model.inlineSettingsInitialSection = notchSection
         if machine.activeExtra != .settings {
             notchSettingsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
             dispatch(.openExtra(.settings))
+        } else {
+            render()
         }
-        ensurePanelKeyForKeyboard()
+        openedViaHotkey = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
+        syncPanelLevelForModals()
+    }
+
+    /// Escape hatch: detaches the current Unified Settings page into the standalone resizable macOS window.
+    func popOutSettingsToWindow() {
+        let current = AppState.shared.selection
+        dismiss()
+        AppState.shared.openStandaloneSettingsWindow(destination: current)
+    }
+
+    /// True whenever an AppKit modal (`NSOpenPanel`, `NSSavePanel`, alert) or sheet is active.
+    private var hasActiveModalOrSheet: Bool {
+        if NSApp.modalWindow != nil || panel?.attachedSheet != nil { return true }
+        return NSApp.windows.contains { win in
+            win.isVisible && (win is NSOpenPanel || win is NSSavePanel || win.isSheet)
+        }
+    }
+
+    /// Steps the `.statusBar` Notch panel down to `.floating` while a modal/file-picker/sheet is open
+    /// so macOS `NSOpenPanel` (`.modalPanel` level) never slides behind Dynamic Island Unified Settings,
+    /// then restores `.statusBar` as soon as the modal closes.
+    private func syncPanelLevelForModals() {
+        guard let panel else { return }
+        let shouldYield = (machine.activeExtra == .settings) && hasActiveModalOrSheet
+        let desiredLevel: NSWindow.Level = shouldYield ? .floating : .statusBar
+        if panel.level != desiredLevel {
+            panel.level = desiredLevel
+        }
     }
 
     func returnFromInlineNotchSettings() {
@@ -503,6 +556,19 @@ final class NotchSurfaceController {
                 }
             }
         }
+        if modalWindowObservers.isEmpty {
+            let names: [Notification.Name] = [
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.willCloseNotification,
+                NSWindow.willBeginSheetNotification,
+                NSWindow.didEndSheetNotification,
+            ]
+            modalWindowObservers = names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    runOnMainActor { self?.syncPanelLevelForModals() }
+                }
+            }
+        }
     }
 
     private func refreshFullscreenVisibility() {
@@ -527,6 +593,8 @@ final class NotchSurfaceController {
         workspaceObservers.removeAll()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver); self.screenObserver = nil }
         if let terminateObserver { NotificationCenter.default.removeObserver(terminateObserver); self.terminateObserver = nil }
+        for obs in modalWindowObservers { NotificationCenter.default.removeObserver(obs) }
+        modalWindowObservers.removeAll()
         fullscreenInspections.removeAll()
         cancelWork()
         if let m = clipboardKeyMonitor { NSEvent.removeMonitor(m); clipboardKeyMonitor = nil }
@@ -1510,8 +1578,7 @@ final class NotchSurfaceController {
         )
         let vm = RevenueViewModel(coordinator: coordinator, clock: clock)
         vm.onOpenSettingsRequested = { [weak self] in
-            self?.dismiss()
-            AppState.shared.navigate(to: .revenue)
+            self?.openUnifiedSettings(destination: .revenue)
         }
         revenueCoordinator = coordinator
         revenueViewModel = vm
@@ -1692,8 +1759,7 @@ final class NotchSurfaceController {
         }
         let viewModel = WebsiteAnalyticsViewModel.makeDefault()
         viewModel.onOpenSettingsRequested = { [weak self] in
-            self?.dismiss()
-            AppState.shared.navigate(to: .websiteAnalytics)
+            self?.openUnifiedSettings(destination: .websiteAnalytics)
         }
         websiteAnalyticsViewModel = viewModel
         model.websiteAnalyticsViewModel = viewModel
@@ -2258,6 +2324,7 @@ final class NotchSurfaceController {
 
     private func handle(_ type: NSEvent.EventType) {
         if (type == .leftMouseDown || type == .rightMouseDown), openedViaHotkey, state.isOpen {
+            if model.isPinned || hasActiveModalOrSheet { return }
             let point = NSEvent.mouseLocation
             let insideSurface = (panel?.isVisible ?? false) && drawnFrame.insetBy(dx: -12, dy: -12).contains(point)
             let insideDetail = (detailPanel?.isVisible ?? false) && (detailPanel?.frame.contains(point) ?? false)
@@ -2670,9 +2737,7 @@ final class NotchSurfaceController {
     /// P2: the AI usage tool's "set up %" link — the statusLine install lives on the Agent AI settings page (P3)
     /// (installing edits ~/.claude/settings.json, so it is a deliberate button there, never a switch on the notch).
     func openAgentSettings() {
-        dismiss()
-        AppState.shared.navigate(to: .aiAgents)
-        AppState.shared.bringMainWindowFront()
+        openUnifiedSettings(destination: .aiAgents)
     }
 
     func openAgentTerminal(_ session: AgentSession) {
@@ -3048,12 +3113,10 @@ final class NotchSurfaceController {
     /// D4: a locked clip cannot be pasted, previewed, spoken or edited from the notch — it opens the
     /// Library at its board instead (the only place that can prompt Touch ID and show it).
     func openLibraryForLocked(_ record: ClipboardRecord) {
-        dismiss()
-        AppState.shared.navigate(to: .clipboard)
-        AppState.shared.bringMainWindowFront()
         if let boardID = record.lockedBoardID {
             ClipboardLibraryStore.shared.query.scope = .board(boardID)
         }
+        openUnifiedSettings(destination: .clipboard)
     }
 
     func pasteFromClipboardPage(_ record: ClipboardRecord, plainText: Bool = false) {
@@ -3147,16 +3210,12 @@ final class NotchSurfaceController {
     /// "Tạo bảng ghim mới": boards are made on the Cài đặt Clipboard page (one place, not an overlay
     /// inside a 440 pt hub); the hub closes so the window is not behind it.
     func openClipboardSettings() {
-        dismiss()
-        AppState.shared.navigate(to: .settingsClipboard)
-        AppState.shared.bringMainWindowFront()
+        openUnifiedSettings(destination: .settingsClipboard)
     }
 
     /// P1: the chip row's Library button — every clip, beyond the capped history the deck draws from (D3).
     func openLibrary() {
-        dismiss()
-        AppState.shared.navigate(to: .clipboard)
-        AppState.shared.bringMainWindowFront()
+        openUnifiedSettings(destination: .clipboard)
     }
 
     // MARK: - D1: speak, edit
@@ -3380,8 +3439,19 @@ final class NotchSurfaceController {
 
         let settingsPresented = machine.activeExtra == .settings
         let scale = Self.displayID(for: screen).map { displayScale(for: $0) } ?? .regular
-        let metrics = NotchSurfaceLayout.Metrics.standard.resized(scale)
+        var metrics = NotchSurfaceLayout.Metrics.standard.resized(scale)
+        let topClearance: CGFloat = (notch.height > 0) ? max(notch.height, metrics.bandHeight) : metrics.plainHeaderHeight
+        metrics.settingsBodyHeight = NotchSurfaceLayout.clampedSettingsBodyHeight(
+            screenHeight: screen.frame.height,
+            visibleHeight: screen.visibleFrame.height,
+            topClearance: topClearance,
+            metrics: metrics
+        )
+        metrics.settingsWidth = min(metrics.settingsWidth, max(metrics.wideWidth, screen.frame.width - 2 * metrics.topFillet - 24))
         model.displayScale = scale
+        model.settingsBodyHeight = metrics.settingsBodyHeight
+        model.settingsWidth = metrics.settingsWidth
+        syncPanelLevelForModals()
         let layoutState: NotchSurfaceMachine.State = {
             if case .expanded = machine.state, model.extraModule != nil {
                 return model.preferNarrowExtraModule && !settingsPresented ? .expanded(.nowPlaying) : .expanded(.aiUsage)

@@ -427,8 +427,7 @@ struct NotchSectionsView: View {
 
     private func openSettings(for entry: NotchToolsDirectoryRules.UnreadyEntry) {
         if let raw = entry.settingsTarget, let dest = SidebarDestination(rawValue: raw) {
-            NotchSurfaceController.shared.dismiss()
-            AppState.shared.navigate(to: dest)
+            NotchSurfaceController.shared.openUnifiedSettings(destination: dest)
         } else {
             NotchSurfaceController.shared.openInlineNotchSettings()
         }

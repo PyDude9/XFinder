@@ -71,11 +71,13 @@ enum NotchSurfaceLayout {
         var plainHeaderHeight: CGFloat = 34
         var narrowWidth: CGFloat = 460
         var wideWidth: CGFloat = 760
+        /// Unified Full Settings drawer inside Dynamic Island: 216pt Obsidian sidebar + ~680pt detail canvas.
+        var settingsWidth: CGFloat = 920
         var narrowDrop: CGFloat = 256     // 292 − 36
         var wideDrop: CGFloat = 256       // 292 − 36
         var toolDrop: CGFloat = 256       // 292 − 36
         var expandedBodyHeight: CGFloat = 224
-        var settingsBodyHeight: CGFloat = 360
+        var settingsBodyHeight: CGFloat = 540
         var bottomNavHeight: CGFloat = 28
         var shellBodySlack: CGFloat = 4
 
@@ -85,6 +87,7 @@ enum NotchSurfaceLayout {
             var result = self
             result.wideWidth += scale.widthAdjustment
             result.narrowWidth += scale.widthAdjustment / 2
+            result.settingsWidth += scale.widthAdjustment
             return result
         }
         /// The expanded shape flares into the top edge: 19 pt each side.
@@ -290,11 +293,13 @@ enum NotchSurfaceLayout {
         case .activity:
             return CGSize(width: notch.width + 2 * m.activityWing, height: notch.height + m.activityDrop)
         case .expanded(let page) where anchor == .pointer:
-            return CGSize(width: m.expandedWidth(for: page), height: m.bandHeight + m.expandedDrop(for: page)
+            let w = settingsPresented ? m.settingsWidth : m.expandedWidth(for: page)
+            return CGSize(width: w, height: m.bandHeight + m.expandedDrop(for: page)
                           + (settingsPresented ? m.settingsExtraHeight : 0))
         case .expanded(let page):
             let topClearance: CGFloat = (notch.height > 0) ? max(notch.height, m.bandHeight) : m.plainHeaderHeight
-            return CGSize(width: max(m.expandedWidth(for: page), notch.width) + 2 * m.topFillet,
+            let bodyW = settingsPresented ? m.settingsWidth : m.expandedWidth(for: page)
+            return CGSize(width: max(bodyW, notch.width) + 2 * m.topFillet,
                           height: topClearance + m.expandedDrop(for: page) + (settingsPresented ? m.settingsExtraHeight : 0))
         }
     }
@@ -333,11 +338,33 @@ enum NotchSurfaceLayout {
     /// `setFrame` (the grow / shrink-after-0.32 s / union dance of D0c is gone with it). The transparent
     /// part of the window must let clicks through (measured with `NSWindow.windowNumber(at:)`), and the
     /// drop target / hit-tests use `frame(for:)` of the DRAWN state, never this frame.
+    /// Available width on one header wing beside the physical camera notch (`notchWidth`) inside `bodyWidth`.
+    /// Used by `NotchSurfaceView` so right-wing controls (`Edit/Done`, `CPU/RAM/Battery %`, `Pin/Settings/Close`)
+    /// never spill leftward into the physical hardware notch cutout.
+    static func headerWingWidth(bodyWidth: CGFloat, notchWidth: CGFloat, horizontalPadding: CGFloat = 16) -> CGFloat {
+        max(56, (bodyWidth - notchWidth - 2 * horizontalPadding) / 2)
+    }
+
+    /// True when a notched header right wing has enough horizontal clearance for the full `Edit/Done` text pill
+    /// alongside the `CPU% · RAM% · Pin%` telemetry capsule and 3 icon controls (`263 pt` worst-case at 100%).
+    static func rightWingFitsEditLabel(wingWidth: CGFloat) -> Bool {
+        wingWidth >= 266
+    }
+
+    /// Maximum settings body height that keeps the unified Settings drawer cleanly above the Dock with margin.
+    static func clampedSettingsBodyHeight(screenHeight: CGFloat, visibleHeight: CGFloat,
+                                          topClearance: CGFloat, metrics m: Metrics = .standard) -> CGFloat {
+        let maxShellHeight = max(360, min(screenHeight, visibleHeight + topClearance) - 24)
+        let chrome = topClearance + m.bottomNavHeight + m.shellBodySlack
+        return min(m.settingsBodyHeight, max(280, maxShellHeight - chrome))
+    }
+
     static func panelSize(notch: CGRect, timerActive: Bool = false, settingsPresented: Bool = false, metrics m: Metrics = .standard) -> CGSize {
         let all: [WingItem] = [.agent, .files, .music, .timer]
         let fullWing = wingWidth(left: [.agent, .files], right: [.music, .timer], metrics: m)
+        let expandedBodyW = settingsPresented ? m.settingsWidth : max(m.wideWidth, m.narrowWidth)
         let widths: [CGFloat] = [
-            max(m.wideWidth, m.narrowWidth, notch.width) + 2 * m.topFillet,          // every hub page, flares included
+            max(expandedBodyW, notch.width) + 2 * m.topFillet,                       // every hub page, flares included
             notch.width + 2 * fullWing + 2 * m.collapsedFillet,                      // the fullest collapsed wings
             notch.width + 2 * m.nowPlayingPeekWing, notch.width + 2 * m.activityWing,
             max(m.pillWidth, sideWidth(all, metrics: m) + 2 * m.wingSpacing + 2 * m.wingInset),

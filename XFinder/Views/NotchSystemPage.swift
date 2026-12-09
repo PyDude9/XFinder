@@ -203,8 +203,7 @@ struct NotchSystemPage: View {
             .fixedSize()
 
             Button {
-                NotchSurfaceController.shared.dismiss()
-                AppState.shared.navigate(to: .system)
+                NotchSurfaceController.shared.openUnifiedSettings(destination: .system)
             } label: {
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 10.5, weight: .semibold))

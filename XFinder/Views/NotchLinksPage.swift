@@ -408,7 +408,6 @@ struct NotchLinksPage: View {
             onOpenSettings()
         } else {
             AppState.shared.navigate(to: .finderSearch)
-            AppState.shared.bringMainWindowFront()
         }
     }
 }
