@@ -5,11 +5,18 @@ import SwiftUI
 struct ProBadge: View {
     var body: some View {
         Text("PRO")
-            .font(XFinderTokens.Font.caption.weight(.bold))
+            .font(XFinderTokens.Font.caption.weight(.semibold))
             .padding(.horizontal, XFinderTokens.Space.tight)
             .padding(.vertical, XFinderTokens.Space.hairline)
-            .background(Capsule().fill(Color.primary))
-            .foregroundColor(Color(nsColor: .windowBackgroundColor))
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .fill(XFinderTokens.Fill.inset)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .strokeBorder(XFinderTokens.Settings.cardStroke, lineWidth: 1)
+            )
+            .foregroundColor(.secondary)
             .accessibilityLabel(L10n.t("Cần XFinder Pro"))
     }
 }

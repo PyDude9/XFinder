@@ -21,7 +21,18 @@ enum NotchSurfaceLayout {
     /// P1 (2026-10-13, measured on the owner's OneNotch screenshots: the collapsed shape is 262 × 32 — exactly
     /// the notch's height, nothing hangs below it — with one icon in each WING beside the camera). What can sit
     /// in a wing: the left one carries agents and held files, the right one the track and a countdown.
-    enum WingItem: Equatable { case agent, files, music, timer, agentActivity, agentCounted }
+    enum WingItem: Equatable, Hashable {
+        case agent, files, music, timer, agentActivity, agentCounted
+        /// Multiple distinct agent kinds live simultaneously (2 or 3 tiles side-by-side, each with its own status badge).
+        case agentMulti(Int)
+
+        var isAgentSlot: Bool {
+            switch self {
+            case .agent, .agentCounted, .agentMulti: return true
+            default: return false
+            }
+        }
+    }
 
     struct Metrics: Equatable {
         /// Collapsed wings: the narrowest wing (262 = 185 + 2 × 38.5, measured), the gap between its content and
@@ -37,7 +48,8 @@ enum NotchSurfaceLayout {
             case .files: return 34      // tray glyph + a two-digit count
             case .music: return 24      // the waveform bars, or an 18-pt artwork thumb (one item ⇒ the measured 38.5 wing)
             case .timer: return 50      // timer glyph + "12:34"
-            case .agentCounted: return 32    // the lead agent's tile + the number of live sessions beside it (owner: no stacked tiles)
+            case .agentCounted: return 32    // the lead agent's tile + the number of live sessions beside it
+            case .agentMulti(let kinds): return kinds >= 3 ? 84 : 56
             case .agentActivity: return 18   // the 3×3 activity grid (OneNotch shows one on the right wing while an agent runs)
             }
         }
@@ -52,19 +64,21 @@ enum NotchSurfaceLayout {
         var nowPlayingPeekWing: CGFloat = 118
         /// Height of the peek strip below the notch.
         var peekDrop: CGFloat = 40
-        /// Ref-29 shell geometry (650 × 228 wide / 420 × 228 narrow at a physical notch; 650 × 222 / 420 × 222
-        /// on notchless screens): top header (`32pt` notched / `26pt` plain, +`2pt` pad inside view),
-        /// `156pt` middle content container, and `36pt` bottom navigation bar (+`4pt` shell slack below header).
-        var bandHeight: CGFloat = 32
-        var plainHeaderHeight: CGFloat = 26
-        var narrowWidth: CGFloat = 382
-        var wideWidth: CGFloat = 612
-        var narrowDrop: CGFloat = 196     // 228 − 32
-        var wideDrop: CGFloat = 196       // 228 − 32
-        var toolDrop: CGFloat = 196       // 228 − 32
-        var expandedBodyHeight: CGFloat = 156
-        var settingsBodyHeight: CGFloat = 322
-        var bottomNavHeight: CGFloat = 36
+        /// BuildNotch-unified expanded shell geometry (798 × 292 notched / 798 × 290 notchless):
+        /// top header (`36pt` notched / `34pt` plain), `224pt` tall Dashboard Card Rail viewport,
+        /// and `28pt` minimal Bottom Hint Bar (+`4pt` shell slack = `256pt` drop below header).
+        var bandHeight: CGFloat = 36
+        var plainHeaderHeight: CGFloat = 34
+        var narrowWidth: CGFloat = 460
+        var wideWidth: CGFloat = 760
+        /// Unified Full Settings drawer inside Dynamic Island: 216pt Obsidian sidebar + ~680pt detail canvas.
+        var settingsWidth: CGFloat = 920
+        var narrowDrop: CGFloat = 256     // 292 − 36
+        var wideDrop: CGFloat = 256       // 292 − 36
+        var toolDrop: CGFloat = 256       // 292 − 36
+        var expandedBodyHeight: CGFloat = 224
+        var settingsBodyHeight: CGFloat = 540
+        var bottomNavHeight: CGFloat = 28
         var shellBodySlack: CGFloat = 4
 
         var settingsExtraHeight: CGFloat { settingsBodyHeight - expandedBodyHeight }
@@ -73,72 +87,69 @@ enum NotchSurfaceLayout {
             var result = self
             result.wideWidth += scale.widthAdjustment
             result.narrowWidth += scale.widthAdjustment / 2
+            result.settingsWidth += scale.widthAdjustment
             return result
         }
-        /// The expanded shape flares into the top edge: the top edge is 650 / 420 for a 612 / 382 body (measured),
-        /// so 19 pt each side, settling within a few points of height. The flares sit OUTSIDE the content, so a hub
-        /// at the notch is 2 × 19 pt wider than its body. A pointer tray has no top edge to flare into.
+        /// The expanded shape flares into the top edge: 19 pt each side.
         var topFillet: CGFloat = 19
         var topFilletDepth: CGFloat = 8
-        /// Measured per-row insets of the tall shapes fit a continuous corner of ≈ 30 (a circle needs r ≈ 35).
-        var expandedBottomRadius: CGFloat = 30
+        /// Continuous corner radius matching BuildNotch's Obsidian shell.
+        var expandedBottomRadius: CGFloat = 24
 
+        /// Unified expanded width across all main Dynamic Island pages so switching between
+        /// Home, Dev Tools, File Tray, Clipboard, System, and AI Usage never jumps width.
         static func isWide(_ page: NotchSurfaceMachine.Page) -> Bool {
-            page == .files || page == .clipboard || page == .agents || page == .aiUsage
+            true
         }
 
-        /// Internal page content budget inside `expandedBodyHeight` (`156pt`), verified per page by
+        /// Internal page content budget inside `expandedBodyHeight` (`224pt`), verified per page by
         /// `NotchSurfaceLayoutTests.testPageBudgetsFillTheirBodiesExactly`.
         func contentBudget(for page: NotchSurfaceMachine.Page) -> CGFloat {
             switch page {
-            case .nowPlaying: return 136
-            case .files, .clipboard, .agents: return 150
-            case .calendar, .timer, .aiUsage: return 156
+            case .nowPlaying: return 196
+            case .files, .clipboard, .agents: return 212
+            case .calendar, .timer, .aiUsage: return 224
             }
         }
 
-        /// P1 page budgets. Two pages fill their body to the point, so the numbers live HERE, the views read them, and
-        /// `testPageBudgetsFillTheirBodiesExactly` asserts they add up (P1 review: the two halves of each sum had lived in
-        /// different files with nothing tying them together).
-        /// Clipboard (wide body, 150): 2 + chip row 22 + 6 + card 112 + 8. OneNotch's cards are 163 × 123 in a hub with no
-        /// chip row; XFinder keeps its filters, so the card gives up 11 pt of height.
+        /// Page budgets inside the 224-pt BuildNotch viewport:
+        /// Clipboard (212): 2 + chip row 26 + 8 + card 168 + 8 = 212.
         var clipboardTopInset: CGFloat = 2
-        var chipRowHeight: CGFloat = 22
-        var chipToDeckGap: CGFloat = 6
-        var clipCardWidth: CGFloat = 162
-        var clipCardHeight: CGFloat = 112
-        var clipCardGap: CGFloat = 11
+        var chipRowHeight: CGFloat = 26
+        var chipToDeckGap: CGFloat = 8
+        var clipCardWidth: CGFloat = 174
+        var clipCardHeight: CGFloat = 168
+        var clipCardGap: CGFloat = 10
         var clipboardBottomInset: CGFloat = 8
-        /// Every other page: 4 on top, 12 below. Now Playing (narrow body, 136): 4 + artwork 88 + 6 + progress 26 + 12.
-        /// (OneNotch's artwork was measured "115" wide, but 115 + the bar + the times cannot fit a 136-pt body.)
-        var pageTopInset: CGFloat = 4
+        /// Now Playing (196): 6 + artwork 140 + 10 + progress 28 + 12 = 196.
+        var pageTopInset: CGFloat = 6
         var pageBottomInset: CGFloat = 12
-        var artworkSide: CGFloat = 88
-        var artworkToProgressGap: CGFloat = 6
-        var progressAreaHeight: CGFloat = 26
-        /// P2. Agents (wide, 150): 4 + header 18 + 6 + two 52-pt rows 6 apart + 12.
-        var agentsHeaderHeight: CGFloat = 18
-        var agentsHeaderGap: CGFloat = 6
-        var agentRowHeight: CGFloat = 52
-        var agentRowGap: CGFloat = 6
-        /// AI usage (wide, 156): 4 + header (provider tabs, Quota | Tokens) 22 + 6 + two columns 112 + 12.
-        var usageHeaderHeight: CGFloat = 22
-        var usageHeaderGap: CGFloat = 6
-        var usageColumnsHeight: CGFloat = 112
-        /// Calendar (narrow, 156): 4 + header 28 + 4 + nine-day strip 40 + 6 + list 62 + 12.
+        var artworkSide: CGFloat = 140
+        var artworkToProgressGap: CGFloat = 10
+        var progressAreaHeight: CGFloat = 28
+        /// Agents (212): 6 + header 22 + 8 + two 78-pt rows 8 apart + 12 = 212.
+        var agentsHeaderHeight: CGFloat = 22
+        var agentsHeaderGap: CGFloat = 8
+        var agentRowHeight: CGFloat = 78
+        var agentRowGap: CGFloat = 8
+        /// AI usage (224): 6 + header 24 + 8 + detail area 174 + 12 = 224.
+        var usageHeaderHeight: CGFloat = 24
+        var usageHeaderGap: CGFloat = 8
+        var usageColumnsHeight: CGFloat = 174
+        /// Calendar (224): 6 + header 28 + 6 + nine-day strip 46 + 8 + list 118 + 12 = 224.
         var calendarHeaderHeight: CGFloat = 28
-        var calendarHeaderGap: CGFloat = 4
-        var calendarStripHeight: CGFloat = 40
-        var calendarStripGap: CGFloat = 6
-        var calendarListHeight: CGFloat = 62
-        /// Timer (narrow, 156): 4 + title 16 + 6 + time 46 + 4 + ruler 22 + 6 + controls 40 + 12.
-        var timerTitleHeight: CGFloat = 16
-        var timerTitleGap: CGFloat = 6
-        var timerTimeHeight: CGFloat = 46
-        var timerTimeGap: CGFloat = 4
-        var timerRulerHeight: CGFloat = 22
-        var timerRulerGap: CGFloat = 6
-        var timerControlsHeight: CGFloat = 40
+        var calendarHeaderGap: CGFloat = 6
+        var calendarStripHeight: CGFloat = 46
+        var calendarStripGap: CGFloat = 8
+        var calendarListHeight: CGFloat = 118
+        /// Timer (224): 6 + title 20 + 8 + time 68 + 8 + ruler 34 + 12 + controls 56 + 12 = 224.
+        var timerTitleHeight: CGFloat = 20
+        var timerTitleGap: CGFloat = 8
+        var timerTimeHeight: CGFloat = 68
+        var timerTimeGap: CGFloat = 8
+        var timerRulerHeight: CGFloat = 34
+        var timerRulerGap: CGFloat = 12
+        var timerControlsHeight: CGFloat = 56
         /// The band's capsules (P2 review: three tools + a separate ✕ needed 93 pt in a narrow page's 86.5-pt right wing).
         /// The ✕ is now the toolbar capsule's last slot; `testTheBandsCapsulesFitTheirWings` keeps both wings honest.
         var bandInset: CGFloat = 12
@@ -175,8 +186,8 @@ enum NotchSurfaceLayout {
         var pillHeight: CGFloat = 24
         /// The drag zone reaches this far beyond each side of the notch, and this far below the top edge,
         /// so a file drag does not have to land on the notch to the pixel.
-        var dragMargin: CGFloat = 60
-        var dragDepth: CGFloat = 36
+        var dragMargin: CGFloat = 96
+        var dragDepth: CGFloat = 64
         /// A shaken-open tray sits this far below the pointer, as the old ShakePin tray did.
         var pointerGap: CGFloat = 24
         static let standard = Metrics()
@@ -209,9 +220,16 @@ enum NotchSurfaceLayout {
     /// agent's own tile on the left (OneNotch, owner's screenshot 2026-10-14: the agent on the left, a dot grid
     /// running on the right).
     static func wingItems(itemCount: Int, timerActive: Bool, nowPlayingActive: Bool,
-                          agentActive: Bool, agentBusy: Bool = false, agentCount: Int = 1) -> (left: [WingItem], right: [WingItem]) {
+                          agentActive: Bool, agentBusy: Bool = false, agentCount: Int = 1,
+                          agentKindCount: Int = 1) -> (left: [WingItem], right: [WingItem]) {
         var left: [WingItem] = [], right: [WingItem] = []
-        if agentActive { left.append(agentCount > 1 ? .agentCounted : .agent) }   // widen only when there is a number to show
+        if agentActive {
+            if agentKindCount >= 2 {
+                left.append(.agentMulti(min(agentKindCount, 3)))
+            } else {
+                left.append(agentCount > 1 ? .agentCounted : .agent)
+            }
+        }
         if agentActive && agentBusy { right.append(.agentActivity) }
         if itemCount > 0 { left.append(.files) }
         if nowPlayingActive { right.append(.music) }
@@ -224,7 +242,7 @@ enum NotchSurfaceLayout {
     /// 4 pt of slack each side. nil when the agent is not the left wing's first item or the screen has no notch (the
     /// pill packs both sides together; no edge to point at).
     static func agentEdgeRect(notch: CGRect, left: [WingItem], right: [WingItem], metrics m: Metrics = .standard) -> CGRect? {
-        guard notch.height > 0, let first = left.first, first == .agent || first == .agentCounted else { return nil }
+        guard notch.height > 0, let first = left.first, first.isAgentSlot else { return nil }
         let wing = wingWidth(left: left, right: right, metrics: m)
         let x = notch.minX - wing + m.wingEdgePadding
         return CGRect(x: x - 4, y: notch.minY, width: m.wingItemWidth(first) + 8, height: notch.height)
@@ -246,7 +264,8 @@ enum NotchSurfaceLayout {
     /// each side and exactly as tall as it (P1), or (`pillOnPlainScreens`) a pill on a screen without a notch.
     static func size(for state: NotchSurfaceMachine.State, anchor: NotchSurfaceMachine.Anchor,
                      itemCount: Int, notch: CGRect, timerActive: Bool = false, nowPlayingActive: Bool = false,
-                     agentActive: Bool = false, agentBusy: Bool = false, agentCount: Int = 1, pillOnPlainScreens: Bool = true,
+                     agentActive: Bool = false, agentBusy: Bool = false, agentCount: Int = 1, agentKindCount: Int = 1,
+                     pillOnPlainScreens: Bool = true,
                      compactActivity: Bool = false, settingsPresented: Bool = false, metrics m: Metrics = .standard) -> CGSize? {
         switch state {
         case .activity where compactActivity:
@@ -256,7 +275,7 @@ enum NotchSurfaceLayout {
         case .collapsed:
             let (left, right) = wingItems(itemCount: itemCount, timerActive: timerActive,
                                           nowPlayingActive: nowPlayingActive, agentActive: agentActive, agentBusy: agentBusy,
-                                          agentCount: agentCount)
+                                          agentCount: agentCount, agentKindCount: agentKindCount)
             guard !(left.isEmpty && right.isEmpty) else { return nil }
             if notch.height > 0 {
                 let wing = wingWidth(left: left, right: right, metrics: m)
@@ -274,11 +293,13 @@ enum NotchSurfaceLayout {
         case .activity:
             return CGSize(width: notch.width + 2 * m.activityWing, height: notch.height + m.activityDrop)
         case .expanded(let page) where anchor == .pointer:
-            return CGSize(width: m.expandedWidth(for: page), height: m.bandHeight + m.expandedDrop(for: page)
+            let w = settingsPresented ? m.settingsWidth : m.expandedWidth(for: page)
+            return CGSize(width: w, height: m.bandHeight + m.expandedDrop(for: page)
                           + (settingsPresented ? m.settingsExtraHeight : 0))
         case .expanded(let page):
             let topClearance: CGFloat = (notch.height > 0) ? max(notch.height, m.bandHeight) : m.plainHeaderHeight
-            return CGSize(width: max(m.expandedWidth(for: page), notch.width) + 2 * m.topFillet,
+            let bodyW = settingsPresented ? m.settingsWidth : m.expandedWidth(for: page)
+            return CGSize(width: max(bodyW, notch.width) + 2 * m.topFillet,
                           height: topClearance + m.expandedDrop(for: page) + (settingsPresented ? m.settingsExtraHeight : 0))
         }
     }
@@ -290,11 +311,12 @@ enum NotchSurfaceLayout {
     static func frame(for state: NotchSurfaceMachine.State, anchor: NotchSurfaceMachine.Anchor,
                       itemCount: Int, notch: CGRect, screen: CGRect, visible: CGRect,
                       pointer: CGPoint, timerActive: Bool = false, nowPlayingActive: Bool = false,
-                      agentActive: Bool = false, agentBusy: Bool = false, agentCount: Int = 1, pillOnPlainScreens: Bool = true,
+                      agentActive: Bool = false, agentBusy: Bool = false, agentCount: Int = 1, agentKindCount: Int = 1,
+                      pillOnPlainScreens: Bool = true,
                       compactActivity: Bool = false, settingsPresented: Bool = false, metrics m: Metrics = .standard) -> CGRect? {
         guard let size = size(for: state, anchor: anchor, itemCount: itemCount, notch: notch,
                               timerActive: timerActive, nowPlayingActive: nowPlayingActive, agentActive: agentActive,
-                              agentBusy: agentBusy, agentCount: agentCount,
+                              agentBusy: agentBusy, agentCount: agentCount, agentKindCount: agentKindCount,
                               pillOnPlainScreens: pillOnPlainScreens, compactActivity: compactActivity,
                               settingsPresented: settingsPresented, metrics: m) else { return nil }
         if case .expanded = state, anchor == .pointer {
@@ -316,11 +338,33 @@ enum NotchSurfaceLayout {
     /// `setFrame` (the grow / shrink-after-0.32 s / union dance of D0c is gone with it). The transparent
     /// part of the window must let clicks through (measured with `NSWindow.windowNumber(at:)`), and the
     /// drop target / hit-tests use `frame(for:)` of the DRAWN state, never this frame.
+    /// Available width on one header wing beside the physical camera notch (`notchWidth`) inside `bodyWidth`.
+    /// Used by `NotchSurfaceView` so right-wing controls (`Edit/Done`, `CPU/RAM/Battery %`, `Pin/Settings/Close`)
+    /// never spill leftward into the physical hardware notch cutout.
+    static func headerWingWidth(bodyWidth: CGFloat, notchWidth: CGFloat, horizontalPadding: CGFloat = 16) -> CGFloat {
+        max(56, (bodyWidth - notchWidth - 2 * horizontalPadding) / 2)
+    }
+
+    /// True when a notched header right wing has enough horizontal clearance for the full `Edit/Done` text pill
+    /// alongside the `CPU% · RAM% · Pin%` telemetry capsule and 3 icon controls (`263 pt` worst-case at 100%).
+    static func rightWingFitsEditLabel(wingWidth: CGFloat) -> Bool {
+        wingWidth >= 266
+    }
+
+    /// Maximum settings body height that keeps the unified Settings drawer cleanly above the Dock with margin.
+    static func clampedSettingsBodyHeight(screenHeight: CGFloat, visibleHeight: CGFloat,
+                                          topClearance: CGFloat, metrics m: Metrics = .standard) -> CGFloat {
+        let maxShellHeight = max(360, min(screenHeight, visibleHeight + topClearance) - 24)
+        let chrome = topClearance + m.bottomNavHeight + m.shellBodySlack
+        return min(m.settingsBodyHeight, max(280, maxShellHeight - chrome))
+    }
+
     static func panelSize(notch: CGRect, timerActive: Bool = false, settingsPresented: Bool = false, metrics m: Metrics = .standard) -> CGSize {
         let all: [WingItem] = [.agent, .files, .music, .timer]
         let fullWing = wingWidth(left: [.agent, .files], right: [.music, .timer], metrics: m)
+        let expandedBodyW = settingsPresented ? m.settingsWidth : max(m.wideWidth, m.narrowWidth)
         let widths: [CGFloat] = [
-            max(m.wideWidth, m.narrowWidth, notch.width) + 2 * m.topFillet,          // every hub page, flares included
+            max(expandedBodyW, notch.width) + 2 * m.topFillet,                       // every hub page, flares included
             notch.width + 2 * fullWing + 2 * m.collapsedFillet,                      // the fullest collapsed wings
             notch.width + 2 * m.nowPlayingPeekWing, notch.width + 2 * m.activityWing,
             max(m.pillWidth, sideWidth(all, metrics: m) + 2 * m.wingSpacing + 2 * m.wingInset),
@@ -352,16 +396,32 @@ enum NotchSurfaceLayout {
     /// shown, else an 8-pt strip at the top centre.
     static func hoverZone(notch: CGRect, screen: CGRect, itemCount: Int, nowPlayingActive: Bool = false,
                           timerActive: Bool = false, agentActive: Bool = false, agentBusy: Bool = false, agentCount: Int = 1,
+                          agentKindCount: Int = 1,
                           visible: CGRect? = nil, pillShown: Bool = false, metrics m: Metrics = .standard) -> CGRect {
         let collapsed = size(for: .collapsed, anchor: .notch, itemCount: itemCount, notch: notch, timerActive: timerActive,
                              nowPlayingActive: nowPlayingActive, agentActive: agentActive, agentBusy: agentBusy,
-                             agentCount: agentCount, metrics: m)
+                             agentCount: agentCount, agentKindCount: agentKindCount, metrics: m)
         guard notch.height > 0 else {
             if pillShown, let visible { return pillRect(notch: notch, visible: visible, width: collapsed?.width, metrics: m) }
             return CGRect(x: notch.minX, y: screen.maxY - 8, width: notch.width, height: 8)
         }
         guard let c = collapsed else { return notch }
         return CGRect(x: notch.midX - c.width / 2, y: notch.minY, width: c.width, height: notch.height)
+    }
+
+    /// Cheap vertical pre-filter for `.mouseMoved` ticks when the surface is collapsed.
+    /// True whenever `point` is at or above the lowest Y edge any collapsed hover zone or
+    /// agent-edge wing can occupy on `screen`, allowing callers to skip projection and layout
+    /// work for pointer movement elsewhere on the display.
+    static func mayHitCollapsedHover(point: CGPoint, screen: CGRect, notch: CGRect,
+                                     metrics m: Metrics = .standard) -> Bool {
+        let minY: CGFloat
+        if notch.height > 0 {
+            minY = min(notch.minY, screen.maxY - max(notch.height, m.pillHeight))
+        } else {
+            minY = screen.maxY - max(m.pillHeight, 8)
+        }
+        return point.y >= minY
     }
 
     /// Where a FILE drag opens the surface: the notch widened by `dragMargin` each side and reaching

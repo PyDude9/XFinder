@@ -93,7 +93,7 @@ struct NotchCapturePage: View {
             .foregroundStyle(.black)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.white))
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -108,7 +108,7 @@ struct NotchCapturePage: View {
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)
                     Text(L10n.t("Cần quyền Ghi màn hình"))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
@@ -117,23 +117,20 @@ struct NotchCapturePage: View {
                     openScreenRecordingPrivacy()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(.black)
                 .padding(.horizontal, 8)
-                .frame(height: 18)
-                .background(Capsule().fill(Color.white))
+                .frame(height: 20)
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white))
             } else {
-                Label(L10n.t("Chụp màn hình"), systemImage: "camera.viewfinder")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
                 if session.isPreparing {
                     Text(L10n.t("Đang chuẩn bị chụp…"))
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
                         .lineLimit(1)
                 } else if let error = controller.lastError, !error.isEmpty {
                     Text(error)
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 10))
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
@@ -142,10 +139,10 @@ struct NotchCapturePage: View {
                     openCaptureSettings()
                 } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .frame(width: 20, height: 18)
-                        .background(Capsule().fill(N.capsule))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .frame(width: 22, height: 20)
+                        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t("Mở Cài đặt Chụp"))
@@ -184,26 +181,26 @@ struct NotchCapturePage: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     Image(systemName: mode.symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isPermissionMissing || isProLocked ? .white.opacity(0.45) : .white)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isPermissionMissing || isProLocked ? .white.opacity(0.45) : .white.opacity(0.82))
                     Spacer(minLength: 2)
                     if isProLocked {
                         Image(systemName: "lock.fill")
-                            .font(.system(size: 8.5, weight: .bold))
+                            .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(.orange)
                     } else if let shortcutLabel {
                         Text(shortcutLabel)
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.55))
                     }
                 }
                 Text(L10n.t(mode.titleKey))
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isPermissionMissing || isProLocked ? .white.opacity(0.55) : .white)
                     .lineLimit(1)
                 Text(L10n.t(mode.descriptionKey))
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.48))
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
@@ -230,12 +227,12 @@ struct NotchCapturePage: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(L10n.t("Ảnh chụp gần đây"))
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
                 Spacer()
                 if session.lastCopiedItemID != nil {
                     Text(L10n.t("Đã sao chép"))
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.green)
                 }
             }

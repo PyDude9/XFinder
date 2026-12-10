@@ -7,8 +7,8 @@ import Carbon
 final class BrowserSettings {
     static let shared = BrowserSettings()
 
-    /// The ONE reader of `fileBrowser.enabled` (the catalog's switch; default on — nothing runs until a window opens).
-    static var isEnabled: Bool { UserDefaults.standard.object(forKey: "fileBrowser.enabled") as? Bool ?? true }
+    /// The ONE reader of `fileBrowser.enabled` (temporarily default off while focusing on Notch & Command Palette).
+    static var isEnabled: Bool { UserDefaults.standard.object(forKey: "fileBrowser.enabled") as? Bool ?? false }
     /// The ONE reader of `fileBrowser.reopenWindows`: windows, panes, folders and Back history come back at launch.
     static var reopenWindows: Bool { UserDefaults.standard.object(forKey: "fileBrowser.reopenWindows") as? Bool ?? true }
     /// The ONE reader of `fileBrowser.showHidden`: new panes show hidden files (⇧⌘. flips one pane).

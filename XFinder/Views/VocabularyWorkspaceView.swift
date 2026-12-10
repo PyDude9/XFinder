@@ -118,7 +118,7 @@ struct VocabularyWorkspaceView: View {
             }.listStyle(.sidebar)
             TextField(L10n.t("Tên sổ mới"), text: $newBook).onSubmit { addBook() }
             Button(L10n.t("Tạo sổ")) { addBook() }.disabled(newBook.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isReadOnly || !store.isLoaded)
-            Button(L10n.t("Cấu hình AI")) { AppState.shared.navigate(to: .voiceTyping); AppState.shared.bringMainWindowFront() }
+            Button(L10n.t("Cấu hình AI")) { AppState.shared.navigate(to: .voiceTyping) }
             Text(L10n.t("Chỉ gửi văn bản và ngữ cảnh bạn nhập khi bấm Phân tích AI. Dùng nhà cung cấp ở trang Giọng nói."))
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(12)

@@ -92,7 +92,7 @@ struct NotchClipCardView: View {
             }
             footer
         }
-        .frame(height: height)
+        .frame(width: width, height: height)
         .background(background)
         .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
             .strokeBorder(selected ? accent : XFinderTokens.Notch.cardStroke, lineWidth: selected ? 2 : 1))
@@ -101,11 +101,7 @@ struct NotchClipCardView: View {
     }
 
     private var background: some View {
-        let tint = ClipboardAppColor.color(forBundleID: record.sourceBundleID, contentType: record.type)
-        return ZStack {
-            Color.white.opacity(0.07)
-            LinearGradient(colors: [tint.opacity(0.30), tint.opacity(0.06)], startPoint: .top, endPoint: .bottom)
-        }
+        Color.white.opacity(0.065)
     }
 
     // MARK: Header — type badge · pin · Paste Stack position
@@ -117,29 +113,29 @@ struct NotchClipCardView: View {
             if record.isPinned {
                 Image(systemName: "pin.fill").font(.system(size: 9)).foregroundColor(.orange)
                     .frame(width: 16, height: 16)
-                    .background(Circle().fill(Color.black.opacity(0.45)))
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.55)))
                     .help(L10n.t("Đã ghim"))
             }
             if let n = stackIndex {
-                Text("\(n)").font(.system(size: 9, weight: .bold)).foregroundColor(.black)
-                    .frame(width: 16, height: 16).background(Circle().fill(accent))
+                Text("\(n)").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundColor(.black)
+                    .frame(width: 16, height: 16).background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(accent))
                     .help(L10n.t("Thêm vào Paste Stack"))
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.top, 6)
     }
 
     /// The type, or for a picture its real dimensions (the one fact an image has); a lock for a sealed clip.
     private var typeBadge: some View {
-        HStack(spacing: 3) {
-            Image(systemName: record.isLocked ? "lock.fill" : record.type.icon).font(.system(size: 8.5, weight: .bold))
-            Text(badgeLabel).font(.system(size: 9.5, weight: .semibold)).monospacedDigit().lineLimit(1)
+        HStack(spacing: 4) {
+            Image(systemName: record.isLocked ? "lock.fill" : record.type.icon).font(.system(size: 9, weight: .medium))
+            Text(badgeLabel).font(.system(size: 10, weight: .medium)).monospacedDigit().lineLimit(1)
         }
-        .foregroundColor(.white.opacity(0.85))
+        .foregroundColor(.white.opacity(0.88))
         .padding(.horizontal, 6)
-        .frame(height: 16)
-        .background(Capsule().fill(Color.black.opacity(0.45)))
+        .frame(height: 18)
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.55)))
     }
 
     private var badgeLabel: String {
@@ -204,14 +200,18 @@ struct NotchClipCardView: View {
         Group {
             if let path = record.thumbnailPath ?? record.payloadPath ?? record.metadata["path"],
                let img = NotchThumbnailCache.image(atPath: path) {
-                let tileAspect = Double(width) / Double(max(1, height - Self.footerHeight))
+                let bodyHeight = max(1, height - Self.footerHeight)
+                let tileAspect = Double(width) / Double(bodyHeight)
                 let fits = NotchClipboardRules.imageScaling(imageAspect: Double(img.size.width) / Double(max(1, img.size.height)),
                                                             tileAspect: tileAspect) == .fit
                 ZStack {
                     if fits { Color.black.opacity(0.28) }
                     Image(nsImage: img).resizable().aspectRatio(contentMode: fits ? .fit : .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .frame(width: width, height: bodyHeight)
+                        .clipped()
                 }
+                .frame(width: width, height: bodyHeight)
+                .clipped()
             } else {
                 Image(systemName: "photo").font(XFinderTokens.Font.pageIcon).opacity(0.5)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -267,9 +267,9 @@ struct NotchClipCardView: View {
                     .lineLimit(1).monospacedDigit()
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .frame(height: Self.footerHeight)
-        .background(Color.black.opacity(0.25))
+        .background(Color.black.opacity(0.28))
     }
     /// "Vừa xong" · "5 phút" · "1 giờ" · "3 ngày" · a short date. The unit words are their own store
     /// keys (`phút`, `giờ`, `ngày`) — the existing " phút" fragment means " min LEFT" (the timer).

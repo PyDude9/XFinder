@@ -121,7 +121,7 @@ final class AppState {
         // Debug affordance: `-startPage <rawValue>` opens straight to a page,
         // so a specific screen can be inspected without clicking through.
         if let raw = UserDefaults.standard.string(forKey: "startPage"),
-           let dest = SidebarDestination(rawValue: raw) {
+           let dest = SidebarDestination.resolveSettingsPage(raw) {
             select(dest)
         }
     }
@@ -129,7 +129,27 @@ final class AppState {
     func navigate(to destination: SidebarDestination) {
         TranslateSelectionController.shared.dismiss()
         select(destination)
-        bringMainWindowFront()
+        // Unified Settings: route into Dynamic Island whenever Notch is enabled and the user is not
+        // already working inside the detached standalone Settings window.
+        let standaloneVisible = MainWindowController.shared.window?.isVisible == true
+        if !standaloneVisible, NotchSurfaceController.shared.isNotchEnabled {
+            NotchSurfaceController.shared.openUnifiedSettings(destination: destination)
+        } else {
+            bringMainWindowFront()
+        }
+    }
+
+    /// Selects a destination without changing which Settings host (Dynamic Island vs standalone window) is visible.
+    func selectDestination(_ destination: SidebarDestination) {
+        TranslateSelectionController.shared.dismiss()
+        select(destination)
+    }
+
+    /// Explicitly opens the detached standalone Settings window at the current selection (used for pop-out or
+    /// when Dynamic Island is turned off).
+    func openStandaloneSettingsWindow(destination: SidebarDestination? = nil) {
+        if let destination { select(destination) }
+        MainWindowController.shared.showWindow(destination: selection)
     }
 
     /// The tab a tabbed row shows.
@@ -149,6 +169,11 @@ final class AppState {
     }
 
     func bringMainWindowFront() {
-        MainWindowController.shared.showWindow(destination: selection)
+        let standaloneVisible = MainWindowController.shared.window?.isVisible == true
+        if !standaloneVisible, NotchSurfaceController.shared.isNotchEnabled {
+            NotchSurfaceController.shared.openUnifiedSettings(destination: selection)
+        } else {
+            MainWindowController.shared.showWindow(destination: selection)
+        }
     }
 }

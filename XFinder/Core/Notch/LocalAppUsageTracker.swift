@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import Observation
+import SQLite3
 
 /// Abstraction over macOS workspace, session, lock, sleep/wake, and timezone notifications so
 /// `LocalAppUsageTracker` can be tested deterministically without observing real user activity.
@@ -825,5 +826,211 @@ final class LocalAppUsageTracker {
         let dir = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
+    }
+}
+
+// MARK: - On-Demand Apple Screen Time Reader (Zero Idle RAM / Zero Timers)
+
+@MainActor
+@Observable
+final class ScreenTimeStore {
+    static let shared = ScreenTimeStore()
+
+    enum AccessState: Equatable, Sendable {
+        case ready
+        case needsFullDiskAccess
+        case databaseMissing
+    }
+
+    nonisolated static var defaultKnowledgeDBURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Knowledge/knowledgeC.db")
+    }
+
+    private(set) var sourceMode: ScreenTimeRules.SourceMode
+    private(set) var accessState: AccessState = .ready
+    private(set) var pages: [ScreenTimeRules.DevicePage] = []
+    private(set) var isLoading: Bool = false
+    var selectedPageIndex: Int = 0
+
+    private let databaseURL: URL
+    private let defaults: UserDefaults?
+    private let nowProvider: @Sendable () -> Date
+    private var appNameCache: [String: String] = [:]
+
+    init(
+        databaseURL: URL = ScreenTimeStore.defaultKnowledgeDBURL,
+        defaults: UserDefaults? = .standard,
+        nowProvider: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.databaseURL = databaseURL
+        self.defaults = defaults
+        self.nowProvider = nowProvider
+        let raw = defaults?.string(forKey: ScreenTimeRules.sourceModeDefaultsKey)
+        self.sourceMode = ScreenTimeRules.parseSourceMode(raw)
+        let now = nowProvider()
+        self.pages = ScreenTimeRules.buildDevicePages(from: [], referenceDate: now, calendar: .current)
+    }
+
+    var currentPage: ScreenTimeRules.DevicePage {
+        let idx = ScreenTimeRules.clampedPageIndex(selectedPageIndex, pageCount: pages.count)
+        if pages.indices.contains(idx) { return pages[idx] }
+        return ScreenTimeRules.buildDevicePages(from: [], referenceDate: Date(), calendar: .current)[0]
+    }
+
+    func setSourceMode(_ mode: ScreenTimeRules.SourceMode) {
+        guard sourceMode != mode else { return }
+        sourceMode = mode
+        defaults?.set(mode.rawValue, forKey: ScreenTimeRules.sourceModeDefaultsKey)
+        if mode == .screenTime, LocalAppUsageTracker.shared.isTrackingEnabled, !LocalAppUsageTracker.shared.isPaused {
+            // Pause internal background sampling automatically while using macOS Screen Time so RAM/CPU stay 0.
+            LocalAppUsageTracker.shared.pauseTracking()
+        }
+        refreshForDisplay()
+    }
+
+    func stepPage(by delta: Int) {
+        selectedPageIndex = ScreenTimeRules.stepPageIndex(selectedPageIndex, delta: delta, pageCount: pages.count)
+    }
+
+    func refreshForDisplay() {
+        if sourceMode == .localTracker {
+            LocalAppUsageTracker.shared.refreshForDisplay()
+            return
+        }
+        guard !isLoading else { return }
+        isLoading = true
+        let dbURL = databaseURL
+        let now = nowProvider()
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: now)
+        let cutoff = (cal.date(byAdding: .day, value: -(LocalAppUsageRules.chartDays - 1), to: todayStart) ?? todayStart)
+            .timeIntervalSinceReferenceDate
+
+        Task.detached(priority: .userInitiated) {
+            let result = Self.queryKnowledgeDB(at: dbURL, cutoffRefSeconds: cutoff)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isLoading = false
+                switch result {
+                case .needsFullDiskAccess:
+                    self.accessState = .needsFullDiskAccess
+                case .databaseMissing:
+                    self.accessState = .databaseMissing
+                case .rows(let rawRows):
+                    self.accessState = .ready
+                    let built = ScreenTimeRules.buildDevicePages(
+                        from: rawRows,
+                        referenceDate: now,
+                        calendar: cal
+                    ) { [weak self] bid in
+                        self?.resolveInstalledAppName(bundleID: bid)
+                    }
+                    self.pages = built
+                    self.selectedPageIndex = ScreenTimeRules.clampedPageIndex(self.selectedPageIndex, pageCount: built.count)
+                }
+            }
+        }
+    }
+
+    private func resolveInstalledAppName(bundleID: String) -> String? {
+        if let hit = appNameCache[bundleID] { return hit }
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+              let bundle = Bundle(url: appURL) else { return nil }
+        let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? appURL.deletingPathExtension().lastPathComponent
+        if !name.isEmpty {
+            appNameCache[bundleID] = name
+        }
+        return name
+    }
+
+    func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openSystemScreenTime() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Screen-Time-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    enum QueryOutcome: Equatable, Sendable {
+        case rows([ScreenTimeRules.RawUsageRow])
+        case needsFullDiskAccess
+        case databaseMissing
+    }
+
+    nonisolated static func queryKnowledgeDB(at dbURL: URL, cutoffRefSeconds: Double) -> QueryOutcome {
+        let path = dbURL.path
+        if Darwin.access(path, R_OK) != 0 {
+            let err = errno
+            if err == EACCES || err == EPERM { return .needsFullDiskAccess }
+            let parent = dbURL.deletingLastPathComponent().path
+            if Darwin.access(parent, R_OK) != 0 && (errno == EACCES || errno == EPERM) {
+                return .needsFullDiskAccess
+            }
+            return .databaseMissing
+        }
+
+        var db: OpaquePointer?
+        let rc = sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil)
+        guard rc == SQLITE_OK, let db else {
+            if let db { sqlite3_close(db) }
+            return (rc == SQLITE_PERM || rc == SQLITE_CANTOPEN) ? .needsFullDiskAccess : .databaseMissing
+        }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 500)
+
+        let sqlWithPeer = """
+        SELECT ZOBJECT.ZVALUESTRING, ZOBJECT.ZSTARTDATE, ZOBJECT.ZENDDATE, ZSOURCE.ZDEVICEID, ZSYNCPEER.ZMODEL
+        FROM ZOBJECT
+        LEFT JOIN ZSOURCE ON ZOBJECT.ZSOURCE = ZSOURCE.Z_PK
+        LEFT JOIN ZSYNCPEER ON ZSOURCE.ZDEVICEID = ZSYNCPEER.ZDEVICEID
+        WHERE ZOBJECT.ZSTREAMNAME = '/app/usage'
+          AND ZOBJECT.ZENDDATE > ?1
+          AND ZOBJECT.ZVALUESTRING IS NOT NULL
+        """
+        let sqlFallback = """
+        SELECT ZOBJECT.ZVALUESTRING, ZOBJECT.ZSTARTDATE, ZOBJECT.ZENDDATE, ZSOURCE.ZDEVICEID, NULL
+        FROM ZOBJECT
+        LEFT JOIN ZSOURCE ON ZOBJECT.ZSOURCE = ZSOURCE.Z_PK
+        WHERE ZOBJECT.ZSTREAMNAME = '/app/usage'
+          AND ZOBJECT.ZENDDATE > ?1
+          AND ZOBJECT.ZVALUESTRING IS NOT NULL
+        """
+
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, sqlWithPeer, -1, &stmt, nil) != SQLITE_OK {
+            stmt = nil
+            guard sqlite3_prepare_v2(db, sqlFallback, -1, &stmt, nil) == SQLITE_OK else {
+                return .rows([])
+            }
+        }
+        guard let stmt else { return .rows([]) }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, cutoffRefSeconds)
+
+        var out: [ScreenTimeRules.RawUsageRow] = []
+        out.reserveCapacity(512)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let cBundle = sqlite3_column_text(stmt, 0) else { continue }
+            let bundleID = String(cString: cBundle)
+            let startRef = sqlite3_column_double(stmt, 1)
+            let endRef = sqlite3_column_double(stmt, 2)
+            let devID = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
+            let model = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
+            out.append(ScreenTimeRules.RawUsageRow(
+                bundleID: bundleID,
+                startRefSeconds: startRef,
+                endRefSeconds: endRef,
+                deviceID: devID,
+                deviceModel: model
+            ))
+        }
+        return .rows(out)
     }
 }

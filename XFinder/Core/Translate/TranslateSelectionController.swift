@@ -625,13 +625,11 @@ final class TranslateSelectionController {
     func openTranslateSettings() {
         dismiss()
         AppState.shared.navigate(to: .smartSelect)
-        AppState.shared.bringMainWindowFront()
     }
 
     func openVoiceSettings() {
         dismiss()
         AppState.shared.navigate(to: .voiceTyping)
-        AppState.shared.bringMainWindowFront()
     }
 
     func dismiss() {

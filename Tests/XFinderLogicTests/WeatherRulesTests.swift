@@ -64,6 +64,9 @@ final class WeatherRulesTests: XCTestCase {
         XCTAssertNotEqual(parisFrance.id, parisTexas.id)
         XCTAssertEqual(parisFrance.displayName, "Paris, Île-de-France, Pháp")
         XCTAssertEqual(parisTexas.displayName, "Paris, Texas, Hoa Kỳ")
+
+        let hcmc = makeLocation(id: "vn-hcmc", name: "Ho Chi Minh City", region: "Ho Chi Minh City (HCMC)", country: "Vietnam")
+        XCTAssertEqual(hcmc.displayName, "Ho Chi Minh City, Vietnam")
     }
 
     // MARK: - 2. Timezone & DST formatting

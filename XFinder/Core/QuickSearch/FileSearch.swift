@@ -1,20 +1,17 @@
 import Foundation
 import AppKit
 
-/// Tìm file theo tên qua `NSMetadataQuery` — API native chạy thẳng trên index
-/// Spotlight. Đây là thứ tương đương "Everything" của Windows trên macOS:
-/// index tức thì theo tên, không spawn process `/usr/bin/mdfind` mỗi lần gõ
-/// (nhanh hơn + bất đồng bộ + không còn hack `-limit`).
-/// `Sendable`: không trạng thái dùng chung.
+/// Tìm file theo tên qua `NSMetadataQuery` — API native chạy thẳng trên index Spotlight.
+/// Dùng icon cache lười (`AppLauncher.shared.cachedIcon`) và gắn hành động phụ `⌘↵` Hiện trong Finder + `⌘C` chép đường dẫn.
 final class FileSearch: Sendable {
     static let shared = FileSearch()
     private init() {}
 
-    func search(query: String) async -> [QuickSearchResult] {
+    func search(query: String, limit: Int = 10) async -> [QuickSearchResult] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 2 else { return [] }
         let predicate = NSPredicate(format: "kMDItemFSName CONTAINS[c] %@", q)
-        return await Self.metadataResults(predicate: predicate, limit: 10)
+        return await Self.metadataResults(predicate: predicate, limit: limit)
     }
 
     private static func metadataResults(predicate: NSPredicate, limit: Int) async -> [QuickSearchResult] {
@@ -36,12 +33,19 @@ final class FileSearch: Sendable {
                             .value(forAttribute: NSMetadataItemPathKey) as? String
                         else { return nil }
                         let url = URL(fileURLWithPath: path)
+                        let icon = AppLauncher.shared.cachedIcon(forPath: path)
                         return QuickSearchResult(
                             type: .file,
                             title: url.lastPathComponent,
                             subtitle: path,
-                            icon: NSWorkspace.shared.icon(forFile: path),
-                            action: { NSWorkspace.shared.open(url) })
+                            icon: icon,
+                            matchScore: 620,
+                            primaryActionLabelKey: "Mở",
+                            secondaryActionLabelKey: "Hiện trong Finder",
+                            copyValue: path,
+                            action: { NSWorkspace.shared.open(url) },
+                            secondaryAction: { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        )
                     }
                     continuation.resume(returning: items)
                 }
@@ -51,10 +55,9 @@ final class FileSearch: Sendable {
                 ) { _ in finish() }
 
                 query.start()
-                // Deadline safety: nếu index chậm, trả kết quả đã gom sau 1.2s.
-                let deadline = Date(timeIntervalSinceNow: 1.2)
+                let deadline = Date(timeIntervalSinceNow: 1.0)
                 while !done && Date() < deadline {
-                    RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+                    RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.04))
                 }
                 finish()
             }

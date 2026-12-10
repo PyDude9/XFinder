@@ -14,6 +14,7 @@ import SwiftUI
 /// or a page, without opening the window first."
 @MainActor
 final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
+    static weak var shared: MenubarController?
     static let mainAutosaveName = "xfinder.menubar.main"
     static let readoutsAutosaveName = "xfinder.menubar.readouts"
 
@@ -21,6 +22,8 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private var readoutItem: NSStatusItem?
     private let menu = NSMenu()
     private var popover: NSPopover?
+    private var popoverHostingController: NSHostingController<MenubarPanelView>?
+    private var cachedAppIcon: NSImage?
     private var outsideClickLocalMonitor: Any?
     private var outsideClickGlobalMonitor: Any?
     private nonisolated(unsafe) var screenObserver: (any NSObjectProtocol)?
@@ -31,17 +34,18 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     func setup() {
+        Self.shared = self
         migrateLegacyHiderIfNeeded()
 
         let statusBar = NSStatusBar.system
-        // Create the branded main item FIRST so macOS places it to the right of variable-width
-        // readouts (farther from the notch).
-        statusItem = statusBar.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem?.autosaveName = Self.mainAutosaveName
-        configureButton(statusItem?.button, label: "XFinder")
         menu.delegate = self
         menu.autoenablesItems = false
-        applyIcon()
+        // Create the branded main item FIRST (only when visible) so macOS places it to the right of
+        // variable-width readouts (farther from the notch). When `hideOwnIcon` is true, do not attach
+        // an NSStatusItem at all so macOS 26/27's VisibleCC cache cannot keep a ghost icon onscreen.
+        if !hideOwnIcon {
+            createMainStatusItem()
+        }
 
         let readout = statusBar.statusItem(withLength: NSStatusItem.variableLength)
         readout.autosaveName = Self.readoutsAutosaveName
@@ -66,6 +70,24 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         }
     }
 
+    private func createMainStatusItem() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = Self.mainAutosaveName
+        configureButton(item.button, label: "XFinder")
+        statusItem = item
+        applyIconImage()
+    }
+
+    private func removeMainStatusItem() {
+        closePopover()
+        if let item = statusItem {
+            item.isVisible = false
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
     private func migrateLegacyHiderIfNeeded() {
         let defaults = UserDefaults.standard
         let storedHide = defaults.object(forKey: MenuBarReadouts.hideOwnIconKey) as? Bool
@@ -76,12 +98,12 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     func applyIconVisibility() {
-        let visible = !hideOwnIcon
-        statusItem?.isVisible = visible
-        if !visible {
-            closePopover()
+        if hideOwnIcon {
+            removeMainStatusItem()
             return
         }
+        createMainStatusItem()
+        statusItem?.isVisible = true
         ensureMainItemRightOfNotch()
     }
 
@@ -89,6 +111,7 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: MenuBarReadouts.hideOwnIconKey)
         defaults.removeObject(forKey: "NSStatusItem Preferred Position \(Self.mainAutosaveName)")
+        createMainStatusItem()
         applyIcon()
         ensureMainItemRightOfNotch(forceReposition: true)
     }
@@ -150,17 +173,27 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
             closePopover()
             return
         }
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.animates = true
-        pop.delegate = self
-        pop.contentSize = NSSize(width: MenubarPanelRules.panelWidth, height: MenubarPanelRules.panelHeight)
-        pop.contentViewController = NSHostingController(rootView: MenubarPanelView(
+        let panelView = MenubarPanelView(
             onClose: { [weak self] in
                 self?.closePopover()
             }
-        ))
-        popover = pop
+        )
+        let pop: NSPopover
+        if let existing = popover, let hosting = popoverHostingController {
+            hosting.rootView = panelView
+            pop = existing
+        } else {
+            let newPopover = NSPopover()
+            newPopover.behavior = .transient
+            newPopover.animates = true
+            newPopover.delegate = self
+            let hosting = NSHostingController(rootView: panelView)
+            newPopover.contentViewController = hosting
+            popover = newPopover
+            popoverHostingController = hosting
+            pop = newPopover
+        }
+        pop.contentSize = NSSize(width: MenubarPanelRules.panelWidth, height: MenubarPanelRules.panelHeight)
         pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         pop.contentViewController?.view.window?.makeKey()
         installOutsideClickMonitors()
@@ -173,8 +206,6 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         removeOutsideClickMonitors()
-        popover?.contentViewController = nil
-        popover = nil
     }
 
     private func installOutsideClickMonitors() {
@@ -258,14 +289,29 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     ]
 
     func applyIcon() {
-        statusItem?.isVisible = !hideOwnIcon
-        let raw = UserDefaults.standard.string(forKey: "menubar.icon") ?? "xfinder"
-        if raw == "xfinder", let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-           let image = NSImage(contentsOf: url) {
-            image.size = NSSize(width: 18, height: 18)
-            image.isTemplate = false
-            statusItem?.button?.image = image
+        if hideOwnIcon {
+            removeMainStatusItem()
             return
+        }
+        createMainStatusItem()
+        statusItem?.isVisible = true
+        applyIconImage()
+    }
+
+    private func applyIconImage() {
+        let raw = UserDefaults.standard.string(forKey: "menubar.icon") ?? "xfinder"
+        if raw == "xfinder" {
+            if cachedAppIcon == nil,
+               let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+               let image = NSImage(contentsOf: url) {
+                image.size = NSSize(width: 18, height: 18)
+                image.isTemplate = false
+                cachedAppIcon = image
+            }
+            if let image = cachedAppIcon {
+                statusItem?.button?.image = image
+                return
+            }
         }
         let symbol = Self.iconChoices.first(where: { $0.id == raw })?.symbol ?? "magnifyingglass"
         guard let base = NSImage(systemSymbolName: symbol, accessibilityDescription: "XFinder") else { return }
@@ -325,9 +371,12 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         menu.addItem(.separator())
 
         // Quick actions & Unsleep
-        let antiSleep = antiSleepItem()
-        antiSleep.image = Self.menuSymbol("cup.and.saucer.fill")
-        menu.addItem(antiSleep)
+        let notch = NotchSurfaceController.shared
+        if !notch.isEnabled || !notch.model.tabCatalog.isEnabled(.system) {
+            let antiSleep = antiSleepItem()
+            antiSleep.image = Self.menuSymbol("cup.and.saucer.fill")
+            menu.addItem(antiSleep)
+        }
         menu.addItem(quickSettingsItem())
         let capture = captureItem()
         capture.image = Self.menuSymbol("camera.viewfinder")
@@ -527,7 +576,7 @@ final class MenubarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     /// One switch (indefinite, like the old popover's); a timed hold shows how long is left, rounded UP so it never
-    /// reads 0 while the Mac is still being kept awake. Durations stay on the Chống ngủ page.
+    /// reads 0 while the Mac is still being kept awake. Duration controls live on Notch System.
     private func antiSleepItem() -> NSMenuItem {
         let caffeine = CaffeineController.shared
         var title = L10n.t("Chống ngủ")

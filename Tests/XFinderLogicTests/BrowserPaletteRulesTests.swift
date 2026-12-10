@@ -73,4 +73,43 @@ final class BrowserPaletteRulesTests: XCTestCase {
         XCTAssertNil(keys.command(for: KeyChord("k", command: true)))
         XCTAssertNil(keys.command(for: KeyChord("p", command: true, control: true)))
     }
+
+    func testPreparedIndexMatchesDirectRankAcrossModes() {
+        let items = [
+            item("folder-1", "Dự án Q4", aliases: ["project", "/Users/test/Projects"]),
+            item("folder-2", "Tài liệu", aliases: ["documents"]),
+            item("cmd-1", "Đổi tên", kind: .command, aliases: ["rename", "Rename"]),
+            item("ws-1", "Workspace Chính", kind: .workspace, aliases: ["workspace", "Workspace Chính"]),
+            item("move-1", "Di chuyển đến…", kind: .move, aliases: ["move"]),
+        ]
+        let index = BrowserPaletteRules.PreparedIndex(items: items)
+        let usage = ["folder-2": 3, "cmd-1": 2]
+        for query in ["", "du an", "project", ">", ">doi ten", "workspace", "nonexistent"] {
+            for destOnly in [false, true] {
+                let expected = BrowserPaletteRules.rank(query: query, items: items, usage: usage, destinationsOnly: destOnly)
+                let actual = BrowserPaletteRules.rank(query: query, index: index, usage: usage, destinationsOnly: destOnly)
+                XCTAssertEqual(actual, expected, "Mismatch for query=\(query), destOnly=\(destOnly)")
+            }
+        }
+    }
+
+    func testPreparedIndexHandlesEmptyAndZeroLimit() {
+        let empty = BrowserPaletteRules.PreparedIndex(items: [])
+        XCTAssertTrue(BrowserPaletteRules.rank(query: "abc", index: empty, usage: [:], destinationsOnly: false).isEmpty)
+        let one = BrowserPaletteRules.PreparedIndex(items: [item("a", "Alpha")])
+        XCTAssertTrue(BrowserPaletteRules.rank(query: "", index: one, usage: [:], destinationsOnly: false, limit: 0).isEmpty)
+    }
+
+    func testPreparedIndexBenchmark3000Items() {
+        let items: [BrowserPaletteRules.Item] = (0..<3000).map { i in
+            item("path:\(i)", "Thư mục dự án \(i)", aliases: ["project-\(i)", "/Users/wolong/Work/Project-\(i)"])
+        }
+        let index = BrowserPaletteRules.PreparedIndex(items: items)
+        let start = CFAbsoluteTimeGetCurrent()
+        let ranked = BrowserPaletteRules.rank(query: "du an 299", index: index, usage: ["path:2999": 5], destinationsOnly: false)
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        XCTAssertFalse(ranked.isEmpty)
+        XCTAssertEqual(ranked.first?.id, "path:2999")
+        XCTAssertLessThan(elapsedMs, 500, "Pre-folded 3000-item rank took \(elapsedMs) ms")
+    }
 }

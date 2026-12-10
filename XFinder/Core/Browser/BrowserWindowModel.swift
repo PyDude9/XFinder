@@ -28,6 +28,10 @@ struct PaneSearchState: Equatable {
 }
 
 @MainActor @Observable final class PaneState: Identifiable {
+    /// Folders with at most this many raw entries run `arrange()` inline on `@MainActor` (zero 1-frame hop latency);
+    /// larger folders run `visible + filter + sortIndices + sections` off-main guarded by `arrangeGeneration`.
+    static let inlineArrangeThreshold: Int = 1_000
+
     /// The pane this tab lives in. XF-T30 W1: a PaneState is ONE TAB of a pane. `id` stays immutable (a `let` keeps the
     /// `Identifiable` conformance nonisolated under Swift 6): a tab moved to another pane becomes a NEW PaneState there
     /// carrying the same `tabID`, folder, history, view, sort, selection and groupBy (one reload).
@@ -35,12 +39,18 @@ struct PaneSearchState: Equatable {
     /// The tab's own identity — kept across moves between panes.
     let tabID: TabID
     /// XF-T30: Group By for this tab (W2 implements the grouping; W1 only stores it and shows it in the Group menu).
-    var groupBy: GroupBy = .none
+    var groupBy: GroupBy = .none {
+        didSet { if groupBy != oldValue { arrange() } }
+    }
     /// XF-T32 W3 — group by a custom property (its id); nil = use `groupBy`. Sections are built in `rebuildSections`.
-    var propertyGroupID: UUID?
+    var propertyGroupID: UUID? {
+        didSet { if propertyGroupID != oldValue { arrange() } }
+    }
     var metadataGroupingRevision: Int = 0
     /// ⌃⌘0 Use Groups — independent of the chosen field.
-    var useGroups = false
+    var useGroups = false {
+        didSet { if useGroups != oldValue { arrange() } }
+    }
     /// Names to reselect after the first load (session restore, `TabSnapshot.selectedNames`). W1 builder (model).
     var restoreSelectionNames: [String]?
     /// XF-T30 W2 — this folder's remembered view options (nil = defaults), the Group By sections of `entries` (empty
@@ -51,17 +61,26 @@ struct PaneSearchState: Equatable {
     private(set) var path: String
     private(set) var history: PaneHistory
     var viewMode: BrowserViewMode
-    var sort: SortOrder
-    var showHidden: Bool
-    var foldersFirst = false
-    private(set) var entries: [DirectoryEntry] = []
+    var sort: SortOrder {
+        didSet { if sort != oldValue { arrange() } }
+    }
+    var showHidden: Bool {
+        didSet { if showHidden != oldValue { arrange() } }
+    }
+    var foldersFirst = false {
+        didSet { if foldersFirst != oldValue { arrange() } }
+    }
+    private(set) var entries: IndexedEntries = .empty
     /// Bumped every time `entries` is re-derived — the cheap "did the listing change" check a view needs on every
     /// SwiftUI update (comparing 100 000 paths there would not be).
     private(set) var listingRevision: Int = 0
     private(set) var loadState: PaneLoadState = .idle
+    /// Scope token grouping in-flight QuickLook thumbnail requests for the currently displayed folder; cancelled and
+    /// rotated whenever the pane navigates to another folder or closes (`XF-T42 W2`).
+    private(set) var thumbnailScope: UUID = UUID()
     var selection: Set<String> = []
     var filterText = "" {
-        didSet { if filterText != oldValue { applyEntries() } }
+        didSet { if filterText != oldValue { arrange() } }
     }
     var search: PaneSearchState?
     var selectAfterLoad: String?
@@ -69,6 +88,9 @@ struct PaneSearchState: Equatable {
     /// Bumped on every `navigate`/`reload`; a load whose generation no longer matches `currentGeneration` when it
     /// completes is stale (the pane moved on) and its result is thrown away instead of overwriting newer entries.
     private var currentGeneration = 0
+    /// Monotonic generation guarding off-main `arrange()` tasks (`XF-T42 W1`).
+    private(set) var arrangeGeneration: UInt64 = 0
+    private var arrangeTask: Task<Void, Never>?
     /// Only for virtual locations (Recents, tags), which list through Spotlight. Real folders go through
     /// `subscription`.
     private var loadTask: Task<Void, Never>?
@@ -85,6 +107,9 @@ struct PaneSearchState: Equatable {
     /// change (sort, showHidden, foldersFirst, filterText) or a search ending can re-derive `entries` without a
     /// fresh disk read.
     private var rawEntries: [DirectoryEntry] = []
+    private var rawListing: DirectoryListing = .empty
+    private var rawListingRevision: UInt64 = 0
+    private var builtRawListingRevision: UInt64 = 0
 
     init(id: PaneID, path: String, viewMode: BrowserViewMode, sort: SortOrder, showHidden: Bool, history: PaneHistory?,
          tabID: TabID = TabID()) {
@@ -103,8 +128,10 @@ struct PaneSearchState: Equatable {
     /// Records history and loads `path`'s listing; cancels whatever load was already in flight.
     func navigate(to path: String) {
         guard path != self.path else { return }
+        let oldPath = self.path
         history.visit(path)
         self.path = path
+        handleArchiveTransition(from: oldPath, to: path)
         cancelSearch()   // XF-T30 W5b: a tab that leaves its folder drops any live search (contract "huỷ khi ... đổi thư mục")
         startLoad(of: path)
         BrowserWindowModel.noteRecentFolder(path)   // XF-T30 W3 (BrowserWindowModel+Go.swift)
@@ -113,7 +140,9 @@ struct PaneSearchState: Equatable {
 
     func goBack() {
         guard let destination = history.goBack() else { return }
+        let oldPath = path
         path = destination
+        handleArchiveTransition(from: oldPath, to: destination)
         cancelSearch()
         startLoad(of: destination)
         BrowserWindowModel.applyRememberedViewOptions(to: self)
@@ -121,7 +150,9 @@ struct PaneSearchState: Equatable {
 
     func goForward() {
         guard let destination = history.goForward() else { return }
+        let oldPath = path
         path = destination
+        handleArchiveTransition(from: oldPath, to: destination)
         cancelSearch()
         startLoad(of: destination)
         BrowserWindowModel.applyRememberedViewOptions(to: self)
@@ -131,20 +162,33 @@ struct PaneSearchState: Equatable {
     /// jumps straight there). Nothing changes when `steps` overshoots the available entries.
     func goBack(steps: Int) {
         guard let destination = history.goBack(steps: steps) else { return }
+        let oldPath = path
         path = destination
+        handleArchiveTransition(from: oldPath, to: destination)
         cancelSearch()
         startLoad(of: destination)
     }
 
     func goForward(steps: Int) {
         guard let destination = history.goForward(steps: steps) else { return }
+        let oldPath = path
         path = destination
+        handleArchiveTransition(from: oldPath, to: destination)
         cancelSearch()
         startLoad(of: destination)
     }
 
     /// ⌘↑: remember the folder we're leaving so re-entering the parent can reselect it, same as Finder.
+    /// Inside an archive (`XF-T42-W5a`), walks `"sub/dir"` -> `"sub"` -> `""` -> enclosing disk folder.
     func goUp() {
+        if let loc = ArchiveTreeRules.decodeLocation(path), case .archive = loc {
+            guard let step = ArchiveTreeRules.parentNavigation(from: loc) else { return }
+            let destination = ArchiveTreeRules.encodeLocation(step.destination)
+            history.noteLeaving(child: step.childToSelect, of: destination)
+            selectAfterLoad = step.childToSelect
+            navigate(to: destination)
+            return
+        }
         let current = (path as NSString)
         let parent = current.deletingLastPathComponent
         guard !parent.isEmpty, parent != path else { return }
@@ -158,23 +202,67 @@ struct PaneSearchState: Equatable {
         startLoad(of: path)
     }
 
-    /// A folder navigates into it; a file or package opens with its default app, same as Finder.
+    /// A folder navigates into it; a browsable archive opens as a folder (`XF-T42-W5a`); a file inside an archive
+    /// lazily extracts that single entry into the tab's preview cache and opens it; an ordinary file or package opens
+    /// with its default app.
     func open(_ entry: DirectoryEntry) {
         if entry.isFolderLike {
             navigate(to: entry.path)
-        } else {
-            NSWorkspace.shared.open(URL(fileURLWithPath: entry.path))
+            return
+        }
+        if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(entry.path), !archiveLoc.innerPath.isEmpty {
+            let scope = tabID.raw
+            Task {
+                if let extracted = try? await ArchiveBrowseSession.shared.previewFileURL(
+                    archivePath: archiveLoc.archivePath,
+                    innerPath: archiveLoc.innerPath,
+                    scope: scope
+                ) {
+                    _ = await MainActor.run {
+                        NSWorkspace.shared.open(extracted)
+                    }
+                }
+            }
+            return
+        }
+        if ArchiveTreeRules.isBrowsableArchive(path: entry.path, isDirectory: entry.kind == .directory, isPackage: entry.isPackage) {
+            navigate(to: ArchiveTreeRules.encodeLocation(.archive(archivePath: entry.path, innerPath: "")))
+            return
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: entry.path))
+    }
+
+    private func handleArchiveTransition(from oldPath: String, to newPath: String) {
+        let oldArchive = ArchiveTreeRules.parseArchiveVirtualPath(oldPath)?.archivePath
+        let newArchive = ArchiveTreeRules.parseArchiveVirtualPath(newPath)?.archivePath
+        if let oldArchive, oldArchive != newArchive {
+            let scope = tabID.raw
+            Task { await ArchiveBrowseSession.shared.cleanupPreviewScope(scope) }
+        }
+        if newArchive != nil, viewMode == .columns {
+            viewMode = .list
         }
     }
 
     /// The tab is going away (closed, its pane closed, moved and re-created, window closed): stop the watcher AND the
     /// load still in flight (review 2026-10-25: only the watcher stopped; a slow folder kept reading up to 5 s).
-    /// XF-T30 W5b: also cancels a live search (contract "huỷ khi ... đóng").
+    /// XF-T30 W5b / XF-T42 W1–W2 / W5a: also cancels any live search, off-main arrange task, pending QuickLook
+    /// thumbnails, and removes any temporary single-file archive preview directory owned by this tab.
     func stopWatching() {
         dropSubscription()
         loadTask?.cancel()
         loadTask = nil
+        cancelArrange()
+        FileIconCache.shared.cancelAllPending(scope: thumbnailScope)
         cancelSearch()
+        let scope = tabID.raw
+        Task { await ArchiveBrowseSession.shared.cleanupPreviewScope(scope) }
+    }
+
+    private func cancelArrange() {
+        arrangeGeneration &+= 1
+        arrangeTask?.cancel()
+        arrangeTask = nil
     }
 
     /// Cancels the `SearchCoordinator` run behind `search`, if any — idempotent, safe to call whether or not a
@@ -185,7 +273,8 @@ struct PaneSearchState: Equatable {
     }
 
     var selectedEntries: [DirectoryEntry] {
-        entries.filter { selection.contains($0.path) }
+        guard !selection.isEmpty else { return [] }
+        return entries.filter { selection.contains($0.path) }
     }
 
     // MARK: - Loading
@@ -195,11 +284,11 @@ struct PaneSearchState: Equatable {
         loadTask = nil
         currentGeneration += 1
         let generation: Int = currentGeneration
-        // A refresh of the folder already on screen (watcher, ⌘R, a finished operation) keeps showing it until the
-        // new listing lands. `.loading` swaps the whole view for a spinner and rebuilds the table: scroll, expanded
-        // folders, an inline rename and the click in flight were lost — 2 refreshes a minute in a home folder
-        // (measured 2026-10-26), both panes in Side by Side.
-        if !LoadRules.isRefresh(of: path, loadedPath: loadedPath, isLoaded: loadState == .loaded) {
+        let isSameFolderRefresh: Bool = LoadRules.isRefresh(of: path, loadedPath: loadedPath, isLoaded: loadState == .loaded)
+        if !isSameFolderRefresh {
+            cancelArrange()
+            FileIconCache.shared.cancelAllPending(scope: thumbnailScope)
+            thumbnailScope = UUID()
             loadState = .loading
         }
         // XF-T30 W3: a virtual location (Recents, a tag) lists through Spotlight, not the directory reader.
@@ -207,6 +296,19 @@ struct PaneSearchState: Equatable {
             dropSubscription()
             loadTask = Task { [weak self] in
                 let result: Result<[DirectoryEntry], DirectoryReadError> = await VirtualLocations.list(virtual)
+                guard let self, !Task.isCancelled, generation == self.currentGeneration else { return }
+                self.applyListing(result, path: path, settled: true)
+            }
+            return
+        }
+        // XF-T42-W5a: browsing inside an archive reads from the cached header TOC off-main.
+        if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(path) {
+            dropSubscription()
+            loadTask = Task { [weak self] in
+                let result = await ArchiveBrowseSession.shared.listDirectory(
+                    archivePath: archiveLoc.archivePath,
+                    innerPath: archiveLoc.innerPath
+                )
                 guard let self, !Task.isCancelled, generation == self.currentGeneration else { return }
                 self.applyListing(result, path: path, settled: true)
             }
@@ -225,8 +327,8 @@ struct PaneSearchState: Equatable {
                 guard let self, self.subscribedPath == path else { return }
                 switch result {
                 case .success(let delivery):
-                    // A cached copy can lack a just-created name; only a disk read settles "not there".
-                    self.applyListing(.success(delivery.entries), path: path, settled: delivery.source == .disk)
+                    // A cached copy or an in-progress streaming batch can lack a just-created name; only a final disk read settles "not there".
+                    self.applyListing(.success(delivery.entries), path: path, settled: delivery.source == .disk && delivery.isFinal)
                 case .failure(let error):
                     self.applyListing(.failure(error), path: path, settled: true)
                 }
@@ -254,22 +356,23 @@ struct PaneSearchState: Equatable {
             loadedPath = path
             loadState = .loaded
             if !unchangedRefresh {
-                applyEntries()
-                BrowserMetadata.shared.load(folder: path)   // XF-T32 W3: pins, nicknames, chips for this folder
+                rawListingRevision &+= 1
+                arrange()
+                if path.hasPrefix("/") {
+                    BrowserMetadata.shared.load(folder: path)   // XF-T32 W3: pins, nicknames, chips for this folder
+                }
             }
             var reselected: Bool = false
-            if let wanted: String = selectAfterLoad, listing.contains(where: { $0.name == wanted }) {
-                // `appendingPathComponent`, not string concatenation — `path` can be "/" (a volume root),
-                // where "\(path)/\(wanted)" doubles the slash and never matches any entry's `path`.
-                selection = [(path as NSString).appendingPathComponent(wanted)]
+            if let wanted: String = selectAfterLoad, let hit = listing.first(where: { $0.name == wanted }) {
+                selection = [hit.path]
                 reselected = true
             } else if let names: [String] = restoreSelectionNames {
                 // XF-T30 W1 — session restore (`TabSnapshot.selectedNames`): reselect only the names that still
                 // exist after the first load; applied once (cleared right after), same as `selectAfterLoad`.
-                let present: Set<String> = Set(listing.map(\.name))
-                let kept: [String] = names.filter { present.contains($0) }
-                if !kept.isEmpty {
-                    selection = Set(kept.map { (path as NSString).appendingPathComponent($0) })
+                let wantedNames = Set(names)
+                let keptPaths = listing.filter { wantedNames.contains($0.name) }.map(\.path)
+                if !keptPaths.isEmpty {
+                    selection = Set(keptPaths)
                     reselected = true
                 }
             }
@@ -278,25 +381,176 @@ struct PaneSearchState: Equatable {
                 restoreSelectionNames = nil
             }
         case .failure(let error):
+            cancelArrange()
             rawEntries = []
-            entries = []
+            rawListing = .empty
+            rawListingRevision &+= 1
+            builtRawListingRevision = rawListingRevision
+            entries = .empty
+            sections = []
             listingRevision &+= 1
             loadedPath = nil
             loadState = .failed(error)
         }
     }
 
-    /// Re-derives `entries` from `rawEntries` (or the active search's results) through the visible/filter/sort
-    /// pipeline, without touching disk.
-    private func applyEntries() {
-        let base = search == nil ? rawEntries : (search?.results ?? [])
-        let visible = EntryRules.visible(base, showHidden: showHidden)
-        let filtered = EntryRules.filter(visible, query: filterText)
-        entries = EntryRules.sorted(filtered, by: sort, foldersFirst: foldersFirst) { entry in
-            FileIconCache.shared.kindName(for: entry)
+    /// XF-T42 W1 — Re-derives `entries` (`IndexedEntries`) and `sections` from `rawEntries` (or active search results).
+    /// - Small folders (`<= 1_000` raw entries) execute synchronously inline for zero 1-frame hop latency.
+    /// - Large folders (`> 1_000` raw entries) execute off `@MainActor` inside `Task.detached(priority: .userInitiated)`
+    ///   guarded by monotonic `arrangeGeneration: UInt64`, reusing prebuilt `DirectoryListing` (`flatNameKeys`, `extTable`).
+    func arrange() {
+        arrangeGeneration &+= 1
+        let gen: UInt64 = arrangeGeneration
+        arrangeTask?.cancel()
+        arrangeTask = nil
+
+        if let searchState = search {
+            let searchEntries = searchState.results
+            let listing = DirectoryListing(parentPath: "", entries: searchEntries)
+            let arranged = listing.arrange(
+                showHidden: showHidden,
+                query: filterText,
+                sort: sort,
+                foldersFirst: foldersFirst,
+                kindName: { FileIconCache.shared.kindName(for: $0) }
+            )
+            entries = arranged
+            sections = computedSectionsInline(for: arranged)
+            listingRevision &+= 1
+            return
         }
-        listingRevision &+= 1
-        rebuildSections()   // XF-T30 W2 (BrowserWindowModel+Views.swift)
+
+        if rawEntries.count <= Self.inlineArrangeThreshold {
+            if builtRawListingRevision != rawListingRevision {
+                rawListing = DirectoryListing(parentPath: loadedPath ?? path, entries: rawEntries)
+                builtRawListingRevision = rawListingRevision
+            }
+            let arranged = rawListing.arrange(
+                showHidden: showHidden,
+                query: filterText,
+                sort: sort,
+                foldersFirst: foldersFirst,
+                kindName: { FileIconCache.shared.kindName(for: $0) }
+            )
+            entries = arranged
+            sections = computedSectionsInline(for: arranged)
+            listingRevision &+= 1
+            return
+        }
+
+        // Off-main arrange for > 1 000 entries.
+        let cachedListing: DirectoryListing? = (builtRawListingRevision == rawListingRevision) ? rawListing : nil
+        let rawSnapshot: [DirectoryEntry] = cachedListing == nil ? rawEntries : []
+        let rawRev: UInt64 = rawListingRevision
+        let folderPath: String = loadedPath ?? path
+        let showHiddenVal: Bool = showHidden
+        let filterVal: String = filterText
+        let sortVal: SortOrder = sort
+        let foldersFirstVal: Bool = foldersFirst
+        let useGroupsVal: Bool = useGroups
+        let groupByVal: GroupBy = groupBy
+        let propDef: PropertyDefinition? = useGroupsVal ? groupingPropertyForArrange() : nil
+        let propSelections: [String: UUID]
+        if let propDef {
+            if let cachedListing {
+                propSelections = capturePropertySelections(for: propDef, overSlice: cachedListing.entries)
+            } else {
+                propSelections = capturePropertySelections(for: propDef, overArray: rawSnapshot)
+            }
+        } else {
+            propSelections = [:]
+        }
+        let needsKind: Bool = (sortVal.key == .kind) || (useGroupsVal && propDef == nil && groupByVal == .kind)
+        let needsApp: Bool = useGroupsVal && propDef == nil && groupByVal == .application
+        let prebuiltKindSnap: KindNameSnapshot? = (needsKind && cachedListing != nil)
+            ? FileIconCache.shared.kindSnapshot(forExtensions: cachedListing!.extTable)
+            : nil
+        let nowVal: Date = Date()
+        let calendarVal: Calendar = .current
+
+        arrangeTask = Task.detached(priority: .userInitiated) { [weak self] in
+            if Task.isCancelled { return }
+            let listing: DirectoryListing = cachedListing ?? DirectoryListing(parentPath: folderPath, entries: rawSnapshot)
+            if Task.isCancelled { return }
+
+            let kindSnap: KindNameSnapshot
+            if let prebuiltKindSnap {
+                kindSnap = prebuiltKindSnap
+            } else if needsKind {
+                let fetched: KindNameSnapshot? = await MainActor.run { [weak self] in
+                    guard let self, self.arrangeGeneration == gen else { return nil }
+                    return FileIconCache.shared.kindSnapshot(forExtensions: listing.extTable)
+                }
+                guard let fetched, !Task.isCancelled else { return }
+                kindSnap = fetched
+            } else {
+                kindSnap = KindNameSnapshot(byExtension: [:], folderKind: "", emptyExtensionKind: "")
+            }
+
+            let arranged: IndexedEntries = listing.arrange(
+                showHidden: showHiddenVal,
+                query: filterVal,
+                sort: sortVal,
+                foldersFirst: foldersFirstVal,
+                kindName: kindSnap.kindName
+            )
+            if Task.isCancelled { return }
+
+            var appByPath: [String: String] = [:]
+            if needsApp, !arranged.isEmpty {
+                let pathsToCheck: [String] = arranged.map(\.path)
+                let resolved: [String: String]? = await MainActor.run { [weak self] in
+                    guard let self, self.arrangeGeneration == gen else { return nil }
+                    var map: [String: String] = [:]
+                    for p in pathsToCheck {
+                        if let name = FileMetadataCache.shared.appName(for: p) {
+                            map[p] = name
+                        }
+                    }
+                    return map
+                }
+                guard let resolved, !Task.isCancelled else { return }
+                appByPath = resolved
+            }
+
+            let arrangedSections: [EntrySection]
+            if !useGroupsVal {
+                arrangedSections = [EntrySection(titleKey: "", titleArg: nil, entries: arranged)]
+            } else if let propDef {
+                arrangedSections = PropertyRules.indexedSections(arranged, property: propDef, selections: propSelections)
+            } else if groupByVal == .none {
+                arrangedSections = [EntrySection(titleKey: "", titleArg: nil, entries: arranged)]
+            } else {
+                arrangedSections = GroupBy.sections(
+                    arranged,
+                    by: groupByVal,
+                    sort: sortVal,
+                    foldersFirst: foldersFirstVal,
+                    now: nowVal,
+                    calendar: calendarVal,
+                    kindName: kindSnap.kindName,
+                    appName: { appByPath[$0.path] }
+                )
+            }
+            if Task.isCancelled { return }
+
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if self.rawListingRevision == rawRev, self.builtRawListingRevision != rawRev {
+                    self.rawListing = listing
+                    self.builtRawListingRevision = rawRev
+                }
+                guard self.arrangeGeneration == gen, !Task.isCancelled else { return }
+                self.arrangeTask = nil
+                self.entries = arranged
+                self.sections = arrangedSections
+                self.listingRevision &+= 1
+            }
+        }
+    }
+
+    private func applyEntries() {
+        arrange()
     }
 
     /// The watched folder vanished (deleted/renamed out from under us): walk up to the first ancestor that still
@@ -628,7 +882,11 @@ enum BrowserSheet: String, Identifiable {
         case .moveToTrash:
             trashSelection()
         case .quickLook:
-            BrowserWindowController.shared.toggleQuickLook(for: self)
+            if ArchiveTreeRules.isArchiveVirtualPath(active.path) {
+                toggleArchiveQuickLook()
+            } else {
+                BrowserWindowController.shared.toggleQuickLook(for: self)
+            }
         case .copy:
             copySelectionToPasteboard()
         case .paste:
@@ -740,9 +998,13 @@ enum BrowserSheet: String, Identifiable {
             guard batchCloudGated(active.selectedEntries) else { return true }
             removeDownloadForSelectionCloudAware()   // XF-T30 W8 hook: BrowserWindowModel+Cloud.swift
         case .showInFinder:
-            let urls = active.selectedEntries.map { URL(fileURLWithPath: $0.path) }
-            guard !urls.isEmpty else { return false }
-            NSWorkspace.shared.activateFileViewerSelecting(urls)
+            if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(active.path) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: archiveLoc.archivePath)])
+            } else {
+                let urls = active.selectedEntries.map { URL(fileURLWithPath: $0.path) }
+                guard !urls.isEmpty else { return false }
+                NSWorkspace.shared.activateFileViewerSelecting(urls)
+            }
         case .closeWindow:
             // XF-T38 (found testing the menus in the Atlas helper): this used to `break` and still report success, so
             // ⌘W was eaten by the window's key handler and File ▸ Close / the palette did nothing — the window stayed.
@@ -750,7 +1012,8 @@ enum BrowserSheet: String, Identifiable {
         case .getInfo:
             let paths = getInfoTargetPaths()
             guard !paths.isEmpty else { return false }
-            GetInfoWindowController.shared.show(paths: paths, readOnly: active.search != nil)
+            let readOnly = active.search != nil || ArchiveTreeRules.isArchiveVirtualPath(active.path)
+            GetInfoWindowController.shared.show(paths: paths, readOnly: readOnly)
         case .newWindowTab:
             BrowserWindowController.shared.openWindowTab(besideWindowOf: self)
         case .newPaneTab:
@@ -836,8 +1099,12 @@ enum BrowserSheet: String, Identifiable {
     }
 
     /// `.getInfo`'s target: the selection, or — with nothing selected — the folder the active pane shows (same as
-    /// Finder's ⌘I with no selection: "Get Info" on the enclosing folder itself).
+    /// Finder's ⌘I with no selection: "Get Info" on the enclosing folder itself). Inside an archive, resolves to the
+    /// archive file on disk.
     private func getInfoTargetPaths() -> [String] {
+        if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(active.path) {
+            return [archiveLoc.archivePath]
+        }
         let selected = active.selectedEntries.map(\.path)
         return selected.isEmpty ? [active.path] : selected
     }
@@ -852,6 +1119,22 @@ enum BrowserSheet: String, Identifiable {
             default: break
             }
         }
+        // XF-T42-W5a: archive views are strictly read-only; mutating operations are disabled honestly.
+        if ArchiveTreeRules.isArchiveVirtualPath(active.path) {
+            switch command {
+            case .newFolder, .newFile, .newFolderWithSelection, .rename, .batchRename, .duplicate, .moveToTrash,
+                 .paste, .pasteMove, .cut, .copy, .makeAlias, .showOriginal, .compress, .addToSidebar,
+                 .addToDropTray, .share, .downloadNow, .removeDownload, .moveToOtherPane, .viewColumns,
+                 .showViewOptions, .slideshow, .find, .saveSearch:
+                return false
+            case .openEnclosing, .showInFinder, .getInfo, .togglePreview:
+                return true
+            case .copyPath:
+                return true
+            default:
+                break
+            }
+        }
         switch command {
         case .splitRight, .splitLeft, .splitDown, .splitUp:
             // XF-T29: false at the Free pane limit, same as at the hard 16-pane ceiling — a layout already bigger
@@ -861,7 +1144,9 @@ enum BrowserSheet: String, Identifiable {
             return tree.count > 1
         case .rename:
             return active.selection.count == 1
-        case .open, .openEnclosing, .moveToTrash, .duplicate, .copyPath, .quickLook, .showInFinder, .copy:
+        case .openEnclosing:
+            return VirtualLocation.parse(active.path) == nil && active.path != "/"
+        case .open, .moveToTrash, .duplicate, .copyPath, .quickLook, .showInFinder, .copy:
             return !active.selectedEntries.isEmpty
         case .back:
             return active.history.canGoBack
@@ -870,10 +1155,12 @@ enum BrowserSheet: String, Identifiable {
         case .paste, .pasteMove:
             return true
         case .copyToOtherPane, .moveToOtherPane:
-            // FileOctopus R30: greyed when the other pane shows a virtual location (Recents, a tag) or is searching.
+            // FileOctopus R30: greyed when the other pane shows a virtual location (Recents, a tag), an archive, or is searching.
             guard tree.count >= 2, !active.selectedEntries.isEmpty, let other: PaneID = tree.other(than: activePane),
                   let target: PaneState = panes[other] else { return false }
-            return VirtualLocation.parse(target.path) == nil && target.search == nil
+            return VirtualLocation.parse(target.path) == nil
+                && !ArchiveTreeRules.isArchiveVirtualPath(target.path)
+                && target.search == nil
         case .addToDropTray:
             return !active.selectedEntries.isEmpty
         case .compress:
@@ -1186,7 +1473,17 @@ enum BrowserSheet: String, Identifiable {
     }
 
     private func copySelectionPaths() {
-        let paths = active.selectedEntries.map(\.path).joined(separator: "\n")
+        let paths: String
+        if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(active.path), active.selectedEntries.isEmpty {
+            paths = archiveLoc.innerPath.isEmpty ? archiveLoc.archivePath : "\(archiveLoc.archivePath)!/\(archiveLoc.innerPath)"
+        } else {
+            paths = active.selectedEntries.map { entry -> String in
+                if let loc = ArchiveTreeRules.parseArchiveVirtualPath(entry.path) {
+                    return loc.innerPath.isEmpty ? loc.archivePath : "\(loc.archivePath)!/\(loc.innerPath)"
+                }
+                return entry.path
+            }.joined(separator: "\n")
+        }
         guard !paths.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -1194,6 +1491,7 @@ enum BrowserSheet: String, Identifiable {
     }
 
     private func pasteFromPasteboard(move: Bool) {
+        guard !ArchiveTreeRules.isArchiveVirtualPath(active.path) else { return }
         if pasteCutItems() { return }   // XF-T30 W6: a pending ⌘X cut moves instead (BrowserWindowModel+FileOps.swift)
         guard let items = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: nil) as? [URL],
               !items.isEmpty else { return }
@@ -1205,6 +1503,7 @@ enum BrowserSheet: String, Identifiable {
     /// ⌥⌘V).
     @discardableResult
     func drop(_ paths: [String], into folder: String, copy: Bool?) -> UUID? {
+        guard !ArchiveTreeRules.isArchiveVirtualPath(folder) else { return nil }
         guard FileOperationRules.nestingViolation(sources: paths, destination: folder) == nil else {
             banner = "Không thể chép một thư mục vào chính nó"
             return nil
@@ -1222,9 +1521,47 @@ enum BrowserSheet: String, Identifiable {
     }
 
     private func copyOrMoveToOtherPane(move: Bool) {
-        guard let other = tree.other(than: activePane), let otherPane = panes[other] else { return }
-        let paths = active.selectedEntries.map(\.path)
-        guard !paths.isEmpty else { return }
+        guard let other = tree.other(than: activePane), let otherPane = panes[other],
+              !ArchiveTreeRules.isArchiveVirtualPath(otherPane.path) else { return }
+        let selected = active.selectedEntries
+        guard !selected.isEmpty else { return }
+        if ArchiveTreeRules.isArchiveVirtualPath(active.path) {
+            guard !move else { return }
+            let targetDir = URL(fileURLWithPath: otherPane.path, isDirectory: true)
+            let items: [(archivePath: String, innerPath: String, name: String)] = selected.compactMap { entry in
+                guard let loc = ArchiveTreeRules.parseArchiveVirtualPath(entry.path), !loc.innerPath.isEmpty else { return nil }
+                return (loc.archivePath, loc.innerPath, entry.name)
+            }
+            guard !items.isEmpty else { return }
+            Task { [weak self, weak otherPane] in
+                var failed = false
+                for item in items {
+                    let baseDest = targetDir.appendingPathComponent(item.name)
+                    guard case .write(let destURL) = ArchiveEngine.destination(
+                        base: baseDest,
+                        policy: .keepBoth,
+                        exists: { FileManager.default.fileExists(atPath: $0.path) }
+                    ) else { continue }
+                    do {
+                        _ = try await SystemArchiveReader.extractSingleEntry(
+                            archivePath: item.archivePath,
+                            entryPath: item.innerPath,
+                            destinationURL: destURL
+                        )
+                    } catch {
+                        failed = true
+                    }
+                }
+                await MainActor.run {
+                    otherPane?.reload()
+                    if failed {
+                        self?.banner = "Không giải nén được mục đã chọn"
+                    }
+                }
+            }
+            return
+        }
+        let paths = selected.map(\.path)
         enqueueGated(move ? .move : .copy, sources: paths, destination: otherPane.path)
     }
 

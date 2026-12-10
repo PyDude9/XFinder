@@ -31,7 +31,7 @@ struct PageHeader: View {
             HStack(alignment: .center, spacing: XFinderTokens.Space.inline) {
                 Text(title)
                     .font(XFinderTokens.Settings.headerTitle)
-                    .foregroundColor(XFinderTokens.Settings.headerTitleColor)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
 
@@ -39,7 +39,9 @@ struct PageHeader: View {
 
                 if let trailing { trailing }
             }
+            .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
             .padding(.horizontal, XFinderTokens.Space.page)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
             .frame(height: XFinderTokens.Settings.headerHeight)
 
             Rectangle()
@@ -51,7 +53,9 @@ struct PageHeader: View {
                     .font(XFinderTokens.Font.pageSubtitle)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
                     .padding(.horizontal, XFinderTokens.Space.page)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
                     .padding(.top, 10)
             }
         }

@@ -201,19 +201,25 @@ final class QuickShareController {
                 }
                 guard self.isEnabled, !token.isEmpty,
                       let share = self.shares.first(where: { $0.token == token && !$0.isExpired }),
-                      let payload = try? Data(contentsOf: share.url) else {
+                      let attrs = try? FileManager.default.attributesOfItem(atPath: share.url.path),
+                      let rawSize = attrs[.size] as? NSNumber else {
                     Self.send(connection, header: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", body: nil)
                     return
                 }
-                let header = """
-                HTTP/1.1 200 OK\r
-                Content-Type: application/octet-stream\r
-                Content-Disposition: \(QuickShareRules.contentDisposition(filename: share.name))\r
-                Content-Length: \(payload.count)\r
-                Connection: close\r
-                \r\n
-                """
-                Self.send(connection, header: header, body: payload)
+                let fileSize = rawSize.uint64Value
+                let range = QuickShareRules.parseRange(fromRequest: request, fileSize: fileSize)
+                let plan = QuickShareRules.fileResponseHeader(filename: share.name, fileSize: fileSize, range: range)
+                if case .unsatisfiable = range {
+                    Self.send(connection, header: plan.header, body: nil)
+                    return
+                }
+                Self.streamFile(
+                    url: share.url,
+                    header: plan.header,
+                    offset: plan.offset,
+                    remaining: plan.length,
+                    on: connection
+                )
             }
         }
     }
@@ -236,6 +242,61 @@ final class QuickShareController {
         var out = Data(header.utf8)
         if let body { out.append(body) }
         connection.send(content: out, completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    /// Streams a file in 256 KiB chunks with backpressure (`contentProcessed`) so a 4 GB video uses < 1 MB RAM.
+    private nonisolated static func streamFile(
+        url: URL,
+        header: String,
+        offset: UInt64,
+        remaining: UInt64,
+        on connection: NWConnection
+    ) {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            send(connection, header: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", body: nil)
+            return
+        }
+        if offset > 0 {
+            do {
+                try handle.seek(toOffset: offset)
+            } catch {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+        }
+        connection.send(content: Data(header.utf8), completion: .contentProcessed { err in
+            if err != nil || remaining == 0 {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            sendNextChunk(handle: handle, left: remaining, on: connection)
+        })
+    }
+
+    private nonisolated static func sendNextChunk(
+        handle: FileHandle,
+        left: UInt64,
+        on connection: NWConnection
+    ) {
+        let toRead = Int(min(UInt64(QuickShareRules.streamChunkSize), left))
+        guard toRead > 0,
+              let chunk = try? handle.read(upToCount: toRead),
+              !chunk.isEmpty else {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        let nextLeft = left - UInt64(chunk.count)
+        connection.send(content: chunk, completion: .contentProcessed { err in
+            if err != nil || nextLeft == 0 {
+                try? handle.close()
+                connection.cancel()
+            } else {
+                sendNextChunk(handle: handle, left: nextLeft, on: connection)
+            }
+        })
     }
 
     /// 160 bits of randomness — not guessable by scanning the LAN.

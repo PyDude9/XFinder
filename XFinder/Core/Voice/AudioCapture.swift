@@ -6,7 +6,9 @@ import AVFoundation
 public final class AudioCapture: @unchecked Sendable {
     public static let shared = AudioCapture()
 
-    private let engine = AVAudioEngine()
+    /// Lazily created on `start()` and torn down (`reset()` + `nil`) on `stop()` so CoreAudio
+    /// releases the microphone AUHAL unit immediately and the macOS orange mic indicator turns off.
+    private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?
     private let targetFormat: AVAudioFormat?
 
@@ -49,7 +51,8 @@ public final class AudioCapture: @unchecked Sendable {
             throw NSError(domain: "AudioCapture", code: -1, userInfo: [NSLocalizedDescriptionKey: "Target audio format unavailable"])
         }
 
-        let inputNode = engine.inputNode
+        let newEngine = AVAudioEngine()
+        let inputNode = newEngine.inputNode
         let hwFormat = inputNode.inputFormat(forBus: 0)
 
         // Reset silence metrics
@@ -72,7 +75,16 @@ public final class AudioCapture: @unchecked Sendable {
             self.processInputBuffer(buffer)
         }
 
-        try engine.start()
+        do {
+            try newEngine.start()
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            newEngine.stop()
+            newEngine.reset()
+            converter = nil
+            throw error
+        }
+        self.engine = newEngine
         _isRunning = true
     }
 
@@ -85,8 +97,13 @@ public final class AudioCapture: @unchecked Sendable {
             return (true, false, -100.0)
         }
 
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        if let activeEngine = engine {
+            activeEngine.inputNode.removeTap(onBus: 0)
+            activeEngine.stop()
+            activeEngine.reset()
+        }
+        engine = nil
+        converter = nil
         _isRunning = false
 
         let avgRMS = totalSamplesCount > 0 ? Float(sqrt(totalEnergySum / Double(totalSamplesCount))) : 0

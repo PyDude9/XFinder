@@ -188,6 +188,9 @@ final class ClipboardShelfController {
         // directly: the tap was installed from the main run loop (CFRunLoopGetCurrent in setupTap),
         // and its callback is delivered there. No keystroke is synthesized, so nothing re-enters.
         if cmd, !shift, !flags.contains(.maskAlternate), !flags.contains(.maskControl), keyCode == 9 {
+            if event.getIntegerValueField(.eventSourceUserData) == ClipboardPasteEngine.syntheticTag {
+                return Unmanaged.passUnretained(event)
+            }
             MainActor.assumeIsolated { _ = ClipboardManager.shared.pasteNextFromStack() }
             return Unmanaged.passUnretained(event)
         }
@@ -259,7 +262,9 @@ final class ClipboardShelfController {
     func open() {
         guard !isOpen else { return }
         // Remember who to paste back into before we show anything.
-        targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        targetPID = (frontPID != nil && frontPID != mine) ? frontPID : ClipboardManager.shared.lastExternalPID
         selectedIndex = 0
         showingSuggestions = false
         ClipboardManager.shared.searchText = ""
@@ -430,11 +435,10 @@ final class ClipboardShelfController {
     /// Touch ID in a floating deck. Close the shelf and open the Library at its board instead.
     func openLibraryForLocked(_ record: ClipboardRecord) {
         close()
-        AppState.shared.navigate(to: .clipboard)
-        AppState.shared.bringMainWindowFront()
         if let boardID = record.lockedBoardID {
             ClipboardLibraryStore.shared.query.scope = .board(boardID)
         }
+        AppState.shared.navigate(to: .clipboard)
     }
 
     func quickLookSelected() {

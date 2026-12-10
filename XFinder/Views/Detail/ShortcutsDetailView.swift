@@ -8,14 +8,17 @@ import SwiftUI
 struct ShortcutsDetailView: View {
     @State private var capture = CaptureController.shared
     @State private var palette = QuickSearchPanelController.shared
+    @State private var notch = NotchSurfaceController.shared
 
     @AppStorage("windowPreview.switcherHotkey") private var switcherHotkey = "commandTab"
     @AppStorage("capture.enabled") private var captureEnabled = true
     @AppStorage("quickSearch.enabled") private var quickSearchEnabled = true
+    @AppStorage("dropTray.notchEnabled") private var notchEnabled = true
+    @AppStorage("notch.toggleHotkeyEnabled") private var notchToggleHotkeyEnabled = true
 
     // Fixed-shortcut gate keys, read here ONLY to show on/off state and to build the conflict check's
     // `isActive` closure — every one of these keys is still bound with @AppStorage on its OWNING page.
-    @AppStorage("fileBrowser.enabled") private var browserEnabled = true
+    @AppStorage("fileBrowser.enabled") private var browserEnabled = false
     @AppStorage("fileBrowser.launcherShortcut") private var browserLauncherShortcut = "controlOptionCommandF"
     @AppStorage("fileBrowser.globalHotkey") private var browserHotkey = false
     @AppStorage("fileBrowser.downloadsHotkey") private var downloadsHotkey = false
@@ -37,6 +40,7 @@ struct ShortcutsDetailView: View {
                            subtitle: L10n.t("Xem mọi phím tắt XFinder đang dùng, đổi những phím đổi được, và phát hiện trùng lặp."))
                 captureSection
                 paletteSection
+                notchToggleSection
                 fixedShortcutsSection
             }
             .padding(.bottom, XFinderTokens.Space.section)
@@ -64,6 +68,10 @@ struct ShortcutsDetailView: View {
         let raw = QuickSearchPanelController.storedChordRaw()
         map[Self.paletteOwner] = ShortcutCatalog.Chord(keyCode: UInt16(clamping: raw.keyCode),
                                                        modifiers: ShortcutCatalog.Modifiers(nsEventRaw: raw.nsModifiers))
+        // Toggle Notch hotkey, through NotchSurfaceController.storedToggleChordRaw.
+        let notchRaw = NotchSurfaceController.storedToggleChordRaw()
+        map[Self.notchToggleOwner] = ShortcutCatalog.Chord(keyCode: UInt16(clamping: notchRaw.keyCode),
+                                                           modifiers: ShortcutCatalog.Modifiers(nsEventRaw: notchRaw.nsModifiers))
         return map
     }
 
@@ -86,6 +94,7 @@ struct ShortcutsDetailView: View {
         // ⌘⌥C rides the same tap as ⌘⇧V: `clipboard.globalHotkey` gates the whole tap, `shelfHotkey` only this chord.
         case "clipboard.shelfAlt": return clipboardGlobalHotkey && clipboardShelfHotkey
         case Self.paletteOwner: return quickSearchEnabled
+        case Self.notchToggleOwner: return notchEnabled && notchToggleHotkeyEnabled
         case "clipboard.pasteStack": return true
         case "translate.selection": return translateEnabled
         case "quit.hold": return quitHoldEnabled
@@ -161,12 +170,24 @@ struct ShortcutsDetailView: View {
                     Button(L10n.t("Hủy")) { capture.cancelRecording() }.controlSize(.small)
                 } else {
                     recorderPill(label: shortcut?.label, isActive: captureEnabled)
-                    Button(L10n.t("Gán phím")) { capture.beginRecording(mode) }.controlSize(.small)
-                    if shortcut != nil {
-                        Button(L10n.t("Xoá")) { capture.clearShortcut(mode) }.controlSize(.small)
+                    Button(L10n.t("Gán phím")) { capture.beginRecording(mode) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Group {
+                        if shortcut != nil {
+                            Button { capture.clearShortcut(mode) } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(XFinderTokens.Font.sectionIcon)
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
                             .help(L10n.t("Xoá"))
                             .accessibilityLabel(L10n.t("Xoá"))
+                        } else {
+                            Color.clear
+                        }
                     }
+                    .frame(width: XFinderTokens.Settings.tileSize, height: XFinderTokens.Settings.tileSize)
                 }
             }
             if let legacy = capture.lastConflict, legacy.mode == mode {
@@ -197,10 +218,10 @@ struct ShortcutsDetailView: View {
         SettingsSection(
             title: L10n.t("Bảng lệnh"),
             footer: quickSearchEnabled
-                ? "\(palette.hotkeyLabel)\(L10n.t(" mở bảng lệnh nổi kiểu Spotlight / Raycast / TinyCast"))"
+                ? "\(palette.hotkeyLabel)\(L10n.t(" mở bảng lệnh nổi kiểu Spotlight / Raycast"))"
                 : nil
         ) {
-            // P3 review: the palette switch belongs to the Search page (one key, one control) — this page only records.
+            // P3 review: the palette switch belongs to the Command Palette page (one key, one control) — this page only records.
             if quickSearchEnabled {
                 HStack(spacing: XFinderTokens.Space.inline) {
                     Text(L10n.t("Phím tắt")).font(XFinderTokens.Font.row)
@@ -226,7 +247,7 @@ struct ShortcutsDetailView: View {
                 }
             } else {
                 SettingsLinkRow(title: L10n.t("Bảng lệnh đang tắt."),
-                                subtitle: L10n.t("Bảng lệnh toàn cục + ô tìm nhanh trong trang Tìm kiếm"),
+                                subtitle: L10n.t("Bảng lệnh toàn cục + ô tìm nhanh trong trang Bảng lệnh"),
                                 destination: .finderSearch)
             }
         }
@@ -238,6 +259,52 @@ struct ShortcutsDetailView: View {
     private var paletteConventionCaption: AnyView? {
         guard let chord = recordedChords[Self.paletteOwner] else { return nil }
         let result = conflicts(for: chord, owner: Self.paletteOwner)
+        return result.isEmpty ? nil : AnyView(catalogConflictCaption(result))
+    }
+
+    // MARK: - Dynamic Island / Notch toggle hotkey
+
+    private var notchToggleSection: some View {
+        SettingsSection(
+            title: L10n.t("Mở / đóng Dynamic Island (Notch)"),
+            footer: notchEnabled && notchToggleHotkeyEnabled
+                ? "\(notch.toggleHotkeyLabel)\(L10n.t(" mở hoặc thu gọn Dynamic Island từ bất kỳ ứng dụng nào"))"
+                : nil
+        ) {
+            if notchEnabled && notchToggleHotkeyEnabled {
+                HStack(spacing: XFinderTokens.Space.inline) {
+                    Text(L10n.t("Phím tắt")).font(XFinderTokens.Font.row)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    if notch.isRecordingToggleHotkey {
+                        Text(L10n.t("Đang ghi — nhấn tổ hợp phím mới (phải có ⌘/⌥/⌃). Esc để hủy."))
+                            .font(XFinderTokens.Font.caption).foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(L10n.t("Hủy ghi")) { notch.cancelRecordingToggleHotkey() }.controlSize(.small)
+                    } else {
+                        recorderPill(label: notch.toggleHotkeyLabel, isActive: true)
+                        Button(L10n.t("Đổi phím…")) { notch.beginRecordingToggleHotkey() }
+                            .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                .settingsRow()
+                if let caption = notchToggleConventionCaption {
+                    SettingsDivider()
+                    caption
+                        .font(XFinderTokens.Font.caption).foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .settingsRow()
+                }
+            } else {
+                SettingsLinkRow(title: L10n.t("Phím tắt mở Notch đang tắt."),
+                                subtitle: L10n.t("Bật trong Giao diện notch ▸ Cách mở"),
+                                destination: .notchInterface)
+            }
+        }
+    }
+
+    private var notchToggleConventionCaption: AnyView? {
+        guard let chord = recordedChords[Self.notchToggleOwner] else { return nil }
+        let result = conflicts(for: chord, owner: Self.notchToggleOwner)
         return result.isEmpty ? nil : AnyView(catalogConflictCaption(result))
     }
 
@@ -262,6 +329,7 @@ struct ShortcutsDetailView: View {
     private func ownerTitle(_ entryID: String) -> String {
         if let entry = ShortcutCatalog.fixedEntries.first(where: { $0.id == entryID }) { return L10n.t(entry.titleKey) }
         if entryID == Self.paletteOwner { return L10n.t("Bảng lệnh") }
+        if entryID == Self.notchToggleOwner { return L10n.t("Mở / đóng Dynamic Island (Notch)") }
         if entryID.hasPrefix("capture."), let mode = CaptureMode(rawValue: String(entryID.dropFirst("capture.".count))) {
             return L10n.t(mode.titleKey)
         }
@@ -269,6 +337,7 @@ struct ShortcutsDetailView: View {
     }
 
     private static let paletteOwner = "quickSearch.palette"
+    private static let notchToggleOwner = "notch.toggle"
 
     // MARK: - Fixed shortcuts, read-only, grouped by feature
 

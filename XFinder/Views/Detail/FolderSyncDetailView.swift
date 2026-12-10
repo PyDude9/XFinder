@@ -32,32 +32,37 @@ struct FolderSyncDetailView: View {
                 if !license.allows(.folderSync) {
                     InlineNote(kind: .warning,
                                text: L10n.t("Bản Free giữ nguyên mọi cặp đồng bộ nhưng không tự chạy, kể cả “Đồng bộ ngay” — cần XFinder Pro để chạy đồng bộ."))
+                        .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
                         .padding(.horizontal, XFinderTokens.Space.page)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
                 }
 
-                HStack(alignment: .top, spacing: 8) {
-                    // XF-T29: this used to say manual "Đồng bộ ngay" always works regardless of the switch — no
-                    // longer true, the button is gated by Pro too (see `FolderSyncController.run`), so this is a
-                    // new key rather than editing the old one under a changed meaning (CLAUDE.md rule 8).
-                    Text(L10n.t("Điều khiển các lượt Khi thay đổi và Hằng ngày."))
-                        .font(XFinderTokens.Font.rowValue)
-                    Spacer(minLength: 8)
-                    Image(systemName: "questionmark.circle")
-                        .foregroundColor(.secondary)
-                        .help(L10n.t("Tắt công tắc này chỉ dừng các lượt tự động; nút “Đồng bộ ngay” cần XFinder Pro để chạy ở cả hai trường hợp."))
+                SettingsSection {
+                    HStack(alignment: .top, spacing: XFinderTokens.Space.tight) {
+                        // XF-T29: this used to say manual "Đồng bộ ngay" always works regardless of the switch — no
+                        // longer true, the button is gated by Pro too (see `FolderSyncController.run`), so this is a
+                        // new key rather than editing the old one under a changed meaning (CLAUDE.md rule 8).
+                        Text(L10n.t("Điều khiển các lượt Khi thay đổi và Hằng ngày."))
+                            .font(XFinderTokens.Font.rowValue)
+                        Spacer(minLength: XFinderTokens.Space.tight)
+                        Image(systemName: "questionmark.circle")
+                            .foregroundColor(.secondary)
+                            .help(L10n.t("Tắt công tắc này chỉ dừng các lượt tự động; nút “Đồng bộ ngay” cần XFinder Pro để chạy ở cả hai trường hợp."))
+                    }
+                    .settingsRow()
                 }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control)
-                    .fill(Color(.controlBackgroundColor).opacity(0.6)))
-                .padding(.horizontal, XFinderTokens.Space.page)
 
-                VStack(alignment: .leading, spacing: XFinderTokens.Space.row) {
-                    HStack(alignment: .top) {
-                        SectionHeader(
-                            icon: "folder.badge.gearshape",
-                            title: L10n.t("Các cặp đồng bộ"),
-                            subtitle: L10n.t("Tệp được đồng bộ một chiều từ từng thư mục nguồn sang thư mục đích."))
-                        Spacer()
+                VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                    HStack(alignment: .center, spacing: XFinderTokens.Space.inline) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.t("Các cặp đồng bộ"))
+                                .font(XFinderTokens.Settings.sectionTitle)
+                                .foregroundStyle(.primary)
+                            Text(L10n.t("Tệp được đồng bộ một chiều từ từng thư mục nguồn sang thư mục đích."))
+                                .font(XFinderTokens.Font.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer(minLength: XFinderTokens.Space.inline)
                         Button {
                             addPair()
                         } label: {
@@ -65,28 +70,34 @@ struct FolderSyncDetailView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                        .padding(.trailing, XFinderTokens.Space.page)
                     }
+                    .padding(.horizontal, 4)
+                    .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
+                    .padding(.horizontal, XFinderTokens.Space.page)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                     if let err = controller.lastError {
                         Text(err).font(XFinderTokens.Font.caption).foregroundColor(.red)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
                             .padding(.horizontal, XFinderTokens.Space.page)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
                     }
 
-                    if controller.pairs.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label(L10n.t("Chưa có cặp đồng bộ nào"), systemImage: "arrow.triangle.2.circlepath")
-                                .font(XFinderTokens.Font.sectionTitle)
-                            Text(L10n.t("Thêm thư mục nguồn và đích để tạo tác vụ đồng bộ đầu tiên."))
-                                .font(XFinderTokens.Font.rowValue).foregroundColor(.secondary)
-                        }
-                        .padding(.horizontal, XFinderTokens.Space.page)
-                    } else {
-                        VStack(spacing: 0) {
+                    SettingsSection {
+                        if controller.pairs.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(L10n.t("Chưa có cặp đồng bộ nào"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(XFinderTokens.Font.row)
+                                Text(L10n.t("Thêm thư mục nguồn và đích để tạo tác vụ đồng bộ đầu tiên."))
+                                    .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                            }
+                            .settingsRow()
+                        } else {
                             ForEach(controller.pairs) { pair in
                                 pairRow(pair)
                                 if pair.id != controller.pairs.last?.id {
-                                    Divider().padding(.horizontal, XFinderTokens.Space.page)
+                                    SettingsDivider()
                                 }
                             }
                         }
@@ -170,15 +181,17 @@ struct FolderSyncDetailView: View {
                 .foregroundColor(.secondary)
                 .fileNameRowSafe()
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, XFinderTokens.Space.page)
+        .settingsRow()
     }
 
     private func tag(_ s: String) -> some View {
         Text(s)
             .font(XFinderTokens.Font.caption)
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.15))
+            )
     }
 
     private func addPair() {

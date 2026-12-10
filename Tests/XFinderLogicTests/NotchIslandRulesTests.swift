@@ -68,6 +68,62 @@ final class NotchIslandRulesTests: XCTestCase {
         XCTAssertEqual(music.targetPage, .nowPlaying)
     }
 
+    func testDualWingProjectionKeepsAIAgentsVisibleAlongsideRunningTimerAndMusic() {
+        // Running Focus Timer on the right wing must NOT extinguish live AI Agents on the left wing.
+        let timerAndAgent = NotchCollapsedSignal.dualWingProjection(
+            itemCount: 0,
+            timerActive: true,
+            timerPaused: false,
+            nowPlayingActive: true,
+            nowPlayingPlaying: true,
+            agentActive: true,
+            agentBusy: true,
+            agentsNeedingYou: 0,
+            agentCount: 2,
+            agentKindCount: 1
+        )
+        XCTAssertTrue(timerAndAgent.timerActive)
+        XCTAssertTrue(timerAndAgent.agentActive)
+        XCTAssertTrue(timerAndAgent.agentBusy)
+        XCTAssertEqual(timerAndAgent.agentCount, 2)
+        XCTAssertFalse(timerAndAgent.nowPlayingActive, "right wing yields music while focus timer is active")
+
+        // Playing music on the right wing coexists cleanly with AI Agents on the left wing.
+        let musicAndAgent = NotchCollapsedSignal.dualWingProjection(
+            itemCount: 0,
+            timerActive: false,
+            timerPaused: false,
+            nowPlayingActive: true,
+            nowPlayingPlaying: true,
+            agentActive: true,
+            agentBusy: false,
+            agentsNeedingYou: 0,
+            agentCount: 1,
+            agentKindCount: 1
+        )
+        XCTAssertTrue(musicAndAgent.agentActive)
+        XCTAssertTrue(musicAndAgent.nowPlayingActive)
+        XCTAssertFalse(musicAndAgent.agentBusy)
+
+        // Respects hidden .agents visibility toggle.
+        let hiddenAgents = NotchCollapsedSignal.dualWingProjection(
+            itemCount: 0,
+            timerActive: true,
+            timerPaused: false,
+            nowPlayingActive: false,
+            nowPlayingPlaying: false,
+            agentActive: true,
+            agentBusy: true,
+            agentsNeedingYou: 1,
+            agentCount: 3,
+            agentKindCount: 2,
+            visibleDestinations: [.timer]
+        )
+        XCTAssertTrue(hiddenAgents.timerActive)
+        XCTAssertFalse(hiddenAgents.agentActive)
+        XCTAssertEqual(hiddenAgents.agentCount, 0)
+    }
+
     // MARK: - Expanded navigation partitioning (named pinned + "Thêm" overflow)
 
     func testNavLayoutPinsNamedItemsAndPutsRestInOverflow() {
@@ -146,7 +202,7 @@ final class NotchIslandRulesTests: XCTestCase {
     func testNavLayoutUsesWideCanvasForFilesAndExtraModules() {
         XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .files, extraModule: nil))
         XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .clipboard, extraModule: nil))
-        XCTAssertFalse(NotchNavLayout.usesWideCanvas(page: .nowPlaying, extraModule: nil))
+        XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .nowPlaying, extraModule: nil))
         XCTAssertTrue(NotchNavLayout.usesWideCanvas(page: .nowPlaying, extraModule: .system))
         for page in Page.allCases {
             XCTAssertEqual(

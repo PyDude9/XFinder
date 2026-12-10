@@ -106,13 +106,14 @@ final class AgentTalkSender {
             case .gone: setStatus(session, Status(key: "Phiên không cửa sổ đã dừng — tin chưa được gửi.", isError: true))
             }
             return
-        case .kitty, .tmux, .opencode:
+        case .kitty, .tmux, .iterm2, .opencode:
             break
         }
         inFlight.insert(listID)
         setStatus(session, Status(key: "Đang gửi…"))
         let recordedTTY = session.terminal.tty
         let agentPID = session.agentPID
+        let fallbackBundleID = session.terminal.bundleID
         let running: Bool = { if case .running = session.status { return true }; return false }()
         let openCodeBinary = OpenCodeMonitor.shared.binaryPath ?? OpenCodeMonitor.findBinary()
         Task.detached(priority: .userInitiated) {
@@ -121,6 +122,14 @@ final class AgentTalkSender {
             await MainActor.run {
                 let me = AgentTalkSender.shared
                 me.inFlight.remove(listID)
+                if case .iterm2 = route, result.isError {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(text, forType: .string)
+                    if let fallbackBundleID {
+                        _ = AgentSessionMonitor.bringForward(bundleID: fallbackBundleID)
+                    }
+                }
                 me.status[listID] = result
                 me.onChange?()
             }
@@ -195,6 +204,13 @@ final class AgentTalkSender {
                             stdin: Data(AgentTalk.kittyEnterBytes.utf8))
             return enter.status == 0 ? Status(key: "Đã gửi vào kitty.")
                                      : Status(key: "kitty không nhận phím Enter.", detail: errorLine(enter), isError: true)
+        case .iterm2(let sessionUUID):
+            let script = AgentTalk.itermAppleScript(sessionUUID: sessionUUID)
+            let r = runWithEnv("/usr/bin/osascript", ["-"], stdin: Data(script.utf8), extraEnv: ["XFINDER_REPLY_TEXT": text])
+            guard r.status == 0 else {
+                return Status(key: "Phiên iTerm2 không nhận tin — đã chép sẵn để bạn dán (⌘V).", detail: errorLine(r), isError: true)
+            }
+            return Status(key: "Đã gửi vào iTerm2.")
         case .opencode(let sessionID):
             guard let bin = openCodeBinary,
                   let args = AgentTalk.opencodePromptArguments(sessionID: sessionID, text: text, queue: queueOnServer) else {
@@ -228,9 +244,18 @@ final class AgentTalkSender {
 
     /// Like `OpenCodeMonitor.run`, with bytes written to the child's stdin (kitty `send-text --stdin`).
     nonisolated static func run(_ path: String, _ args: [String], stdin input: Data) -> OpenCodeMonitor.RunResult {
+        runWithEnv(path, args, stdin: input, extraEnv: [:])
+    }
+
+    nonisolated static func runWithEnv(_ path: String, _ args: [String], stdin input: Data, extraEnv: [String: String]) -> OpenCodeMonitor.RunResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
+        if !extraEnv.isEmpty {
+            var env = ProcessInfo.processInfo.environment
+            for (k, v) in extraEnv { env[k] = v }
+            p.environment = env
+        }
         let inPipe = Pipe(), out = Pipe(), err = Pipe()
         p.standardInput = inPipe
         p.standardOutput = out

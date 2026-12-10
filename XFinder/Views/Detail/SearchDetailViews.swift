@@ -51,7 +51,7 @@ struct FinderSearchDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: XFinderTokens.Settings.sectionGap) {
-                PageHeader(title: L10n.t("Tìm kiếm"),
+                PageHeader(title: L10n.t("Bảng lệnh"),
                     subtitle: L10n.t("Tìm nhanh ứng dụng, liên kết và tập tin, hoặc lọc theo tên/loại/thời gian")
                 )
 
@@ -192,7 +192,7 @@ struct FinderSearchDetailView: View {
     private var quickResultsSection: some View {
         let grouped = Dictionary(grouping: quickSearch.results, by: \.type)
         return VStack(alignment: .leading, spacing: 8) {
-            ForEach([QuickSearchResult.ResultType.quicklink, .snippet, .settingsPage, .app, .calculator, .file], id: \.self) { type in
+            ForEach([QuickSearchResult.ResultType.calculator, .quicklink, .app, .command, .window, .snippet, .clipboard, .settingsPage, .file], id: \.self) { type in
                 if let items = grouped[type], !items.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(type.titleVI)
@@ -206,13 +206,13 @@ struct FinderSearchDetailView: View {
         }
     }
 
-    /// Phím tắt toàn cục — công tắc bật/tắt Quick Search; đổi tổ hợp phím ở trang Phím tắt.
+    /// Phím tắt toàn cục — công tắc bật/tắt Bảng lệnh; đổi tổ hợp phím ở trang Phím tắt.
     private var paletteSection: some View {
         SettingsSection(
             title: L10n.t("Phím tắt toàn cục"),
-            footer: "\(palette.hotkeyLabel)\(L10n.t(" mở bảng lệnh nổi kiểu Spotlight / Raycast / TinyCast"))"
+            footer: "\(palette.hotkeyLabel)\(L10n.t(" mở bảng lệnh nổi kiểu Spotlight / Raycast"))"
         ) {
-            ToggleRow(title: L10n.t("Bật Tìm nhanh (Quick Search)"),
+            ToggleRow(title: L10n.t("Bật Bảng lệnh"),
                       subtitle: L10n.t("Bảng lệnh toàn cục + ô tìm nhanh trong trang này"),
                       isOn: $quickSearchEnabled)
                 .onChange(of: quickSearchEnabled) {
@@ -234,20 +234,23 @@ struct FinderSearchDetailView: View {
             title: L10n.t("Liên kết nhanh"),
             footer: "\(quicklinks.links.count)\(L10n.t(" từ khóa"))"
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                if quicklinks.links.isEmpty {
-                    Text(L10n.t("Chưa có liên kết nào."))
-                        .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
-                }
-                ForEach(quicklinks.links) { link in
-                    HStack(spacing: 10) {
-                        Image(systemName: "link").foregroundColor(.purple)
+            if quicklinks.links.isEmpty {
+                Text(L10n.t("Chưa có liên kết nào."))
+                    .font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                    .settingsRow()
+            } else {
+                ForEach(Array(quicklinks.links.enumerated()), id: \.element.id) { index, link in
+                    if index > 0 { SettingsDivider() }
+                    HStack(spacing: XFinderTokens.Space.row) {
+                        Image(systemName: "link")
+                            .font(XFinderTokens.Font.sectionIcon)
+                            .foregroundColor(.secondary)
                         Text(link.keyword)
                             .font(XFinderTokens.Font.mono)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(XFinderTokens.Fill.surface)
+                            .padding(.horizontal, XFinderTokens.Space.tight).padding(.vertical, XFinderTokens.Space.hairline)
+                            .background(XFinderTokens.Fill.inset)
                             .cornerRadius(XFinderTokens.Radius.badge)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: XFinderTokens.Space.hairline) {
                             Text(link.title).font(XFinderTokens.Font.row)
                             Text(link.url).font(XFinderTokens.Font.caption)
                                 .foregroundColor(.secondary).lineLimit(1)
@@ -257,26 +260,30 @@ struct FinderSearchDetailView: View {
                             editingQuicklink = link
                             showQuicklinkSheet = true
                         } label: {
-                            Image(systemName: "pencil").font(.caption)
+                            Image(systemName: "pencil").font(XFinderTokens.Font.caption).foregroundColor(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .help(L10n.t("Sửa liên kết nhanh"))
                         Button {
                             quicklinks.delete(link)
                         } label: {
-                            Image(systemName: "trash").font(.caption)
+                            Image(systemName: "trash").font(XFinderTokens.Font.caption).foregroundColor(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .help(L10n.t("Xoá"))
                     }
-                    .padding(8)
-                    .background(XFinderTokens.Fill.inset)
-                    .cornerRadius(XFinderTokens.Radius.control)
+                    .settingsRow()
                 }
+            }
+            SettingsDivider()
+            HStack {
                 Button(L10n.t("Thêm liên kết")) {
                     editingQuicklink = nil
                     showQuicklinkSheet = true
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                Spacer()
             }
             .settingsRow()
         }

@@ -137,7 +137,7 @@ final class LocalAppUsageTrackerTests: XCTestCase {
         }()
         var idleSeconds: TimeInterval = 0
 
-        let suiteName = "com.xfinder.tests.appusage.\(UUID().uuidString)"
+        let suiteName = "com.xfinder.tests.appusage"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
 
@@ -182,6 +182,9 @@ final class LocalAppUsageTrackerTests: XCTestCase {
     private func cleanup(_ h: Harness) {
         h.tracker.shutdown()
         h.defaults.removePersistentDomain(forName: h.suiteName)
+        let plist = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(h.suiteName).plist")
+        try? FileManager.default.removeItem(at: plist)
         try? FileManager.default.removeItem(at: h.fileURL.deletingLastPathComponent())
     }
 

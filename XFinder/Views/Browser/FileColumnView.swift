@@ -466,6 +466,11 @@ struct FileColumnView: NSViewRepresentable {
                 return true
             }
             if let arrowRow = handleArrowSkippingHeader(event) { return arrowRow }
+            let now = Date()
+            if event.keyCode == 49, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               !typeSelect.isActive(at: now) {
+                return model.perform(.quickLook)
+            }
             guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let scalar = characters.unicodeScalars.first, CharacterSet.alphanumerics.contains(scalar) || characters == " "
             else { return false }
@@ -473,7 +478,7 @@ struct FileColumnView: NSViewRepresentable {
             let column = lastRealColumn
             let displayRows = rows(forColumn: column)
             let names = displayRows.compactMap { $0.entry?.name }
-            let buffer = typeSelect.type(characters, at: Date())
+            let buffer = typeSelect.type(characters, at: now)
             guard let nameIndex = EntryRules.TypeSelect.match(prefix: buffer, in: names) else { return false }
             // `nameIndex` is into the entry-only `names` list; translate back to the display-row index it came from.
             var seen = -1

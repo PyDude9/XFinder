@@ -2,7 +2,7 @@ import SwiftUI
 
 /// P3 (2026-10-13): `SidebarTile` (a name, Foundation-only, in `SidebarDestination.swift`) resolved to a real
 /// `Color` here — the only file that needs AppKit's `NSColor.system*` constants, so the model stays testable.
-private extension SidebarTile {
+extension SidebarTile {
     var color: Color {
         switch self {
         case .gray: return Color(nsColor: .systemGray)
@@ -56,13 +56,17 @@ private struct SidebarRow: View {
             }
         } icon: {
             RoundedRectangle(cornerRadius: XFinderTokens.Settings.tileRadius, style: .continuous)
-                .fill(tile.color)
+                .fill(tile.color.gradient)
                 .frame(width: XFinderTokens.Settings.tileSize, height: XFinderTokens.Settings.tileSize)
                 .overlay {
                     Image(systemName: icon)
-                        .font(XFinderTokens.Settings.tileGlyph)
+                        .resizable()
+                        .scaledToFit()
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white)
+                        .frame(maxWidth: 13, maxHeight: 13)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: XFinderTokens.Settings.tileRadius, style: .continuous))
                 // The tile is decorative — VoiceOver should read only the title,
                 // exactly like the plain SF Symbol it replaces.
                 .accessibilityHidden(true)
@@ -164,9 +168,13 @@ struct SidebarView: View {
                 .accessibilityLabel(L10n.t("Mở bảng lệnh (⌘K)"))
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
-        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(XFinderTokens.Fill.inset, in: RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                .strokeBorder(XFinderTokens.Settings.cardStroke, lineWidth: 1)
+        )
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
     }
 
     private var list: some View {
@@ -188,6 +196,11 @@ struct SidebarView: View {
                                 .foregroundColor(.secondary)
                             Spacer(minLength: 0)
                             if !isSearching {
+                                if isCollapsed {
+                                    Text("\(group.items.count)")
+                                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                                        .foregroundColor(.secondary.opacity(0.75))
+                                }
                                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                                     .font(.system(size: 9, weight: .semibold))
                                     .foregroundColor(.secondary.opacity(0.7))
@@ -223,8 +236,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        // OneNotch's sidebar rows read taller than the system default list row —
-        // this is the public SwiftUI knob for that, not a hand-rolled row height.
-        .environment(\.sidebarRowSize, .large)
+        .environment(\.sidebarRowSize, .medium)
     }
 }

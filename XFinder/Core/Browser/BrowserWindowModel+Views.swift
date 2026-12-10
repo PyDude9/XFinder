@@ -13,7 +13,11 @@ extension PaneState {
     /// id the catalog does not (or not yet — it loads asynchronously) know falls back to `groupBy`; the id is kept so
     /// grouping comes back once the catalog has loaded.
     func rebuildSections() {
-        sections = computedSections()
+        if entries.count > Self.inlineArrangeThreshold {
+            arrange()
+            return
+        }
+        sections = computedSectionsInline(for: entries)
     }
 
     /// Called when `BrowserMetadata` changed (a selection was set, the catalog edited, a folder's metadata loaded):
@@ -21,45 +25,70 @@ extension PaneState {
     /// produces the same sections must not make the views redraw).
     func metadataDidChange() {
         guard useGroups, propertyGroupID != nil else { return }
-        let updated: [EntrySection] = computedSections()
+        if entries.count > Self.inlineArrangeThreshold {
+            arrange()
+            return
+        }
+        let updated: [EntrySection] = computedSectionsInline(for: entries)
         if updated != sections {
             sections = updated
             metadataGroupingRevision &+= 1
         }
     }
 
-    private func computedSections() -> [EntrySection] {
-        if useGroups, let property: PropertyDefinition = groupingProperty() {
-            return propertySections(property)
+    func computedSectionsInline(for arrangedEntries: IndexedEntries) -> [EntrySection] {
+        if !useGroups {
+            return [EntrySection(titleKey: "", titleArg: nil, entries: arrangedEntries)]
         }
-        let field: GroupBy = useGroups ? groupBy : .none
-        return GroupBy.sections(entries, by: field, sort: sort, foldersFirst: foldersFirst, now: Date(),
+        if let property: PropertyDefinition = groupingPropertyForArrange() {
+            let selections: [String: UUID] = capturePropertySelections(for: property, over: arrangedEntries)
+            return PropertyRules.indexedSections(arrangedEntries, property: property, selections: selections)
+        }
+        if groupBy == .none {
+            return [EntrySection(titleKey: "", titleArg: nil, entries: arrangedEntries)]
+        }
+        return GroupBy.sections(arrangedEntries, by: groupBy, sort: sort, foldersFirst: foldersFirst, now: Date(),
                                 calendar: .current, kindName: { FileIconCache.shared.kindName(for: $0) },
                                 appName: { FileMetadataCache.shared.appName(for: $0.path) })
     }
 
-    private func groupingProperty() -> PropertyDefinition? {
+    func groupingPropertyForArrange() -> PropertyDefinition? {
         guard let id: UUID = propertyGroupID else { return nil }
         return BrowserMetadata.shared.catalog.definition(id)
     }
 
-    /// `entries` are already filtered + sorted; `PropertyRules.sections` keeps that order inside each section.
-    private func propertySections(_ property: PropertyDefinition) -> [EntrySection] {
+    func capturePropertySelections(for property: PropertyDefinition, over targetEntries: IndexedEntries? = nil) -> [String: UUID] {
         let metadata: BrowserMetadata = BrowserMetadata.shared
+        let sourceEntries: IndexedEntries = targetEntries ?? entries
         var selections: [String: UUID] = [:]
-        selections.reserveCapacity(entries.count)
-        for entry in entries {
+        for entry in sourceEntries {
             if let option: PropertyOption = metadata.option(for: entry.path, property: property.id) {
                 selections[entry.path] = option.id
             }
         }
-        let grouped: [PropertyRules.Section] = PropertyRules.sections(entries, property: property, selections: selections)
-        return grouped.map { (section: PropertyRules.Section) -> EntrySection in
-            guard let option: PropertyOption = section.option else {
-                return EntrySection(titleKey: PropertyRules.unsetTitleKey, titleArg: nil, entries: section.entries)
+        return selections
+    }
+
+    func capturePropertySelections(for property: PropertyDefinition, overSlice slice: ContiguousArray<DirectoryEntry>) -> [String: UUID] {
+        let metadata: BrowserMetadata = BrowserMetadata.shared
+        var selections: [String: UUID] = [:]
+        for entry in slice {
+            if let option: PropertyOption = metadata.option(for: entry.path, property: property.id) {
+                selections[entry.path] = option.id
             }
-            return EntrySection(titleKey: "", titleArg: option.title, entries: section.entries)
         }
+        return selections
+    }
+
+    func capturePropertySelections(for property: PropertyDefinition, overArray array: [DirectoryEntry]) -> [String: UUID] {
+        let metadata: BrowserMetadata = BrowserMetadata.shared
+        var selections: [String: UUID] = [:]
+        for entry in array {
+            if let option: PropertyOption = metadata.option(for: entry.path, property: property.id) {
+                selections[entry.path] = option.id
+            }
+        }
+        return selections
     }
 }
 

@@ -115,7 +115,10 @@ struct CompressDetailView: View {
                     Text(Mode.extract.titleVI).tag(Mode.extract)
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
                 .padding(.horizontal, XFinderTokens.Space.page)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
                 .onChange(of: mode) { sources = [] }
 
                 SettingsSection(

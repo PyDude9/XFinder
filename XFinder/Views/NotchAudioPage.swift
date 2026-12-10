@@ -49,7 +49,7 @@ struct NotchAudioPage: View {
                             .foregroundStyle(.white.opacity(0.6))
                         Spacer()
                         if let err = audioOutputs.lastError {
-                            Text(err).font(.system(size: 9.5)).foregroundStyle(.red).lineLimit(1)
+                            Text(err).font(.system(size: 10)).foregroundStyle(.red).lineLimit(1)
                         }
                     }
 
@@ -62,12 +62,20 @@ struct NotchAudioPage: View {
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: device.symbol).font(.system(size: 10))
+                                            .foregroundStyle(selected ? .white : .white.opacity(0.65))
                                         Text(device.name).font(.system(size: 10.5, weight: selected ? .semibold : .regular))
                                             .lineLimit(1)
                                     }
-                                    .foregroundStyle(selected ? .black : .white.opacity(0.85))
+                                    .foregroundStyle(selected ? .white : .white.opacity(0.75))
                                     .padding(.horizontal, 8).padding(.vertical, 5)
-                                    .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.10)))
+                                    .background(
+                                        RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                                            .fill(selected ? Color.white.opacity(0.18) : Color.white.opacity(0.08))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                                            .strokeBorder(selected ? Color.white.opacity(0.22) : Color.clear, lineWidth: 0.75)
+                                    )
                                 }
                                 .buttonStyle(.plain)
                                 .help(L10n.t("Chọn đầu ra âm thanh"))
@@ -90,7 +98,7 @@ struct NotchAudioPage: View {
                             .font(.system(size: 11.5, weight: .semibold))
                         Spacer()
                         Text(brightness.level == nil ? "—" : "\(Int((brightnessDraft * 100).rounded()))%")
-                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .semibold))
                             .monospacedDigit()
                     }
 
@@ -115,13 +123,13 @@ struct NotchAudioPage: View {
                                 WindowManager.openAccessibilityPane()
                             }
                         }
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.orange)
                         .buttonStyle(.plain)
                     } else if brightness.level == nil {
                         Text(L10n.t("Không đọc được độ sáng — máy này có thể chỉ dùng màn hình ngoài."))
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(2)
                     }
 
@@ -133,12 +141,12 @@ struct NotchAudioPage: View {
                             AppState.shared.navigate(to: .system)
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: "gearshape").font(.system(size: 10.5))
+                                Image(systemName: "gearshape").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.68))
                                 Text(L10n.t("Cài đặt")).font(.system(size: 10.5, weight: .medium))
                             }
                             .foregroundStyle(.white.opacity(0.85))
-                            .padding(.horizontal, 9).padding(.vertical, 6)
-                            .background(Capsule().fill(Color.white.opacity(0.10)))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white.opacity(0.09)))
                         }
                         .buttonStyle(.plain)
                         .help(L10n.t("Mở Cài đặt hệ thống"))

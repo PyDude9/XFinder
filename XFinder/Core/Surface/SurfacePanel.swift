@@ -42,7 +42,9 @@ final class SurfacePanel: NSPanel {
         // main thread (214 of 565 samples in one open). The SwiftUI spring that draws the surface growing out of
         // the notch could not render meanwhile, so every open stuttered. The surfaces animate themselves.
         animationBehavior = .none
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        collectionBehavior = kind == .notch
+            ? [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            : [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         switch kind {
         case .interactive: level = .floating; ignoresMouseEvents = false
         case .passive:     level = .statusBar; ignoresMouseEvents = true

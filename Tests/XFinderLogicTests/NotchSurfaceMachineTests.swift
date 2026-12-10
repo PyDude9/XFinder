@@ -435,5 +435,22 @@ final class NotchSurfaceMachineTests: XCTestCase {
         d.handle(.dismiss, settings: pinned, now: at(1))
         XCTAssertEqual(d.state, .collapsed, "explicit dismiss always closes even when pinned")
     }
+
+    /// Deliberate hotkey summon (⌘⇧V clipboard or Toggle Notch hotkey while pointer is down in another app)
+    /// must NEVER auto-collapse on `pointerAway` while the user reads or moves the cursor toward the notch.
+    func testHotkeyOpenedSurfaceSurvivesPointerAwayUntilExplicitDismiss() {
+        var hotkey = s; hotkey.hotkeyOpened = true
+        var m = M.Machine()
+        m.handle(.activateOn(.clipboard), settings: hotkey, now: t0)
+        XCTAssertEqual(m.state, .expanded(.clipboard))
+
+        // Pointer sits outside the notch for several seconds while the user picks a clip or moves the mouse up.
+        m.handle(.pointerAway(since: at(0.05)), settings: hotkey, now: at(5))
+        XCTAssertEqual(m.state, .expanded(.clipboard), "hotkey-opened clipboard must not vanish after 0.38s leaveGrace")
+
+        // Explicit dismiss (Esc, click-outside, second hotkey press, or paste completion) closes immediately.
+        m.handle(.dismiss, settings: hotkey, now: at(6))
+        XCTAssertEqual(m.state, .collapsed)
+    }
 }
 

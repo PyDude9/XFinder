@@ -68,8 +68,11 @@ struct MouseGestureAppStrip: View {
                     .font(XFinderTokens.Font.caption.weight(isSelected ? .semibold : .regular))
                     .foregroundColor(isSelected ? .accentColor : .primary)
                     .lineLimit(1)
+                if chip.showsDot {
+                    Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                }
             }
-            .padding(.leading, 7)
+            .padding(.leading, 8)
             .padding(.trailing, 10)
             .frame(height: 28)
             .background(Capsule().fill(chip.isGhost ? XFinderTokens.Fill.inset : Color.clear))
@@ -79,11 +82,6 @@ struct MouseGestureAppStrip: View {
                     style: StrokeStyle(lineWidth: isSelected ? 1.5 : 1,
                                         dash: chip.isGhost && !isSelected ? [3, 3] : []))
             )
-            .overlay(alignment: .topTrailing) {
-                if chip.showsDot {
-                    Circle().fill(Color.accentColor).frame(width: 7, height: 7).offset(x: 2, y: -2)
-                }
-            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

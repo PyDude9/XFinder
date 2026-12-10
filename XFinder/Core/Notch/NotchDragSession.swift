@@ -40,7 +40,10 @@ struct NotchDragSession: Equatable {
         lastCheck = now
         guard changeCount() != changeCountAtPress else { return false }   // no new drag session yet
         let t = types()
-        let verdict = t.contains("public.file-url") || t.contains("NSFilenamesPboardType")
+        let verdict = t.contains("public.file-url")
+            || t.contains("NSFilenamesPboardType")
+            || t.contains("com.apple.finder.node")
+            || t.contains("com.apple.pasteboard.promised-file-url")
         decided = verdict
         return verdict
     }

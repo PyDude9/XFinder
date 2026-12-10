@@ -23,6 +23,7 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         var agentActive: Bool = false
         var agentBusy: Bool = false
         var agentCount: Int = 0
+        var agentKindCount: Int = 0
 
         var isVisible: Bool {
             itemCount > 0 || timerActive || nowPlayingActive || agentActive
@@ -59,11 +60,12 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         return .none
     }
 
-    func projection(agentCount: Int) -> WingProjection {
+    func projection(agentCount: Int, agentKindCount: Int = 1) -> WingProjection {
         let clampedAgents = max(1, agentCount)
+        let clampedKinds = max(1, agentKindCount)
         switch self {
         case .agentNeedsYou, .agentBusy:
-            return WingProjection(agentActive: true, agentBusy: true, agentCount: clampedAgents)
+            return WingProjection(agentActive: true, agentBusy: true, agentCount: clampedAgents, agentKindCount: clampedKinds)
         case .timerRunning, .timerPaused:
             return WingProjection(timerActive: true)
         case .files(let n):
@@ -71,10 +73,45 @@ enum NotchCollapsedSignal: Equatable, Sendable {
         case .nowPlaying:
             return WingProjection(nowPlayingActive: true)
         case .agentIdle:
-            return WingProjection(agentActive: true, agentBusy: false, agentCount: clampedAgents)
+            return WingProjection(agentActive: true, agentBusy: false, agentCount: clampedAgents, agentKindCount: clampedKinds)
         case .none:
             return WingProjection()
         }
+    }
+
+    /// Dual-wing collapsed projection: Left wing (AI Agents + Files) and Right wing (Focus Timer / Music +
+    /// animated 3×3 AI activity grid) stay independent across the camera notch so a running Focus Timer or
+    /// Now Playing track never extinguishes live AI Agents status on the opposite wing.
+    static func dualWingProjection(
+        itemCount: Int,
+        timerActive: Bool,
+        timerPaused: Bool,
+        nowPlayingActive: Bool,
+        nowPlayingPlaying: Bool,
+        agentActive: Bool,
+        agentBusy: Bool,
+        agentsNeedingYou: Int,
+        agentCount: Int,
+        agentKindCount: Int = 1,
+        visibleDestinations: Set<NotchDestinationID>? = nil
+    ) -> WingProjection {
+        let allow: (NotchDestinationID) -> Bool = { id in
+            visibleDestinations?.contains(id) ?? true
+        }
+        let showAgents = agentActive && allow(.agents)
+        let showFiles = itemCount > 0 && allow(.files)
+        let showTimer = timerActive && allow(.timer)
+        let showMusic = nowPlayingActive && allow(.nowPlaying) && !showTimer && (nowPlayingPlaying || !showAgents)
+
+        return WingProjection(
+            itemCount: showFiles ? max(0, itemCount) : 0,
+            timerActive: showTimer,
+            nowPlayingActive: showMusic,
+            agentActive: showAgents,
+            agentBusy: showAgents && (agentBusy || agentsNeedingYou > 0),
+            agentCount: showAgents ? max(1, agentCount) : 0,
+            agentKindCount: showAgents ? max(1, agentKindCount) : 0
+        )
     }
 
     var targetPage: NotchSurfaceMachine.Page? {

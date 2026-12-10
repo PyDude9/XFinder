@@ -7,7 +7,7 @@ import Foundation
 enum LiveActivity {
 
     enum Kind: String, CaseIterable {
-        case power, network, capsLock, bluetooth, alert, volume, brightness, timer, meeting, agent, localMessage
+        case power, network, capsLock, bluetooth, alert, volume, brightness, timer, meeting, agent, localMessage, deviceHub
         /// The answer to a key the person just pressed (the native square is swallowed for it). It cannot wait its turn
         /// behind a notice, and a stale one is worthless — see `Queue.push` and `NotchSurfaceMachine.Event.feedbackShown`.
         var isKeyFeedback: Bool { self == .volume || self == .brightness }
@@ -43,6 +43,11 @@ enum LiveActivity {
         /// XF-ISLAND 1B — optional hydration reminder actions.
         case hydrateAck
         case hydrateSnooze(minutes: Int)
+        /// DeviceHub live activity actions (reveal received file, stop Find ring, copy 2FA OTP, mute incoming call).
+        case revealFile(URL)
+        case stopDeviceRing
+        case copyOTP(String)
+        case mutePhoneCall(peerID: String, callID: String)
     }
 
     // MARK: Power

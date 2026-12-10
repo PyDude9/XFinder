@@ -358,8 +358,8 @@ struct NotchImageConvertPage: View {
         .foregroundColor(.white)
         .padding(.horizontal, 7)
         .frame(height: 20)
-        .background(Capsule().fill(N.capsule))
-        .overlay(Capsule().strokeBorder(N.cardStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
+        .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).strokeBorder(N.cardStroke, lineWidth: 1))
     }
 
     // MARK: - Content area (empty drop zone or per-file result list)

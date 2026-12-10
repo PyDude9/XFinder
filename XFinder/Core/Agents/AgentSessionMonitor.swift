@@ -32,6 +32,7 @@ final class AgentSessionMonitor {
     var sortModeRaw: String { UserDefaults.standard.string(forKey: "agents.sortMode") ?? "priority" }
     var keepFinished: Bool { UserDefaults.standard.object(forKey: "agents.keepFinished") as? Bool ?? true }
     var notifyQuietWhenFront: Bool { UserDefaults.standard.object(forKey: "agents.notify.quietWhenFront") as? Bool ?? true }
+    var ollamaEnabled: Bool { UserDefaults.standard.object(forKey: "agents.ollama") as? Bool ?? false }
 
     // MARK: - Paths
 
@@ -53,7 +54,16 @@ final class AgentSessionMonitor {
     /// Codex's user-level hook file (learn.chatgpt.com/docs/hooks). `CODEX_HOME` would move it, but an app launched
     /// from the Dock never sees a shell's environment — ~/.codex is what Codex uses unless told otherwise.
     static let codexHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/hooks.json")
-    static func hookFileURL(for agent: AgentKind) -> URL { agent == .codex ? codexHooksURL : claudeSettingsURL }
+    static let antigravityHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/config/hooks.json")
+    static let geminiHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/settings.json")
+    static func hookFileURL(for agent: AgentKind) -> URL {
+        switch agent {
+        case .codex: return codexHooksURL
+        case .antigravity: return antigravityHooksURL
+        case .gemini: return geminiHooksURL
+        default: return claudeSettingsURL
+        }
+    }
 
     /// The agents whose hook logs are tailed.
     static let hookAgents: [AgentKind] = AgentKind.allCases.filter(\.usesHookScript)
@@ -63,6 +73,9 @@ final class AgentSessionMonitor {
     private var running = false
     private var tails: [AgentKind: EventTail] = [:]
     private var answered: Set<String> = []
+    /// Session-scoped `"<listID>|<toolName>"` rules set when the user clicks `"Luôn"` on a permission request.
+    private(set) var autoAllowedTools: Set<String> = []
+    private(set) var ollamaSessions: [AgentSession] = []
     private var reloadWork: DispatchWorkItem?
     private var livenessTimer: Timer?
     /// When each agent's hook last wrote a line — the only proof that a hook really runs (Codex skips a hook until
@@ -77,6 +90,12 @@ final class AgentSessionMonitor {
         OpenCodeMonitor.shared.onChange = { [weak self] in self?.rebuild() }
         WindowlessSessionManager.shared.onChange = { [weak self] in self?.rebuild() }
         OpenCodeMonitor.shared.applySettings(underMaster: master && isEnabled)
+        if !(master && isEnabled && ollamaEnabled), !ollamaSessions.isEmpty {
+            ollamaSessions = []
+            rebuild()
+        } else if master && isEnabled && ollamaEnabled {
+            refreshOllamaIfNeeded()
+        }
     }
 
     private var refreshedScripts = false
@@ -125,7 +144,7 @@ final class AgentSessionMonitor {
         tails = [:]
         livenessTimer?.invalidate(); livenessTimer = nil
         reloadWork?.cancel(); reloadWork = nil
-        answered = []; lastEventAt = [:]
+        answered = []; autoAllowedTools = []; ollamaSessions = []; lastEventAt = [:]
         notifyBaseline = nil
         if !sessions.isEmpty { sessions = []; onChange?() }
     }
@@ -168,13 +187,19 @@ final class AgentSessionMonitor {
         let now = Date()
         var all: [AgentEvents.Event] = []
         var seed = AgentSessionRules.ReplaySeed()           // keys carry the agent, so the tails' seeds never collide
-        for (agent, tail) in tails {
+        for (_, tail) in tails {
             all.append(contentsOf: tail.events)
             seed.byID.merge(tail.seed.byID) { a, _ in a }
             seed.order += tail.seed.order
-            if let last = tail.events.last?.receivedAt { lastEventAt[agent] = last }
+            for ev in tail.events {
+                if let existing = lastEventAt[ev.agent] {
+                    if ev.receivedAt > existing { lastEventAt[ev.agent] = ev.receivedAt }
+                } else {
+                    lastEventAt[ev.agent] = ev.receivedAt
+                }
+            }
         }
-        let hooked = (running ? AgentSessionRules.sessions(from: all, seed: seed, now: now, answered: answered,
+        var hooked = (running ? AgentSessionRules.sessions(from: all, seed: seed, now: now, answered: answered,
                                                           isAlive: Self.isAlive) : [])
             .map { s in
                 // A refused turn (usage limit) leaves no hook event on the desktop app — read the transcript's tail.
@@ -182,10 +207,22 @@ final class AgentSessionMonitor {
                       let path = s.transcriptPath else { return s }
                 return AgentSessionRules.applyingTranscriptLimit(s, transcriptLimit(at: path))
             }
+        // Auto-answer non-high-risk tool requests that the user marked "Always in this session".
+        if !autoAllowedTools.isEmpty {
+            for idx in hooked.indices {
+                if case .waitingForPermission(let p) = hooked[idx].status,
+                   autoAllowedTools.contains("\(hooked[idx].listID)|\(p.toolName)"),
+                   AgentRisk.assess(toolName: p.toolName, summary: p.summary)?.level != .high,
+                   writeHookDecisionFile(p, of: hooked[idx], allow: true, alwaysAllowTool: nil) {
+                    hooked[idx].status = .running(tool: p.toolName)
+                }
+            }
+        }
         // P7a: XFinder's own windowless sessions — merged over the hook rows for the same id (the hook alone knows a
         // pending permission request), added as rows of their own when no hook line exists (hook not installed).
         let hosted = running ? WindowlessRules.merged(hookSessions: hooked, records: WindowlessSessionManager.shared.orderedRecords) : []
-        let new = AgentSessionRules.ordered(hosted + OpenCodeMonitor.shared.sessions, mode: AgentSessionRules.SortMode.parse(sortModeRaw),
+        let activeOllama = (running && ollamaEnabled) ? ollamaSessions : []
+        let new = AgentSessionRules.ordered(hosted + OpenCodeMonitor.shared.sessions + activeOllama, mode: AgentSessionRules.SortMode.parse(sortModeRaw),
                                            keepFinished: keepFinished)
         if new != sessions {
             notify(old: notifyBaseline, new: new)
@@ -302,7 +339,33 @@ final class AgentSessionMonitor {
 
     func setAgentsPageOpen(_ open: Bool) {
         defer { agentsPageOpen = open }
-        if open && !agentsPageOpen { refreshRecent() }
+        if open && !agentsPageOpen {
+            refreshRecent()
+            refreshOllamaIfNeeded()
+        }
+    }
+
+    /// Queries local Ollama `/api/ps` on demand (never on a background timer) when `agents.ollama` is enabled.
+    func refreshOllamaIfNeeded() {
+        guard running, isEnabled, ollamaEnabled else {
+            if !ollamaSessions.isEmpty { ollamaSessions = []; rebuild() }
+            return
+        }
+        Task.detached(priority: .utility) {
+            guard let url = URL(string: "http://127.0.0.1:11434/api/ps") else { return }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 1.2
+            let data = try? await URLSession.shared.data(for: req).0
+            let parsed = data.map { AgentSessionRules.parseOllamaRunningModels(json: $0, now: Date()) } ?? []
+            await MainActor.run {
+                let me = AgentSessionMonitor.shared
+                guard me.running, me.isEnabled, me.ollamaEnabled else { return }
+                if me.ollamaSessions != parsed {
+                    me.ollamaSessions = parsed
+                    me.rebuild()
+                }
+            }
+        }
     }
 
     func refreshRecent(completion: (@MainActor () -> Void)? = nil) {
@@ -397,27 +460,125 @@ final class AgentSessionMonitor {
     /// Answer the pending permission request of a session: the hook polls for this file (every 0.25 s), prints its
     /// content to the agent and exits. `answered` makes the row flip at once instead of waiting for the next event.
     @discardableResult
-    func answer(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool) -> Bool {
+    func answer(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool, alwaysInSession: Bool = false) -> Bool {
         if session.agent == .opencode { return OpenCodeMonitor.shared.answer(p, of: session, allow: allow) }
         // P11: a windowless Codex session's approval waits on XFinder's own pipe to `codex app-server`.
         if session.agent == .codex, session.hostedByXFinder,
            WindowlessSessionManager.shared.records[session.id]?.pendingApproval?.rawID == p.requestID {
+            if allow && alwaysInSession && AgentRisk.assess(toolName: p.toolName, summary: p.summary)?.level != .high {
+                autoAllowedTools.insert("\(session.listID)|\(p.toolName)")
+            }
             WindowlessSessionManager.shared.answerApproval(sessionID: session.id, requestID: p.requestID, allow: allow)
             return true
         }
+        let allowTool: String? = (allow && alwaysInSession && AgentRisk.assess(toolName: p.toolName, summary: p.summary)?.level != .high)
+            ? p.toolName
+            : nil
+        if let allowTool {
+            autoAllowedTools.insert("\(session.listID)|\(allowTool)")
+        }
+        guard writeHookDecisionFile(p, of: session, allow: allow, alwaysAllowTool: allowTool) else { return false }
+        rebuild()
+        return true
+    }
+
+    private func writeHookDecisionFile(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool, alwaysAllowTool: String?) -> Bool {
         guard session.agent.usesHookScript,
               let name = AgentDecision.fileName(sessionID: session.id, requestID: p.requestID) else { return false }
         let url = decisionsDir(for: session.agent).appendingPathComponent(name)
-        let payload = AgentDecision.payload(allow: allow)
+        let payload = AgentDecision.payload(allow: allow, alwaysAllowTool: alwaysAllowTool)
         do {
             try payload.write(to: url, atomically: true, encoding: .utf8)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             answered.insert(p.requestID)
-            rebuild()
             return true
         } catch {
             return false
         }
+    }
+
+    /// Opens a session's working directory in an installed editor (or Finder when `bundleID` is nil).
+    @discardableResult
+    static func openFolder(_ cwd: String, withEditorBundleID bundleID: String?) -> Bool {
+        let folderURL = URL(fileURLWithPath: cwd, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folderURL.path) else { return false }
+        guard let bundleID else {
+            NSWorkspace.shared.open(folderURL)
+            return true
+        }
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return false }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open([folderURL], withApplicationAt: appURL, configuration: config) { _, _ in }
+        return true
+    }
+
+    static func installedEditors() -> [AgentHostApps.EditorAppSpec] {
+        AgentHostApps.editorBundles.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil }
+    }
+
+    /// Runs a dry-run round-trip check against the installed hook script in an isolated temporary directory.
+    func testHook(for agent: AgentKind) async -> (ok: Bool, latencyMs: Int, detail: String) {
+        let hook = hookURL(for: agent)
+        guard agent.usesHookScript, FileManager.default.isExecutableFile(atPath: hook.path) else {
+            return (false, 0, "missing")
+        }
+        return await Task.detached(priority: .userInitiated) {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xf-hooktest-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            let start = ContinuousClock.now
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            p.arguments = agent == .claude ? [hook.path] : [hook.path, agent.rawValue]
+            var env = ProcessInfo.processInfo.environment
+            env["XFINDER_AGENT_DIR"] = tmp.path
+            if agent == .antigravity { env["XFINDER_AGENT_EVENT"] = "PreInvocation" }
+            p.environment = env
+            let inPipe = Pipe()
+            p.standardInput = inPipe
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { return (false, 0, error.localizedDescription) }
+            _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            let sample = #"{"hook_event_name":"SessionStart","session_id":"selftest-1","cwd":"/tmp"}"#
+            try? inPipe.fileHandleForWriting.write(contentsOf: Data(sample.utf8))
+            try? inPipe.fileHandleForWriting.close()
+            p.waitUntilExit()
+            let elapsed = ContinuousClock.now - start
+            let ms = max(1, Int(elapsed.components.seconds * 1_000 + elapsed.components.attoseconds / 1_000_000_000_000_000))
+            guard p.terminationStatus == 0,
+                  let files = try? FileManager.default.contentsOfDirectory(at: tmp.appendingPathComponent("events"), includingPropertiesForKeys: nil),
+                  let first = files.first,
+                  let data = try? Data(contentsOf: first),
+                  !AgentEvents.parse(jsonl: data).isEmpty else {
+                return (false, ms, "exit \(p.terminationStatus)")
+            }
+            return (true, ms, "OK")
+        }.value
+    }
+
+    /// Read-only inspection of configured MCP server names and skill folder counts across local agent configs.
+    func inspectEcosystem() async -> AgentConfigInspector.Summary {
+        await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            let home = fm.homeDirectoryForCurrentUser
+            var sum = AgentConfigInspector.Summary()
+            if let d = try? Data(contentsOf: home.appendingPathComponent(".claude.json")) {
+                sum.claudeMCP = AgentConfigInspector.parseJSONMCPServerNames(d)
+            }
+            if let s = try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8) {
+                sum.codexMCP = AgentConfigInspector.parseCodexTOMLMCPServerNames(s)
+            }
+            if let d = try? Data(contentsOf: home.appendingPathComponent(".gemini/settings.json")) {
+                sum.geminiMCP = AgentConfigInspector.parseJSONMCPServerNames(d)
+            }
+            if let d = try? Data(contentsOf: home.appendingPathComponent(".gemini/antigravity/mcp_config.json")) {
+                sum.antigravityMCP = AgentConfigInspector.parseJSONMCPServerNames(d)
+            }
+            sum.userSkillsCount = AgentConfigInspector.countSkillFolders(in: home.appendingPathComponent(".agents/skills"), fileManager: fm)
+            sum.geminiSkillsCount = AgentConfigInspector.countSkillFolders(in: home.appendingPathComponent(".gemini/config/skills"), fileManager: fm)
+            return sum
+        }.value
     }
 
     /// Bring the session's terminal forward. Only what the hook recorded can be acted on: the terminal app's

@@ -55,16 +55,40 @@ final class TextSnippetStore {
         pb.setString(expanded, forType: .string)
     }
 
-    func quickSearchResults(query: String) -> [QuickSearchResult] {
+    func expandedText(for snippet: TextSnippet) -> String {
+        let currentClip = NSPasteboard.general.string(forType: .string)
+        return TextSnippetRules.expand(snippet.expansion, now: Date(), clipboardText: currentClip)
+    }
+
+    func quickSearchResults(query: String, pasteTargetPID: pid_t? = nil) -> [QuickSearchResult] {
         TextSnippetRules.search(query: query, snippets: snippets).map { item in
-            QuickSearchResult(
+            let qFold = QuickSearchMatcher.fold(query)
+            let trigFold = QuickSearchMatcher.fold(item.trigger)
+            let score = QuickSearchMatcher.matchScore(queryFolded: qFold, targetFolded: trigFold) ?? 550
+            return QuickSearchResult(
                 type: .snippet,
                 title: item.trigger,
                 subtitle: item.expansion,
                 icon: nil,
+                symbolOverride: "text.badge.plus",
+                matchScore: score,
+                primaryActionLabelKey: pasteTargetPID != nil ? "Dán ngay" : "Sao chép",
+                secondaryActionLabelKey: pasteTargetPID != nil ? "Sao chép" : nil,
+                copyValue: item.expansion,
                 action: { [weak self] in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        let text = self.expandedText(for: item)
+                        if let pid = pasteTargetPID {
+                            _ = ClipboardPasteEngine.pasteText(text, to: pid)
+                        } else {
+                            self.copyExpanded(item)
+                        }
+                    }
+                },
+                secondaryAction: pasteTargetPID != nil ? { [weak self] in
                     Task { @MainActor in self?.copyExpanded(item) }
-                }
+                } : nil
             )
         }
     }

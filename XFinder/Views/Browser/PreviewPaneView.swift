@@ -54,7 +54,7 @@ struct PreviewPaneView: View {
                         }
                         if let message = item.textMessage { Text(L10n.t(message)).font(XFinderTokens.Font.caption).foregroundStyle(.secondary) }
                     }
-                    if item.media == .image, ImageEngine.isImage(URL(fileURLWithPath: item.path)) {
+                    if item.media == .image, item.archiveOriginPath == nil, ImageEngine.isImage(URL(fileURLWithPath: item.path)) {
                         InspectorImageActions(item: item).id(item.identity)
                     }
                 }
@@ -66,7 +66,7 @@ struct PreviewPaneView: View {
         .background(XFinderTokens.Fill.window)
         .onDisappear { previewModel.stop() }
         .task(id: PreviewSelectionKey(paths: pane.selectedEntries.map(\.path), revision: pane.listingRevision)) {
-            await previewModel.load(selection: pane.selectedEntries)
+            await previewModel.load(selection: pane.selectedEntries, scope: pane.tabID.raw)
         }
     }
 
@@ -118,6 +118,7 @@ struct FilePreviewItem: Equatable {
     let pdfPageCount: Int?
     let mediaDuration: TimeInterval?
     let tags: [String]
+    var archiveOriginPath: String? = nil
 
     static func == (lhs: FilePreviewItem, rhs: FilePreviewItem) -> Bool {
         lhs.identity == rhs.identity && lhs.path == rhs.path && lhs.facts == rhs.facts && lhs.media == rhs.media && lhs.tags == rhs.tags
@@ -159,7 +160,7 @@ enum FilePreviewContent: Equatable {
         watchedPath = nil
     }
 
-    func load(selection: [DirectoryEntry]) async {
+    func load(selection: [DirectoryEntry], scope: UUID = UUID()) async {
         generation += 1
         let myGeneration = generation
         fileWatch?.cancel()
@@ -169,12 +170,46 @@ enum FilePreviewContent: Equatable {
             content = .empty
             return
         }
+
+        // XF-T42-W5a: Virtual entries inside an open archive do not exist directly on disk at `entry.path`
+        // (`xfinder-archive://...`). Lazily extract single files via `ArchiveBrowseSession` or synthesize
+        // virtual folder TOC summaries so the right-hand Preview pane renders CSV/text/image/PDF contents cleanly.
+        if let loc = ArchiveTreeRules.parseArchiveVirtualPath(entry.path) {
+            if case .loaded(let current) = content, current.identity == entry.path { } else { content = .loading }
+            let item: FilePreviewItem?
+            if entry.isFolderLike {
+                item = await Self.readArchiveFolderItem(entry: entry, archivePath: loc.archivePath, innerPath: loc.innerPath)
+            } else if !loc.innerPath.isEmpty {
+                if let extractedURL = try? await ArchiveBrowseSession.shared.previewFileURL(
+                    archivePath: loc.archivePath,
+                    innerPath: loc.innerPath,
+                    scope: scope
+                ) {
+                    item = await Self.readItem(
+                        path: extractedURL.path,
+                        archiveOriginPath: loc.archivePath,
+                        identityOverride: entry.path,
+                        cache: cache
+                    ) { [weak self] key, fresh in
+                        self?.store(key: key, item: fresh)
+                    }
+                } else {
+                    item = nil
+                }
+            } else {
+                item = nil
+            }
+            guard !Task.isCancelled, myGeneration == generation else { return }
+            content = item.map(FilePreviewContent.loaded) ?? .unavailable
+            return
+        }
+
         if entry.kind == .file {
             watchedPath = entry.path
             let refresh: @MainActor () -> Void = { [weak self] in
                 guard let self, self.watchedPath == entry.path else { return }
                 self.refreshTask?.cancel()
-                self.refreshTask = Task { [weak self] in await self?.load(selection: [entry]) }
+                self.refreshTask = Task { [weak self] in await self?.load(selection: [entry], scope: scope) }
             }
             // Directory vnode events do not report edits to a child's bytes. Watch only
             // the selected file while this Inspector is visible, with no polling.
@@ -205,22 +240,22 @@ enum FilePreviewContent: Equatable {
     /// Off-main: `lstat`, resource values, image/PDF headers. `onFresh` reports a value just computed back to the
     /// (main-actor) cache; a cache hit still re-reads tags fresh (see below) before returning.
     nonisolated private static func readItem(
-        path: String, cache: [String: FilePreviewItem], onFresh: @escaping @MainActor (String, FilePreviewItem) -> Void
+        path: String,
+        archiveOriginPath: String? = nil,
+        identityOverride: String? = nil,
+        cache: [String: FilePreviewItem],
+        onFresh: @escaping @MainActor (String, FilePreviewItem) -> Void
     ) async -> FilePreviewItem? {
         var statInfo = stat()
         guard lstat(path, &statInfo) == 0 else { return nil }
-        let key = InspectorImageRules.identity(path: path, info: statInfo)
+        let key = identityOverride ?? InspectorImageRules.identity(path: path, info: statInfo)
         if let cached = cache[key] {
-            // Tags (Finder/Get Info `tagNamesKey`) can change without touching `mtime` — Get Info's `setTags`
-            // writes `kMDItemUserTags` only. Re-reading just the tag list (one cheap resourceValues call, no
-            // stat/image/PDF work) keeps the Preview pane's "Thẻ" section from going stale after an edit in the
-            // still-open Get Info window, without paying for a full re-read of everything else.
-            let freshTags = currentTags(path: path) ?? cached.tags
+            let freshTags = archiveOriginPath == nil ? (currentTags(path: path) ?? cached.tags) : cached.tags
             return freshTags == cached.tags ? cached : FilePreviewItem(
                 identity: cached.identity, text: cached.text, textMessage: cached.textMessage,
                 path: cached.path, name: cached.name, kind: cached.kind, media: cached.media, facts: cached.facts,
                 pixelSize: cached.pixelSize, pdfPageCount: cached.pdfPageCount,
-                mediaDuration: cached.mediaDuration, tags: freshTags
+                mediaDuration: cached.mediaDuration, tags: freshTags, archiveOriginPath: cached.archiveOriginPath
             )
         }
 
@@ -249,6 +284,7 @@ enum FilePreviewContent: Equatable {
 
         var text: String?
         var textMessage: String?
+        let isFolder = (statInfo.st_mode & S_IFMT) == S_IFDIR
         if !cloudOnly, (statInfo.st_mode & S_IFMT) == S_IFREG, InspectorPreviewRules.kind(extension: (path as NSString).pathExtension) != nil {
             do {
                 let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
@@ -259,17 +295,87 @@ enum FilePreviewContent: Equatable {
                 case .binary: textMessage = "Chỉ xem trước văn bản UTF-8 không chứa dữ liệu nhị phân."
                 }
             } catch { textMessage = "Không đọc được nội dung tệp." }
+        } else if !cloudOnly, !isFolder, text == nil, media == .unsupported,
+                  ArchiveTreeRules.isBrowsableArchive(path: path, isDirectory: isFolder, isPackage: facts.isPackage) {
+            if let toc = try? SystemArchiveReader().browseTOC(at: URL(fileURLWithPath: path), maxEntries: 500, maxSeconds: 3) {
+                let regularFiles = toc.entries.filter { $0.kind != .directory }
+                let totalBytes = regularFiles.reduce(Int64(0)) { $0 + max(0, $1.size) }
+                let totalFormatted = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                var lines: [String] = ["\(regularFiles.count) · \(totalFormatted)", ""]
+                for entry in regularFiles.prefix(150) {
+                    let sz = ByteCountFormatter.string(fromByteCount: max(0, entry.size), countStyle: .file)
+                    lines.append("\(entry.rawPath)  (\(sz))")
+                }
+                if regularFiles.count > 150 {
+                    lines.append("… +\(regularFiles.count - 150)")
+                }
+                text = lines.joined(separator: "\n")
+            }
         }
         let item = FilePreviewItem(
             identity: key, text: text, textMessage: textMessage,
             path: path, name: facts.name, kind: facts.kind, media: media, facts: facts,
             pixelSize: pixelSize, pdfPageCount: pdfPageCount,
-            // Duration is loaded asynchronously by `PreviewMediaView` once AVFoundation has it (same reason
-            // `GetInfoModel.loadMediaDuration` is async) — nil here is "not known yet", not "no duration".
-            mediaDuration: nil, tags: facts.tags
+            mediaDuration: nil, tags: facts.tags, archiveOriginPath: archiveOriginPath
         )
         await onFresh(key, item)
         return item
+    }
+
+    nonisolated private static func readArchiveFolderItem(
+        entry: DirectoryEntry,
+        archivePath: String,
+        innerPath: String
+    ) async -> FilePreviewItem? {
+        let listing = await ArchiveBrowseSession.shared.listDirectory(archivePath: archivePath, innerPath: innerPath)
+        var lines: [String] = []
+        if case .success(let children) = listing {
+            for child in children.prefix(150) {
+                if child.isFolderLike {
+                    lines.append("▸ \(child.name)/")
+                } else {
+                    let sz = ByteCountFormatter.string(fromByteCount: max(0, child.size), countStyle: .file)
+                    lines.append("\(child.name)  (\(sz))")
+                }
+            }
+            if children.count > 150 {
+                lines.append("… +\(children.count - 150)")
+            }
+        }
+        let facts = FileInfoFacts(
+            name: entry.name,
+            path: archivePath,
+            isFolder: true,
+            isPackage: false,
+            logicalSize: entry.size > 0 ? entry.size : nil,
+            physicalSize: nil,
+            created: entry.modified,
+            modified: entry.modified,
+            accessed: nil,
+            posixMode: 0o555,
+            ownerName: "",
+            groupName: "",
+            ownerIsMe: true,
+            locked: true,
+            hidesExtension: false,
+            tags: [],
+            kind: L10n.t("Thư mục")
+        )
+        return FilePreviewItem(
+            identity: entry.path,
+            text: lines.isEmpty ? nil : lines.joined(separator: "\n"),
+            textMessage: nil,
+            path: archivePath,
+            name: entry.name,
+            kind: facts.kind,
+            media: .unsupported,
+            facts: facts,
+            pixelSize: nil,
+            pdfPageCount: nil,
+            mediaDuration: nil,
+            tags: [],
+            archiveOriginPath: archivePath
+        )
     }
 
     /// Just the tag list, for the cache-hit path above — cheap enough to call on every selection even when the
@@ -622,16 +728,17 @@ private struct FlowLayout: Layout {
 private struct InspectorFileActions: View {
     let item: FilePreviewItem
     var body: some View {
+        let finderTarget = item.archiveOriginPath ?? item.path
         HStack {
             Button { NSWorkspace.shared.open(URL(fileURLWithPath: item.path)) } label: {
                 Image(systemName: "arrow.up.forward.app")
             }.help(L10n.t("Mở")).accessibilityLabel(L10n.t("Mở"))
-            Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) } label: {
+            Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: finderTarget)]) } label: {
                 Image(systemName: "folder")
             }.help(L10n.t("Hiện trong Finder")).accessibilityLabel(L10n.t("Hiện trong Finder"))
             Button {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.path, forType: .string)
+                NSPasteboard.general.setString(finderTarget, forType: .string)
             } label: { Image(systemName: "link") }
             .help(L10n.t("Sao chép đường dẫn")).accessibilityLabel(L10n.t("Sao chép đường dẫn"))
             ShareLink(item: URL(fileURLWithPath: item.path)) { Image(systemName: "square.and.arrow.up") }

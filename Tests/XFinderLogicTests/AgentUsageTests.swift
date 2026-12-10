@@ -15,7 +15,30 @@ final class AgentUsageTests: XCTestCase {
         let quota = AgentUsage.parseAntigravityQuota(data, capturedAt: now, now: now)
         XCTAssertEqual(quota.map(\.id), ["gemini-5h"])
         XCTAssertEqual(quota.first?.remaining, 0.42)
+        XCTAssertEqual(quota.first?.usedPercent ?? 0, 58.0, accuracy: 0.01)
         XCTAssertTrue(AgentUsage.parseAntigravityQuota(data, capturedAt: now.addingTimeInterval(-901), now: now).isEmpty)
+
+        // parseAntigravityQuotaRecords keeps expired buckets so UI can show "past its reset"
+        let allRecords = AgentUsage.parseAntigravityQuotaRecords(data)
+        XCTAssertEqual(allRecords.map(\.id), ["gemini-5h", "gemini-weekly"])
+
+        // antigravityWindows prefers Gemini buckets for the primary 5h and 7d/weekly rings
+        let windows = AgentUsage.antigravityWindows([
+            AgentUsage.AntigravityQuota(id: "gemini-5h", remaining: 0.96, resetsAt: now.addingTimeInterval(3600)),
+            AgentUsage.AntigravityQuota(id: "3p-5h", remaining: 1.0, resetsAt: now.addingTimeInterval(3600)),
+            AgentUsage.AntigravityQuota(id: "gemini-weekly", remaining: 0.97, resetsAt: now.addingTimeInterval(86_400)),
+            AgentUsage.AntigravityQuota(id: "3p-weekly", remaining: 0.0, resetsAt: now.addingTimeInterval(86_400)),
+        ])
+        XCTAssertEqual(windows.fiveHour?.id, "gemini-5h")
+        XCTAssertEqual(windows.fiveHour?.usedPercent ?? 0, 4.0, accuracy: 0.01)
+        XCTAssertEqual(windows.sevenDay?.id, "gemini-weekly")
+        XCTAssertEqual(windows.sevenDay?.usedPercent ?? 0, 3.0, accuracy: 0.01)
+
+        // isAntigravityStatusLineInstalled detects our statusLine script in settings.json
+        let settingsInstalled = Data(#"{"statusLine":{"type":"command","command":"/usr/bin/osascript -l JavaScript '/Users/x/Library/Application Support/XFinder/AI Usage/xfinder-antigravity-statusline.js'"}}"#.utf8)
+        let settingsEmpty = Data(#"{"model":"Gemini 4"}"#.utf8)
+        XCTAssertTrue(AgentUsage.isAntigravityStatusLineInstalled(settingsData: settingsInstalled))
+        XCTAssertFalse(AgentUsage.isAntigravityStatusLineInstalled(settingsData: settingsEmpty))
     }
 
     func testGeminiSessionCountsOnlyRecordedModelTokens() throws {
@@ -214,5 +237,109 @@ final class AgentUsageTests: XCTestCase {
         XCTAssertEqual(AgentEvents.expiredEventFiles(names, now: now), ["events-2026-10-14.jsonl", "events-2026-10-15.jsonl"],
                        "the 16th is exactly 7 days old and stays; anything not shaped like a day file is never touched")
         XCTAssertEqual(AgentEvents.keepDays, 7)
+    }
+
+    // MARK: Antigravity Pulse — Proto3 zero-omission, pool normalization, model quotas & burn-rate forecast
+
+    func testAntigravityPulseHandlesProto3OmittedZeroWithFutureResetTime() throws {
+        let now = try Date("2026-12-03T05:00:00Z", strategy: .iso8601)
+        let exhausted = try XCTUnwrap(AgentUsage.normalizePulseQuotaFraction(["resetTime": "2026-12-03T09:00:00Z"], now: now))
+        XCTAssertEqual(exhausted.remainingPct, 0, accuracy: 0.01)
+        XCTAssertEqual(exhausted.usedPct, 100, accuracy: 0.01)
+        XCTAssertEqual(exhausted.resetInSec, 4 * 3600)
+        XCTAssertNil(AgentUsage.normalizePulseQuotaFraction([:], now: now))
+    }
+
+    func testAntigravityPulseBuildsPoolsModelsAndMasksEmail() throws {
+        let now = try Date("2026-12-03T05:00:00Z", strategy: .iso8601)
+        let userStatusJSON = Data("""
+        {
+          "userStatus": {
+            "email": "developer@example.com",
+            "name": "Alex",
+            "userTier": { "id": "g1-pro-tier", "name": "Google AI Pro" },
+            "cascadeModelConfigData": {
+              "clientModelConfigs": [
+                {
+                  "label": "Gemini 4 Hydrogen (High)",
+                  "modelId": "gemini-4-hydrogen-high",
+                  "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M525" },
+                  "quotaInfo": { "remainingFraction": 0.9, "resetTime": "2026-12-03T09:00:00Z" }
+                },
+                {
+                  "label": "Gemini 4 Carbon",
+                  "modelId": "gemini-4-carbon-disabled",
+                  "modelOrAlias": { "model": "MODEL_PLACEHOLDER_M670" },
+                  "quotaInfo": {}
+                }
+              ]
+            }
+          }
+        }
+        """.utf8)
+        let quotaSummaryJSON = Data("""
+        {
+          "groups": [
+            {
+              "displayName": "Gemini Models",
+              "buckets": [
+                { "bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.9, "resetTime": "2026-12-03T09:00:00Z" },
+                { "bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": 0.85, "resetTime": "2026-12-08T05:00:00Z" }
+              ]
+            },
+            {
+              "displayName": "Claude & GPT",
+              "buckets": [
+                { "bucketId": "claude-5h", "window": "5h", "remainingFraction": 0.5, "resetTime": "2026-12-03T07:00:00Z" }
+              ]
+            }
+          ]
+        }
+        """.utf8)
+
+        let report = try XCTUnwrap(AgentUsage.buildAntigravityPulseReport(
+            userStatusData: userStatusJSON,
+            quotaSummaryData: quotaSummaryJSON,
+            source: "desktop_daemon",
+            now: now
+        ))
+        XCTAssertTrue(report.connected)
+        XCTAssertEqual(report.emailMasked, "de****@example.com")
+        XCTAssertEqual(report.tierName, "Google AI Pro")
+        XCTAssertEqual(report.pools.count, 2)
+        let gemini = try XCTUnwrap(report.pools.first { $0.poolKey == "Gemini" })
+        XCTAssertEqual(gemini.bucket5h?.remainingPct ?? -1, 90, accuracy: 0.1)
+        XCTAssertEqual(gemini.bucketWeekly?.remainingPct ?? -1, 85, accuracy: 0.1)
+        XCTAssertEqual(gemini.tightestRemainingPct, 85, accuracy: 0.1)
+        XCTAssertEqual(gemini.models, ["Gemini 4 Hydrogen (High)"])
+        XCTAssertEqual(report.modelQuotas.count, 2)
+        XCTAssertTrue(report.modelQuotas[0].available)
+        XCTAssertFalse(report.modelQuotas[1].available)
+
+        let legacy = AgentUsage.legacyAntigravityBuckets(from: report, now: now)
+        XCTAssertEqual(legacy.count, 3)
+    }
+
+    func testAntigravityPulseHubCandidateAndBurnForecast() throws {
+        let now = try Date("2026-12-03T05:00:00Z", strategy: .iso8601)
+        let hubData = Data(#"{"pid":1234,"csrfToken":"tok_abc","httpPort":41000,"httpsPort":41001}"#.utf8)
+        let cand = try XCTUnwrap(AgentUsage.parseHubCandidate(hubData, mtime: now, source: "desktop_daemon"))
+        XCTAssertEqual(cand.pid, 1234)
+        XCTAssertEqual(cand.urls.count, 2)
+        XCTAssertTrue(cand.urls.allSatisfy(AgentUsage.isLoopbackURL))
+        XCTAssertFalse(AgentUsage.isLoopbackURL(URL(string: "https://example.com")!))
+
+        let bucket = try XCTUnwrap(AgentUsage.normalizePulseQuotaFraction(
+            ["bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.40, "resetTime": "2026-12-03T09:00:00Z"],
+            now: now
+        ))
+        let samples = [
+            AgentUsage.AntigravityQuotaSample(timestamp: now.addingTimeInterval(-1800), remainingPct: 60, resetAt: bucket.resetsAt),
+            AgentUsage.AntigravityQuotaSample(timestamp: now, remainingPct: 40, resetAt: bucket.resetsAt),
+        ]
+        let fc = AgentUsage.computeBurnForecast(samples: samples, bucket: bucket, now: now)
+        XCTAssertEqual(fc.status, "at_risk")
+        XCTAssertTrue(fc.willExhaustBeforeReset)
+        XCTAssertGreaterThan(fc.burnRatePctPerHour, 30)
     }
 }

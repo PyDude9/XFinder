@@ -918,6 +918,8 @@ struct SnapZonesDetailView: View {
             .font(XFinderTokens.Font.rowValue)
             .padding(.horizontal, XFinderTokens.Space.page)
         }
+        .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth + XFinderTokens.Space.page * 2, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
     }
 
     // MARK: - Helpers

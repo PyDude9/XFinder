@@ -2,9 +2,9 @@ import Foundation
 import Darwin
 import os
 
-/// XF-T28 cluster A — `getattrlistbulk(2)` is the measured listing engine (spec/evidence: 100 000 files
-/// 97 ms vs. `FileManager` 813 ms, and `FileManager` hides "._*" regular files on macOS 27 — the probe
-/// in this cluster's scratch folder reconfirmed both facts on this machine before this file was written).
+/// XF-T28 cluster A / XF-T42 W1–W3 — `getattrlistbulk(2)` listing engine (measured 97 ms / 100 000 files
+/// vs. `FileManager` 813 ms) with batch streaming, cooperative mid-syscall-loop cancellation (`ECANCELED`),
+/// fast network-mount probing, and adaptive non-starving `DirectoryWatcher` throttling.
 enum DirectoryReadError: Error, Equatable, Sendable {
     case notPermitted, notFound, notDirectory, timedOut, other(Int32)
 
@@ -46,9 +46,18 @@ enum DirectoryReader {
     /// The per-file "hide extension" flag (bit 0x0010 of the same word — measured with a positive control).
     private static let finderFlagHidesExtension: UInt16 = 0x0010
 
-    /// One level of `getattrlistbulk(2)`. Synchronous — always call this off the main thread (the
-    /// `timeout` overload below does that for you).
-    static func list(_ path: String) -> Result<[DirectoryEntry], DirectoryReadError> {
+    /// Streams one level of `getattrlistbulk(2)` in chunks of `batchSize`, checking `isCancelled()` before each
+    /// syscall and immediately after each emitted batch. When cancelled, closes `dirfd` immediately without leaking
+    /// the descriptor and returns `.failure(.other(ECANCELED))`.
+    static func stream(
+        _ path: String,
+        batchSize: Int = 512,
+        isCancelled: @Sendable () -> Bool = { false },
+        onBatch: @Sendable ([DirectoryEntry]) -> Void
+    ) -> Result<Int, DirectoryReadError> {
+        if isCancelled() {
+            return .failure(.other(ECANCELED))
+        }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
             return .failure(.notFound)
@@ -59,11 +68,22 @@ enum DirectoryReader {
         if dirfd < 0 {
             return .failure(.from(errno: errno))
         }
-        defer { close(dirfd) }
+        var fdClosed = false
+        func closeDirectoryFD() {
+            if !fdClosed {
+                close(dirfd)
+                fdClosed = true
+            }
+        }
+        defer { closeDirectoryFD() }
 
+        let effectiveBatchSize = max(1, batchSize)
         let volumeID = Self.volumeID(of: path)
-        var entries: [DirectoryEntry] = []
-        entries.reserveCapacity(256)
+        let sharedParentPath = path
+        var interner = ExtensionInterner()
+        var batch: [DirectoryEntry] = []
+        batch.reserveCapacity(effectiveBatchSize)
+        var totalEntries = 0
 
         var attrList = attrlist()
         attrList.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
@@ -86,6 +106,11 @@ enum DirectoryReader {
         var buffer = [UInt8](repeating: 0, count: bufSize)
 
         while true {
+            if isCancelled() {
+                closeDirectoryFD()
+                return .failure(.other(ECANCELED))
+            }
+
             var count: Int32 = 0
             while true {
                 count = buffer.withUnsafeMutableBytes { raw -> Int32 in
@@ -98,12 +123,12 @@ enum DirectoryReader {
             }
             if count == 0 { break }
 
+            var cancelledDuringBuffer = false
             buffer.withUnsafeBytes { raw in
                 var cursor = raw.baseAddress!
                 for _ in 0..<count {
                     let entryLength = cursor.loadUnaligned(as: UInt32.self)
                     let entryStart = cursor
-                    defer { cursor = entryStart + Int(entryLength) }
                     var field = cursor + MemoryLayout<UInt32>.size
 
                     let returned = field.loadUnaligned(as: attribute_set_t.self)
@@ -123,15 +148,11 @@ enum DirectoryReader {
                         field += MemoryLayout<attrreference_t>.size
                     }
 
-                    // Per-entry errors (e.g. a file removed mid-scan) are skipped, not fatal to the
-                    // whole listing — getattrlistbulk still advances past the entry's declared length.
-                    guard entryError == 0, !name.isEmpty else { return }
+                    if entryError != 0 || name.isEmpty {
+                        cursor = entryStart + Int(entryLength)
+                        continue
+                    }
 
-                    // Fixed packing order within a group: ascending attribute-bit value (getattrlist(2)
-                    // "ORDER OF ATTRIBUTES"). After NAME (0x1) the remaining common bits we asked for
-                    // sort as DEVID(0x2), OBJTYPE(0x8), CRTIME(0x200), MODTIME(0x400), FNDRINFO(0x4000),
-                    // FLAGS(0x40000), FILEID(0x2000000), ADDEDTIME(0x10000000) — NOT the order they were
-                    // OR'd into the request mask.
                     var devID: Int32 = 0
                     if returned.commonattr & attrgroup_t(ATTR_CMN_DEVID) != 0 {
                         devID = field.loadUnaligned(as: dev_t.self)
@@ -157,9 +178,6 @@ enum DirectoryReader {
                     var hasFinderBundleFlag = false
                     var hidesExtensionFlag = false
                     if returned.commonattr & attrgroup_t(ATTR_CMN_FNDRINFO) != 0 {
-                        // 32-byte opaque Finder-info blob; `finderFlags`/`fdFlags` is a big-endian
-                        // UInt16 at byte offset 8 for both `FileInfo` and `FolderInfo` (same layout
-                        // for the first 8 bytes: a 4-byte type/creator pair, then the flags word).
                         let rawFlags = field.loadUnaligned(fromByteOffset: 8, as: UInt16.self)
                         hasFinderBundleFlag = (UInt16(bigEndian: rawFlags) & finderFlagHasBundle) != 0
                         hidesExtensionFlag = (UInt16(bigEndian: rawFlags) & finderFlagHidesExtension) != 0
@@ -170,19 +188,11 @@ enum DirectoryReader {
                         stFlags = field.loadUnaligned(as: UInt32.self)
                         field += MemoryLayout<UInt32>.size
                     }
-                    // `ATTR_CMN_FILEID` (0x02000000, XF-T30 W5a): sorts between FLAGS (0x40000) and ADDEDTIME
-                    // (0x10000000) in the fixed packing order (getattrlist(2) "ORDER OF ATTRIBUTES" — ascending
-                    // attribute-bit value, confirmed against <sys/attr.h> on this SDK), so this field is read here,
-                    // before ADDEDTIME below. A `u_int64_t`, never 0 for a real file on APFS/HFS+; left nil (not 0)
-                    // when the volume does not return it, since 0 is itself a valid id on some filesystems.
                     var fileID: UInt64? = nil
                     if returned.commonattr & attrgroup_t(ATTR_CMN_FILEID) != 0 {
                         fileID = field.loadUnaligned(as: UInt64.self)
                         field += MemoryLayout<UInt64>.size
                     }
-                    // `ATTR_CMN_ADDEDTIME` (0x10000000, XF-T30 W2): not every volume/file tracks a Date
-                    // Added distinct from Date Created — a filesystem lacking it returns zero'd timespec
-                    // (epoch), which we surface as `nil` rather than a bogus 1970 date.
                     var added: Date? = nil
                     if returned.commonattr & attrgroup_t(ATTR_CMN_ADDEDTIME) != 0 {
                         let ts = field.loadUnaligned(as: timespec.self)
@@ -205,15 +215,16 @@ enum DirectoryReader {
                     default: kind = .other
                     }
 
-                    let ext = Self.extensionOf(name)
+                    let rawExt = Self.extensionOf(name)
+                    let internedExt = interner.intern(rawExt)
                     let isPackage = kind == .directory
-                        && (hasFinderBundleFlag || packageExtensions.contains(ext))
+                        && (hasFinderBundleFlag || packageExtensions.contains(internedExt))
                     let isHidden = name.hasPrefix(".") || (stFlags & UInt32(UF_HIDDEN)) != 0
 
-                    let entryPath = path.hasSuffix("/") ? path + name : path + "/" + name
                     var entry = DirectoryEntry(
                         name: name,
-                        path: entryPath,
+                        parentPath: sharedParentPath,
+                        internedExt: internedExt,
                         kind: kind,
                         isPackage: isPackage,
                         isHidden: isHidden,
@@ -225,30 +236,116 @@ enum DirectoryReader {
                     entry.added = added
                     entry.inode = fileID
                     entry.hidesExtension = hidesExtensionFlag
-                    entries.append(entry)
+                    batch.append(entry)
+                    totalEntries += 1
+
+                    cursor = entryStart + Int(entryLength)
+
+                    if batch.count >= effectiveBatchSize {
+                        let chunk = batch
+                        batch.removeAll(keepingCapacity: true)
+                        onBatch(chunk)
+                        if isCancelled() {
+                            cancelledDuringBuffer = true
+                            break
+                        }
+                    }
                 }
+            }
+
+            if cancelledDuringBuffer || isCancelled() {
+                closeDirectoryFD()
+                return .failure(.other(ECANCELED))
             }
         }
 
-        return .success(entries)
+        if !batch.isEmpty {
+            if isCancelled() {
+                closeDirectoryFD()
+                return .failure(.other(ECANCELED))
+            }
+            onBatch(batch)
+            if isCancelled() {
+                closeDirectoryFD()
+                return .failure(.other(ECANCELED))
+            }
+        }
+
+        return .success(totalEntries)
     }
 
-    /// Runs `list(path)` on a detached thread and races it against `timeout`; a hung network share
-    /// can't block the caller. The read is NOT cancelled on timeout (there is no safe way to abort a
-    /// blocked syscall) — it keeps running on its own thread and its result is simply dropped.
+    /// One level of `getattrlistbulk(2)`. Synchronous wrapper over `stream(_:batchSize:isCancelled:onBatch:)`.
+    static func list(_ path: String) -> Result<[DirectoryEntry], DirectoryReadError> {
+        let collected = OSAllocatedUnfairLock(initialState: [DirectoryEntry]())
+        let status = stream(path, batchSize: 512, isCancelled: { false }) { batch in
+            collected.withLock { state in
+                if state.isEmpty { state.reserveCapacity(max(256, batch.count)) }
+                state.append(contentsOf: batch)
+            }
+        }
+        return status.map { _ in collected.withLock { $0 } }
+    }
+
+    /// Runs `stream(path)` on a detached queue, racing against `timeout` AND propagating cancellation into `stream`
+    /// so an elapsed timeout or cancelled `Task` aborts at the next 512-item batch instead of reading to completion.
     static func list(_ path: String, timeout: TimeInterval) async -> Result<[DirectoryEntry], DirectoryReadError> {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Result<[DirectoryEntry], DirectoryReadError>, Never>) in
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Result<[DirectoryEntry], DirectoryReadError>, Never>) in
+                let resumed = OSAllocatedUnfairLock(initialState: false)
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let collected = OSAllocatedUnfairLock(initialState: [DirectoryEntry]())
+                    let outcome = Self.stream(
+                        path,
+                        batchSize: LoadCoordinatorRules.streamBatchSize,
+                        isCancelled: { cancelled.withLock { $0 } },
+                        onBatch: { batch in
+                            collected.withLock { $0.append(contentsOf: batch) }
+                        }
+                    )
+                    let result: Result<[DirectoryEntry], DirectoryReadError> = outcome.map { _ in
+                        collected.withLock { $0 }
+                    }
+                    let shouldResume = resumed.withLock { already -> Bool in
+                        guard !already else { return false }
+                        already = true
+                        return true
+                    }
+                    if shouldResume { continuation.resume(returning: result) }
+                }
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
+                    cancelled.withLock { $0 = true }
+                    let shouldResume = resumed.withLock { already -> Bool in
+                        guard !already else { return false }
+                        already = true
+                        return true
+                    }
+                    if shouldResume { continuation.resume(returning: .failure(.timedOut)) }
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    /// Fast network-mount probe: checks `statfs` (`(st.f_flags & UInt32(MNT_LOCAL)) == 0`). For local disks it
+    /// completes in ~2 µs; for network shares (SMB/NFS/AFP/WebDAV) — or if `statfs` itself blocks on a dead mount —
+    /// races directory open against `timeout` (~2.0 s) so sleeping NAS mounts fail with `.timedOut` quickly.
+    static func probeNetworkVolume(
+        _ path: String,
+        timeout: TimeInterval = LoadCoordinatorRules.networkProbeTimeout
+    ) async -> Result<Void, DirectoryReadError> {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, DirectoryReadError>, Never>) in
             let resumed = OSAllocatedUnfairLock(initialState: false)
-            let workItem = DispatchWorkItem {
-                let result = Self.list(path)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let probeResult: Result<Void, DirectoryReadError> = Self.synchronousVolumeProbe(path)
                 let shouldResume = resumed.withLock { already -> Bool in
                     guard !already else { return false }
                     already = true
                     return true
                 }
-                if shouldResume { continuation.resume(returning: result) }
+                if shouldResume { continuation.resume(returning: probeResult) }
             }
-            DispatchQueue.global(qos: .userInitiated).async(execute: workItem)
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
                 let shouldResume = resumed.withLock { already -> Bool in
                     guard !already else { return false }
@@ -258,6 +355,24 @@ enum DirectoryReader {
                 if shouldResume { continuation.resume(returning: .failure(.timedOut)) }
             }
         }
+    }
+
+    private static func synchronousVolumeProbe(_ path: String) -> Result<Void, DirectoryReadError> {
+        var fs = statfs()
+        guard statfs(path, &fs) == 0 else {
+            // Let `DirectoryReader.stream` classify missing/not-directory/permission errors accurately on local paths.
+            return .success(())
+        }
+        guard LoadCoordinatorRules.isNetworkMount(flags: fs.f_flags) else {
+            return .success(())
+        }
+        // Network mount (`(st.f_flags & UInt32(MNT_LOCAL)) == 0`): verify the remote directory responds to `open(2)`.
+        let fd = openDirRetryingEINTR(path)
+        if fd >= 0 {
+            close(fd)
+            return .success(())
+        }
+        return .failure(.from(errno: errno))
     }
 
     /// Subfolder names only (no packages), for the location bar's chevron menu and Tab completion.
@@ -325,22 +440,28 @@ enum DirectoryReader {
     }
 }
 
-/// A single `open(path, O_EVTONLY)` + `DispatchSource.makeFileSystemObjectSource` on the main queue
-/// (measured: 0.52 ms create→callback latency). Coalesces bursts of events 80 ms apart into one
-/// `onChange` call; a `.delete`/`.rename` on the watched directory itself fires `onGone` instead.
+/// A single `open(path, O_EVTONLY)` + `DispatchSource.makeFileSystemObjectSource` on the main queue.
+/// Uses `WatcherThrottleRules.Scheduler` so small folders coalesce at 80 ms (capped at 250 ms max-wait) and large
+/// folders throttle at 300 ms / 700 ms without starving under continuous event bursts.
 @MainActor final class DirectoryWatcher {
-    private static let coalesceInterval: TimeInterval = 0.08
-
     private let fd: Int32
     private var source: DispatchSourceFileSystemObject?
     private var pendingWorkItem: DispatchWorkItem?
+    private var scheduler: WatcherThrottleRules.Scheduler = WatcherThrottleRules.Scheduler()
+    private(set) var entryCount: Int
     private let onChange: @MainActor () -> Void
     private let onGone: @MainActor () -> Void
 
-    init?(path: String, onChange: @escaping @MainActor () -> Void, onGone: @escaping @MainActor () -> Void) {
+    init?(
+        path: String,
+        entryCount: Int = 0,
+        onChange: @escaping @MainActor () -> Void,
+        onGone: @escaping @MainActor () -> Void
+    ) {
         let descriptor = open(path, O_EVTONLY)
         guard descriptor >= 0 else { return nil }
         self.fd = descriptor
+        self.entryCount = max(0, entryCount)
         self.onChange = onChange
         self.onGone = onGone
 
@@ -360,26 +481,41 @@ enum DirectoryReader {
         src.resume()
     }
 
+    func updateEntryCount(_ count: Int) {
+        entryCount = max(0, count)
+    }
+
     private func scheduleCoalescedChange() {
-        pendingWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.onChange() }
-        pendingWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.coalesceInterval, execute: work)
+        let now: TimeInterval = ProcessInfo.processInfo.systemUptime
+        switch scheduler.recordEvent(at: now, entryCount: entryCount) {
+        case .fireNow:
+            pendingWorkItem?.cancel()
+            pendingWorkItem = nil
+            onChange()
+        case .keepExistingTimer:
+            break
+        case .schedule(let delay, _):
+            pendingWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pendingWorkItem = nil
+                self.scheduler.noteFired(at: ProcessInfo.processInfo.systemUptime)
+                self.onChange()
+            }
+            pendingWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
     }
 
     func cancel() {
         pendingWorkItem?.cancel()
         pendingWorkItem = nil
+        scheduler.reset()
         source?.cancel()
         source = nil
     }
 
     deinit {
-        // A `DispatchSourceFileSystemObject` is not cancelled by ARC deallocation — GCD keeps a resumed
-        // source (and the fd its cancel handler will eventually close) alive until `.cancel()` is called
-        // explicitly (measured: a `Watched` dropped without calling `cancel()` leaves its fd open with
-        // `F_GETFD` still succeeding). Cancelling here is what actually runs the handler that closes `fd`
-        // if a caller forgets to call `cancel()` before releasing its last reference.
         source?.cancel()
     }
 }

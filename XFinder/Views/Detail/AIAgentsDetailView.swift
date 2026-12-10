@@ -13,6 +13,16 @@ struct AIAgentsDetailView: View {
     // P5a — Codex
     @State private var codexHookStatus: AgentSessionMonitor.HookStatus = .notInstalled
     @State private var codexNotice: String?
+    // Antigravity hooks (~/.gemini/config/hooks.json)
+    @State private var antigravityHookStatus: AgentSessionMonitor.HookStatus = .notInstalled
+    @State private var antigravityHookNotice: String?
+    // Gemini CLI hooks (~/.gemini/settings.json)
+    @State private var geminiHookStatus: AgentSessionMonitor.HookStatus = .notInstalled
+    @State private var geminiHookNotice: String?
+    // Ollama local model monitor + Hook self-test + Read-only MCP & Skills inspector
+    @AppStorage("agents.ollama") private var ollamaEnabled = false
+    @State private var hookTestNotices: [AgentKind: String] = [:]
+    @State private var ecosystemSummary = AgentConfigInspector.Summary()
     @State private var lastEventAt: [AgentKind: Date] = [:]
     @State private var otherPermissionHooks: [AgentKind: Int] = [:]
     // P5b — OpenCode
@@ -74,8 +84,12 @@ struct AIAgentsDetailView: View {
                 crewSection
                 sessionsSection
                 codexSection
+                antigravitySection
+                geminiCLISection
                 openCodeSection
+                ollamaSection
                 cursorSection
+                ecosystemSection
                 notifySection
                 listSection
                 recentSection
@@ -90,7 +104,10 @@ struct AIAgentsDetailView: View {
             refreshHookStates()
             statusLineState = AgentSessionMonitor.shared.statusLineState()
             loadRecent()
-            Task { windowlessClaudeOK = await WindowlessSessionManager.shared.claudeAvailable() }
+            Task {
+                windowlessClaudeOK = await WindowlessSessionManager.shared.claudeAvailable()
+                ecosystemSummary = await AgentSessionMonitor.shared.inspectEcosystem()
+            }
         }
     }
 
@@ -98,6 +115,8 @@ struct AIAgentsDetailView: View {
         let m = AgentSessionMonitor.shared
         hookStatus = m.hookStatus(for: .claude)
         codexHookStatus = m.hookStatus(for: .codex)
+        antigravityHookStatus = m.hookStatus(for: .antigravity)
+        geminiHookStatus = m.hookStatus(for: .gemini)
         lastEventAt = m.lastEventAt
         otherPermissionHooks = Dictionary(uniqueKeysWithValues: AgentSessionMonitor.hookAgents.map { ($0, m.otherPermissionHookCount(for: $0)) })
         openCodeState = OpenCodeMonitor.shared.state
@@ -109,11 +128,16 @@ struct AIAgentsDetailView: View {
     private var cursorSection: some View {
         SettingsSection(
             title: "Cursor",                          // a product name, identical in both languages
-            footer: L10n.t("Đo trên máy này (14/10/2026): cursor-agent 2025.09.17 chưa đăng nhập, không có ứng dụng Cursor. Theo tài liệu hook của Cursor, hook chỉ được hỏi TRƯỚC khi Cursor hiện câu hỏi duyệt — không có sự kiện nào báo lúc Cursor đang chờ bạn — và bản CLI chỉ nối một phần các sự kiện. Vì vậy notch không thể hiện thẻ duyệt cho Cursor một cách trung thực.")
+            footer: L10n.t("Cursor tự đọc hook của Claude Code (~/.claude/settings.json). Khi bạn cài hook Claude Code ở trên, XFinder tự tách các phiên Cursor thành biểu tượng riêng để theo dõi trạng thái đang chạy / xong lượt.")
         ) {
-            Text(L10n.t("Chưa hỗ trợ."))
-                .font(XFinderTokens.Font.row).foregroundColor(.secondary)
-                .settingsRow()
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                Text(hookStatus == .installed
+                     ? L10n.t("Đang nhận sự kiện qua hook ~/.claude/settings.json.")
+                     : L10n.t("Cài hook Claude Code ở trên để theo dõi phiên Cursor."))
+                    .font(XFinderTokens.Font.row).foregroundColor(.secondary)
+                lastEventLine(.cursor)
+            }
+            .settingsRow()
         }
     }
 
@@ -319,6 +343,10 @@ struct AIAgentsDetailView: View {
             SettingsDivider()
             replyRow(title: "tmux",
                      subtitle: L10n.t("Gõ thẳng vào đúng ô của phiên; XFinder kiểm tra ô vẫn là của phiên (cùng tty) trước khi gõ."))
+                .settingsRow()
+            SettingsDivider()
+            replyRow(title: "iTerm2",
+                     subtitle: L10n.t("Gõ thẳng vào đúng phiên iTerm2 theo mã phiên duy nhất (ITERM_SESSION_ID); nếu chưa cấp quyền Tự động hoá, XFinder tự chép tin và đưa iTerm2 lên trước."))
                 .settingsRow()
             SettingsDivider()
             replyRow(title: "OpenCode",
@@ -750,6 +778,7 @@ struct AIAgentsDetailView: View {
                     Text(hookStatusText).font(XFinderTokens.Font.caption)
                     Spacer()
                     if hookStatus == .installed {
+                        Button(L10n.t("Kiểm tra hook")) { runHookSelfTest(for: .claude) }.controlSize(.small)
                         Button(L10n.t("Gỡ hook")) { changeHook(install: false) }.controlSize(.small)
                     } else {
                         Button(L10n.t("Cài hook vào ~/.claude/settings.json")) { changeHook(install: true) }.controlSize(.small)
@@ -758,6 +787,7 @@ struct AIAgentsDetailView: View {
                 if let hookNotice {
                     Text(hookNotice).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
                 }
+                hookTestResultLine(.claude)
                 lastEventLine(.claude)
                 otherHooksLine(.claude)
             }
@@ -776,6 +806,7 @@ struct AIAgentsDetailView: View {
                     Text(statusText(codexHookStatus, file: "~/.codex/hooks.json")).font(XFinderTokens.Font.caption)
                     Spacer()
                     if codexHookStatus == .installed {
+                        Button(L10n.t("Kiểm tra hook")) { runHookSelfTest(for: .codex) }.controlSize(.small)
                         Button(L10n.t("Gỡ hook")) { changeCodexHook(install: false) }.controlSize(.small)
                     } else {
                         Button(L10n.t("Cài hook vào ~/.codex/hooks.json")) { changeCodexHook(install: true) }.controlSize(.small)
@@ -785,11 +816,161 @@ struct AIAgentsDetailView: View {
                     Text(codexNotice).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                hookTestResultLine(.codex)
                 lastEventLine(.codex)
                 otherHooksLine(.codex)
             }
             .settingsRow()
         }
+    }
+
+    private var antigravitySection: some View {
+        SettingsSection(
+            title: "Antigravity",                     // a product name, identical in both languages
+            footer: L10n.t("Cài hook = thêm nhóm \"xfinder-status\" vào ~/.gemini/config/hooks.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi trạng thái PreInvocation, PreToolUse, PostToolUse, PostInvocation và Stop theo thời gian thực.")
+        ) {
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Text(L10n.t("Trạng thái hook: ")).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                    Text(statusText(antigravityHookStatus, file: "~/.gemini/config/hooks.json")).font(XFinderTokens.Font.caption)
+                    Spacer()
+                    if antigravityHookStatus == .installed {
+                        Button(L10n.t("Kiểm tra hook")) { runHookSelfTest(for: .antigravity) }.controlSize(.small)
+                        Button(L10n.t("Gỡ hook")) { changeAntigravityHook(install: false) }.controlSize(.small)
+                    } else {
+                        Button(L10n.t("Cài hook vào ~/.gemini/config/hooks.json")) { changeAntigravityHook(install: true) }.controlSize(.small)
+                    }
+                }
+                if let antigravityHookNotice {
+                    Text(antigravityHookNotice).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                hookTestResultLine(.antigravity)
+                lastEventLine(.antigravity)
+            }
+            .settingsRow()
+        }
+    }
+
+    private var geminiCLISection: some View {
+        SettingsSection(
+            title: "Gemini CLI",
+            footer: L10n.t("Cài hook = thêm các mục sự kiện vào ~/.gemini/settings.json (có bản sao lưu đặt cạnh, giữ nguyên hook của công cụ khác) để theo dõi phiên Gemini CLI trực tiếp trên notch.")
+        ) {
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Text(L10n.t("Trạng thái hook: ")).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                    Text(statusText(geminiHookStatus, file: "~/.gemini/settings.json")).font(XFinderTokens.Font.caption)
+                    Spacer()
+                    if geminiHookStatus == .installed {
+                        Button(L10n.t("Kiểm tra hook")) { runHookSelfTest(for: .gemini) }.controlSize(.small)
+                        Button(L10n.t("Gỡ hook")) { changeGeminiHook(install: false) }.controlSize(.small)
+                    } else {
+                        Button(L10n.t("Cài hook vào ~/.gemini/settings.json")) { changeGeminiHook(install: true) }.controlSize(.small)
+                    }
+                }
+                if let geminiHookNotice {
+                    Text(geminiHookNotice).font(XFinderTokens.Font.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                hookTestResultLine(.gemini)
+                lastEventLine(.gemini)
+            }
+            .settingsRow()
+        }
+    }
+
+    private var ollamaSection: some View {
+        SettingsSection(
+            title: "Ollama",
+            footer: L10n.t("Khi mở trang Agents trên notch, XFinder hỏi http://127.0.0.1:11434/api/ps để liệt kê các mô hình cục bộ đang nạp trong VRAM. Không chạy bộ hẹn giờ nền khi bạn không xem.")
+        ) {
+            ToggleRow(
+                title: L10n.t("Hiện mô hình Ollama đang chạy trên notch"),
+                subtitle: L10n.t("Hiển thị tên mô hình cục bộ và dung lượng VRAM đang dùng mỗi khi mở trang Agents. Mặc định tắt."),
+                isOn: $ollamaEnabled
+            )
+            .onChange(of: ollamaEnabled) {
+                NotchSurfaceController.shared.applySettings()
+            }
+            .disabled(!agentsEnabled)
+            .settingsRow()
+        }
+    }
+
+    private var ecosystemSection: some View {
+        SettingsSection(
+            title: L10n.t("MCP & Kỹ năng trên máy"),
+            footer: L10n.t("Chỉ đọc danh sách tên máy chủ MCP và đếm thư mục SKILL.md cục bộ (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json, ~/.agents/skills) — không đọc khóa API hay biến môi trường.")
+        ) {
+            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
+                HStack {
+                    Text("\(L10n.t("Máy chủ MCP: "))\(ecosystemSummary.totalMCPCount) · \(L10n.t("Kỹ năng: "))\(ecosystemSummary.userSkillsCount + ecosystemSummary.geminiSkillsCount)")
+                        .font(XFinderTokens.Font.row)
+                    Spacer()
+                    Button(L10n.t("Quét lại")) {
+                        Task { ecosystemSummary = await AgentSessionMonitor.shared.inspectEcosystem() }
+                    }
+                    .controlSize(.small)
+                }
+                if !ecosystemSummary.claudeMCP.isEmpty {
+                    Text("Claude: " + ecosystemSummary.claudeMCP.joined(separator: ", "))
+                        .font(XFinderTokens.Font.caption).foregroundColor(.secondary).lineLimit(2)
+                }
+                if !ecosystemSummary.codexMCP.isEmpty {
+                    Text("Codex: " + ecosystemSummary.codexMCP.joined(separator: ", "))
+                        .font(XFinderTokens.Font.caption).foregroundColor(.secondary).lineLimit(2)
+                }
+                if !ecosystemSummary.geminiMCP.isEmpty || !ecosystemSummary.antigravityMCP.isEmpty {
+                    let combined = Array(Set(ecosystemSummary.geminiMCP + ecosystemSummary.antigravityMCP)).sorted()
+                    Text("Gemini / Antigravity: " + combined.joined(separator: ", "))
+                        .font(XFinderTokens.Font.caption).foregroundColor(.secondary).lineLimit(2)
+                }
+            }
+            .settingsRow()
+        }
+    }
+
+    @ViewBuilder private func hookTestResultLine(_ agent: AgentKind) -> some View {
+        if let msg = hookTestNotices[agent] {
+            Text(msg)
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func runHookSelfTest(for agent: AgentKind) {
+        Task {
+            let res = await AgentSessionMonitor.shared.testHook(for: agent)
+            if res.ok {
+                hookTestNotices[agent] = "\(L10n.t("Hook phản hồi tốt")) (\(res.latencyMs) ms)."
+            } else {
+                hookTestNotices[agent] = "\(L10n.t("Kiểm tra hook thất bại: "))\(res.detail)"
+            }
+        }
+    }
+
+    private func changeGeminiHook(install: Bool) {
+        do {
+            if install { try AgentSessionMonitor.shared.installHook(for: .gemini) } else { try AgentSessionMonitor.shared.removeHook(for: .gemini) }
+            geminiHookNotice = install ? L10n.t("Đã cài hook Gemini CLI.") : L10n.t("Đã gỡ hook.")
+        } catch {
+            geminiHookNotice = "\(L10n.t("Không đổi được hook: "))\(error)"
+        }
+        refreshHookStates()
+        NotchSurfaceController.shared.applySettings()
+    }
+
+    private func changeAntigravityHook(install: Bool) {
+        do {
+            if install { try AgentSessionMonitor.shared.installHook(for: .antigravity) } else { try AgentSessionMonitor.shared.removeHook(for: .antigravity) }
+            antigravityHookNotice = install ? L10n.t("Đã cài hook Antigravity.") : L10n.t("Đã gỡ hook.")
+        } catch {
+            antigravityHookNotice = "\(L10n.t("Không đổi được hook: "))\(error)"
+        }
+        refreshHookStates()
+        NotchSurfaceController.shared.applySettings()
     }
 
     private func statusText(_ s: AgentSessionMonitor.HookStatus, file: String) -> String {
@@ -817,12 +998,12 @@ struct AIAgentsDetailView: View {
     private var googleUsageSection: some View {
         let snapshot = AgentUsageMonitor.shared.snapshot
         return SettingsSection(
-            title: L10n.t("Sử dụng AI · Gemini CLI và Antigravity"),
+            title: L10n.t("Hạn mức AI") + " · Antigravity",
             footer: L10n.t("Token được đọc từ nhật ký phiên trên máy. Hạn mức tài khoản Antigravity đến từ statusLine của CLI.")
         ) {
             VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
                 HStack {
-                    Text("Antigravity CLI").font(XFinderTokens.Font.row)
+                    Text("Antigravity").font(XFinderTokens.Font.row)
                     Spacer()
                     Button(L10n.t("Làm mới")) { AgentUsageMonitor.shared.refresh() }
                 }
@@ -837,18 +1018,13 @@ struct AIAgentsDetailView: View {
                     Text(L10n.t("Đang chờ hạn mức tài khoản từ Antigravity CLI."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button(L10n.t("Sao chép lệnh Antigravity")) { copyAntigravityUsageCommand() }
+                HStack(spacing: XFinderTokens.Space.tight) {
+                    Button(L10n.t("Cài statusLine")) { installAntigravityStatusLine() }
+                    Button(L10n.t("Sao chép lệnh Antigravity")) { copyAntigravityUsageCommand() }
+                }
                 if let antigravitySetupNotice {
                     Text(antigravitySetupNotice).font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            .settingsRow()
-            SettingsDivider()
-            VStack(alignment: .leading, spacing: XFinderTokens.Space.tight) {
-                Text("Gemini CLI").font(XFinderTokens.Font.row)
-                googleTokenSummary(today: snapshot.geminiToday, week: snapshot.gemini7d, last: snapshot.geminiLastEvent)
-                Text(L10n.t("Xem hạn mức tài khoản trong CLI") + " · /stats model")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .settingsRow()
         }
@@ -873,6 +1049,45 @@ struct AIAgentsDetailView: View {
         let output = totals.output.formatted()
         return Text("\(period) · \(L10n.t("Token vào")) \(input) · \(L10n.t("Token ra")) \(output)")
             .font(.caption.monospacedDigit())
+    }
+
+    private func installAntigravityStatusLine() {
+        do {
+            guard let resource = Bundle.main.url(forResource: "xfinder-antigravity-statusline", withExtension: "js") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let directory = home.appendingPathComponent("Library/Application Support/XFinder/AI Usage", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let script = directory.appendingPathComponent(resource.lastPathComponent)
+            try Data(contentsOf: resource).write(to: script, options: .atomic)
+
+            let settingsDir = home.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+            try FileManager.default.createDirectory(at: settingsDir, withIntermediateDirectories: true)
+            let settingsURL = settingsDir.appendingPathComponent("settings.json")
+
+            var settings: [String: Any] = [:]
+            if let existing = try? Data(contentsOf: settingsURL) {
+                if let obj = try? JSONSerialization.jsonObject(with: existing) as? [String: Any] {
+                    settings = obj
+                }
+                let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                let backup = settingsDir.appendingPathComponent("settings.json.xfinder-backup-\(stamp)")
+                try? existing.write(to: backup, options: .atomic)
+            }
+            settings["statusLine"] = [
+                "type": "command",
+                "command": "/usr/bin/osascript -l JavaScript " + Self.shellQuote(script.path),
+                "stack_with_default": true
+            ]
+            let updated = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
+            try updated.write(to: settingsURL, options: .atomic)
+            AgentUsageMonitor.shared.refresh()
+            antigravitySetupNotice = L10n.t("Đã cài. Chạy phiên mới để số % hiện ra.")
+        } catch {
+            antigravitySetupNotice = L10n.t("Không chuẩn bị được lệnh Antigravity.")
+        }
     }
 
     private func copyAntigravityUsageCommand() {

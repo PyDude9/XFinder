@@ -45,8 +45,11 @@ struct PdfToolsDetailView: View {
                 Picker(L10n.t("Công cụ"), selection: $tool) {
                     ForEach(Tool.allCases) { t in Text(t.titleVI).tag(t) }
                 }
-                .pickerStyle(.segmented)   // segmented-ok: 3 cases
+                .pickerStyle(.segmented)   // segmented-ok: 4 cases
+                .labelsHidden()
+                .frame(minWidth: 0, maxWidth: XFinderTokens.Settings.maxContentWidth, alignment: .leading)
                 .padding(.horizontal, XFinderTokens.Space.page)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
 
                 SettingsSection(
                     title: tool == .merge ? L10n.t("Các tập tin PDF cần gộp (theo thứ tự)") : L10n.t("Tập tin PDF nguồn"),

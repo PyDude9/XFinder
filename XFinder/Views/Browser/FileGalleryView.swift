@@ -24,6 +24,7 @@ struct FileGalleryView: View {
         .background(XFinderTokens.Fill.window)
         .onKeyPress(.leftArrow) { GalleryStrip.moveSelection(pane: pane, by: -1); return .handled }
         .onKeyPress(.rightArrow) { GalleryStrip.moveSelection(pane: pane, by: 1); return .handled }
+        .onKeyPress(.space) { _ = model.perform(.quickLook); return .handled }
     }
 }
 
@@ -66,6 +67,9 @@ private struct GalleryPreview: View {
     /// otherwise a slow thumbnail for path A can land after the user has already moved to path B and overwrite its
     /// preview with A's image. `loadedPath` guards exactly that race.
     private func load(path: String?) async {
+        if let previous = loadedPath, previous != path {
+            FileIconCache.shared.cancelThumbnail(forPath: previous, side: FileGalleryView.largeSide, scale: 2)
+        }
         guard let path else {
             image = nil
             loadedPath = nil
@@ -73,10 +77,17 @@ private struct GalleryPreview: View {
         }
         image = nil
         loadedPath = path
-        await withCheckedContinuation { continuation in
-            FileIconCache.shared.thumbnail(forPath: path, side: FileGalleryView.largeSide, scale: 2) { thumbnail in
-                if loadedPath == path { image = thumbnail }
-                continuation.resume()
+        let scope = pane.thumbnailScope
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                FileIconCache.shared.thumbnail(forPath: path, side: FileGalleryView.largeSide, scale: 2, scope: scope) { thumbnail in
+                    if loadedPath == path { image = thumbnail }
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                FileIconCache.shared.cancelThumbnail(forPath: path, side: FileGalleryView.largeSide, scale: 2)
             }
         }
     }
@@ -104,7 +115,7 @@ private struct GalleryStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: XFinderTokens.Space.tight) {
                     ForEach(pane.entries) { entry in
-                        StripTile(entry: entry, isSelected: pane.selection.contains(entry.path))
+                        StripTile(entry: entry, isSelected: pane.selection.contains(entry.path), thumbnailScope: pane.thumbnailScope)
                             .id(entry.path)
                             .onTapGesture(count: 2) { pane.open(entry) }
                             .onTapGesture(count: 1) { select(entry) }
@@ -241,6 +252,7 @@ private struct StripContextMenu: View {
 private struct StripTile: View {
     let entry: DirectoryEntry
     let isSelected: Bool
+    let thumbnailScope: UUID
     @State private var thumbnail: NSImage?
     @State private var badgeSymbol: String?
 
@@ -273,12 +285,19 @@ private struct StripTile: View {
         .task(id: entry.path) {
             // CLAUDE.md §3.3: no disk I/O in `body` — the cloud-facts read (same `URLResourceKey`s the other three
             // views' `cloudFactsCache` reads) runs off-main here, same as the thumbnail fetch below already did.
-            badgeSymbol = await Self.readBadgeSymbol(for: entry.path)
-            guard Self.isImageExtension(entry.ext) else { return }
-            await withCheckedContinuation { continuation in
-                FileIconCache.shared.thumbnail(forPath: entry.path, side: 48, scale: 2) { image in
-                    thumbnail = image
-                    continuation.resume()
+            let itemPath = entry.path
+            badgeSymbol = await Self.readBadgeSymbol(for: itemPath)
+            guard Self.isImageExtension(entry.ext), !Task.isCancelled else { return }
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    FileIconCache.shared.thumbnail(forPath: itemPath, side: 48, scale: 2, scope: thumbnailScope) { image in
+                        thumbnail = image
+                        continuation.resume()
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor in
+                    FileIconCache.shared.cancelThumbnail(forPath: itemPath, side: 48, scale: 2)
                 }
             }
         }

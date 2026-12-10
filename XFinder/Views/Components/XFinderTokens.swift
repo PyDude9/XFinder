@@ -41,7 +41,7 @@ enum XFinderTokens {
     /// Typography. Sizes are the ones PageHeader / SectionHeader / MetricBigNumber already used,
     /// promoted from literals to names so pages can share them.
     enum Font {
-        static let pageTitle = SwiftUI.Font.system(size: 26, weight: .bold)
+        static let pageTitle = SwiftUI.Font.system(size: 26, weight: .semibold)
         static let pageSubtitle = SwiftUI.Font.system(size: 13)
         static let pageIcon = SwiftUI.Font.system(size: 24, weight: .regular)
         static let sectionTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
@@ -54,7 +54,7 @@ enum XFinderTokens {
         /// Captions, notes, hints.
         static let caption = SwiftUI.Font.system(size: 11)
         /// Big system readouts (CPU %, GB…). Rounded + monospaced digits so the number does not jitter.
-        static let metric = SwiftUI.Font.system(size: 28, weight: .bold, design: .rounded).monospacedDigit()
+        static let metric = SwiftUI.Font.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit()
         static let metricUnit = SwiftUI.Font.system(size: 14, weight: .medium)
         /// Tabular numbers inside rows (percentages, sizes).
         static let mono = SwiftUI.Font.system(size: 12, design: .monospaced)
@@ -155,42 +155,51 @@ enum XFinderTokens {
     /// system colour (or `primary` at an opacity) that renders the measured light-mode value on a white page, so dark
     /// mode keeps working from the OS like every other token here.
     enum Settings {
-        /// Fixed, never a range (the "sidebar width jumped" bug). OneNotch measures 220 exactly.
-        static let sidebarWidth: CGFloat = 220
+        /// Fixed, never a range (the "sidebar width jumped" bug).
+        static let sidebarWidth: CGFloat = 236
+        /// Readable content column cap so labels and trailing controls stay visually connected on wide windows.
+        static let maxContentWidth: CGFloat = 760
         /// Coloured icon tile behind every sidebar row: 22×22, corner 6, white glyph.
         static let tileSize: CGFloat = 22
         static let tileRadius: CGFloat = 6
         static let tileGlyph = SwiftUI.Font.system(size: 12, weight: .semibold)
         static let sidebarRow = SwiftUI.Font.system(size: 13)
-        /// Sidebar group label — measured ≈ 11 pt, #808080 = secondaryLabel on white.
-        static let sidebarHeader = SwiftUI.Font.system(size: 11, weight: .medium)
-        /// Page header bar: 52 tall, title ≈ 20 pt at the page inset, a hairline under it.
-        static let headerHeight: CGFloat = 52
+        /// Sidebar group label — 11 pt semibold secondary.
+        static let sidebarHeader = SwiftUI.Font.system(size: 11, weight: .semibold)
+        /// Page header bar: 56 tall, title 20 pt semibold, hairline under it.
+        static let headerHeight: CGFloat = 56
         static let headerTitle = SwiftUI.Font.system(size: 20, weight: .semibold)
-        /// #4D4D4D on white = black at 70 %.
-        static let headerTitleColor = Color.primary.opacity(0.70)
-        /// #E5E5E5 on white = black at 10 %.
-        static let hairline = Color.primary.opacity(0.10)
-        /// Section title above a card — ≈ 13 pt semibold.
+        /// Hairline separator inside cards and under the page header.
+        static let hairline = Color.primary.opacity(0.08)
+        /// Section title above a card — 13 pt semibold.
         static let sectionTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
-        /// The grouped card: #F7F7F7 on white = black at 3 %; dark mode uses white at 6 % (macOS's own grouped
-        /// boxes read about that light on a dark window). Flat: no stroke, no shadow.
+        /// Elevated grouped card surface over the settings canvas (clean contrast in both Light and Dark).
         static let cardFill = Color(nsColor: NSColor(name: "XFinderSettingsCard") { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor.white.withAlphaComponent(0.06)
-                : NSColor.black.withAlphaComponent(0.03)
+                ? NSColor.white.withAlphaComponent(0.055)
+                : NSColor.controlBackgroundColor
         })
-        static let cardRadius: CGFloat = 10
-        /// Inside a card: rows start 10 pt in, dividers start where the text starts.
-        static let cardInset: CGFloat = 10
-        /// One-line row height; a row with a subtitle grows instead of squeezing (our subtitles are longer than
-        /// OneNotch's, and a clipped explanation is worse than a taller row).
-        static let rowMinHeight: CGFloat = 31
-        static let rowVerticalPadding: CGFloat = 6
-        /// Gap between two sections (title + card).
-        static let sectionGap: CGFloat = 20
-        /// The page behind the cards: white in light mode, the text background in dark — the measured #FFFFFF.
-        static let contentBackground = Color(nsColor: .textBackgroundColor)
+        /// Crisp 1 px adaptive border framing each grouped settings card.
+        static let cardStroke = Color(nsColor: NSColor(name: "XFinderSettingsCardStroke") { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor.white.withAlphaComponent(0.08)
+                : NSColor.black.withAlphaComponent(0.07)
+        })
+        static let cardRadius: CGFloat = 12
+        /// Inside a card: clean 16 pt horizontal inset on the 4pt scale.
+        static let cardInset: CGFloat = 16
+        /// Comfortable one-line row height; rows with subtitles grow naturally.
+        static let rowMinHeight: CGFloat = 36
+        static let rowVerticalPadding: CGFloat = 8
+        /// Gap between two sections (title + card), aligned to 4pt scale.
+        static let sectionGap: CGFloat = 24
+        /// Subtle canvas behind elevated grouped cards (Obsidian #09090B in Dark mode so Unified Settings
+        /// merges seamlessly inside Dynamic Island; native windowBackgroundColor in Light mode).
+        static let contentBackground = Color(nsColor: NSColor(name: "XFinderSettingsCanvas") { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(red: 0.035, green: 0.035, blue: 0.043, alpha: 1.0)
+                : NSColor.windowBackgroundColor
+        })
         /// A keyboard shortcut drawn as a keycap ("⌘⇧V").
         static let keycap = SwiftUI.Font.system(size: 12, weight: .medium, design: .rounded)
     }

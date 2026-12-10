@@ -62,6 +62,28 @@ enum URLCleaner {
     /// `nil` when the input is not a single http(s) link, has no query, or carries nothing on
     /// the list. A non-nil result always differs from the input.
     static func clean(_ input: String) -> Result? {
+        #if !SWIFT_PACKAGE
+        var copy = input
+        return copy.withUTF8 { utf8 in
+            var cBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+            var rBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+            var hBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+            guard xf_url_clean(utf8.baseAddress, utf8.count, &cBuf, &rBuf, &hBuf) else {
+                return nil
+            }
+            defer {
+                xf_buf_free(cBuf)
+                xf_buf_free(rBuf)
+                xf_buf_free(hBuf)
+            }
+            let cleaned = cBuf.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: cBuf.len), as: UTF8.self) } ?? ""
+            let removedRaw = rBuf.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: rBuf.len), as: UTF8.self) } ?? ""
+            let host = hBuf.ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: hBuf.len), as: UTF8.self) } ?? ""
+            let removed = removedRaw.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            guard !cleaned.isEmpty, !removed.isEmpty, !host.isEmpty else { return nil }
+            return Result(cleaned: cleaned, removed: removed, host: host)
+        }
+        #else
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         // One token only: any inner whitespace means prose, not a bare link.
         guard !trimmed.isEmpty, trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
@@ -99,6 +121,7 @@ enum URLCleaner {
 
         let rebuiltQuery = kept.isEmpty ? "" : "?" + kept.joined(separator: "&")
         return Result(cleaned: String(base) + rebuiltQuery + String(fragment), removed: removed, host: host)
+        #endif
     }
 
     /// Lower-cased host of `scheme://[user@]host[:port]/…`, without Foundation's URL parser

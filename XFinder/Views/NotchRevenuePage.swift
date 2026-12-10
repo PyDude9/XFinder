@@ -52,17 +52,17 @@ public struct NotchRevenuePage: View {
                         viewModel.selectPeriod(p)
                     } label: {
                         Text(L10n.t(p.titleKey))
-                            .font(.system(size: isNarrow ? 9 : 9.5, weight: selected ? .bold : .medium))
-                            .foregroundStyle(selected ? .black : .white.opacity(0.75))
-                            .padding(.horizontal, isNarrow ? 5 : 7)
+                            .font(.system(size: isNarrow ? 10 : 10.5, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? .white : .white.opacity(0.68))
+                            .padding(.horizontal, isNarrow ? 6 : 8)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.white.opacity(selected ? 0.92 : 0.0)))
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0.0)))
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.09)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.09)))
 
             Button {
                 viewModel.refresh()
@@ -322,11 +322,11 @@ public struct NotchRevenuePage: View {
                         let selected = (code == cur)
                         Button { viewModel.selectedChartCurrency = code } label: {
                             Text(code)
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(selected ? .black : .white.opacity(0.75))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.white.opacity(selected ? 0.90 : 0.10)))
+                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(selected ? .white : .white.opacity(0.68))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0.08)))
                         }
                         .buttonStyle(.plain)
                     }

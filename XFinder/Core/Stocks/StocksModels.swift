@@ -141,8 +141,19 @@ public enum StockChartRange: String, Equatable, Hashable, Codable, CaseIterable,
     case oneWeek = "1W"
     case oneMonth = "1M"
     case threeMonths = "3M"
+    case oneYear = "1Y"
 
     public var id: String { rawValue }
+
+    public var periodLabelKey: String {
+        switch self {
+        case .oneDay: return "Hôm nay"
+        case .oneWeek: return "1 tuần qua"
+        case .oneMonth: return "1 tháng qua"
+        case .threeMonths: return "3 tháng qua"
+        case .oneYear: return "1 năm qua"
+        }
+    }
 }
 
 public struct StockPricePoint: Equatable, Hashable, Codable, Sendable {
@@ -280,15 +291,58 @@ public struct StockQuote: Equatable, Codable, Sendable {
         return seriesByRange[range] ?? []
     }
 
-    public func formattedPrice() -> String {
-        guard let price, price.isFinite, price > 0 else {
+    /// Computes price change and percentage over the selected chart range.
+    /// Uses exchange `previousClose` for `1D`, and the range's opening bar for multi-day periods (`1W`…`1Y`).
+    public func periodChange(for range: StockChartRange, to targetPrice: Double? = nil) -> (amount: Double, percent: Double)? {
+        if range == .oneDay && targetPrice == nil {
+            guard let amt = changeAmount, let pct = changePercent, amt.isFinite, pct.isFinite else {
+                return nil
+            }
+            return (amt, pct)
+        }
+        let pts = series(for: range)
+        let baseline: Double? = {
+            if range == .oneDay, let prev = previousClose, prev.isFinite, prev > 0 {
+                return prev
+            }
+            guard let first = pts.first?.price, first.isFinite, first > 0 else { return nil }
+            return first
+        }()
+        let endPrice = targetPrice ?? price ?? pts.last?.price
+        guard let base = baseline, let end = endPrice, end.isFinite, end > 0 else {
+            return nil
+        }
+        let amt = end - base
+        let pct = (amt / base) * 100.0
+        guard amt.isFinite, pct.isFinite else { return nil }
+        return (amt, pct)
+    }
+
+    public func formattedPrice(_ value: Double) -> String {
+        guard value.isFinite, value > 0 else {
             return L10n.t("Thiếu giá")
         }
-        let formatted = Self.numberString(price, decimals: 2)
+        let formatted = Self.numberString(value, decimals: 2)
         if asset.kind == .index {
             return formatted
         }
         return asset.currency == "USD" ? "$\(formatted)" : "\(formatted) \(asset.currency)"
+    }
+
+    public func formattedPrice() -> String {
+        guard let price, price.isFinite, price > 0 else {
+            return L10n.t("Thiếu giá")
+        }
+        return formattedPrice(price)
+    }
+
+    public static func formattedDelta(amount: Double, percent: Double) -> (amount: String, percent: String) {
+        let amtSign = amount >= 0 ? "+" : ""
+        let pctSign = percent >= 0 ? "+" : ""
+        return (
+            "\(amtSign)\(Self.numberString(amount, decimals: 2))",
+            "\(pctSign)\(String(format: "%.2f", percent))%"
+        )
     }
 
     public func formattedChangePercent() -> String? {
@@ -322,6 +376,9 @@ public struct StockQuote: Equatable, Codable, Sendable {
     private static func numberString(_ value: Double, decimals: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.decimalSeparator = "."
         formatter.minimumFractionDigits = decimals
         formatter.maximumFractionDigits = decimals
         formatter.locale = Locale(identifier: "en_US_POSIX")

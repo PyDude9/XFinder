@@ -54,20 +54,31 @@ final class L10n {
     /// Nonisolated — đọc thẳng UserDefaults nên gọi được từ enum `titleVI`
     /// (không ở MainActor). Re-render toàn cửa sổ do `.id(language)` của
     /// RootView đảm nhiệm khi đổi ngôn ngữ.
+    ///
+    /// Tra cứu trực tiếp từ bảng nhị phân tĩnh `__TEXT,__const` của `libxfinder_core.a`
+    /// (`xf-l10n`, `O(log N)` ~60ns, 0 JSON decode lúc khởi động, 0 cấp phát `[String: String]` trên heap).
     nonisolated static func t(_ vi: String) -> String {
         guard LanguageIsEnglish else { return vi }
-        // `fragment` được tra trước `sentence`: một mảnh giữ khoảng trắng hai
-        // đầu nên không thể trùng khoá với câu hoàn chỉnh, nhưng thứ tự này
-        // khiến ý định rõ ràng khi đọc code.
-        if let entry = L10nStore.fragments[vi] { return entry }
-        if let entry = L10nStore.sentences[vi] { return entry }
-        return vi
+        return rustLookupEnglish(vi) ?? vi
     }
 
     /// The English text for a store key regardless of the UI language (nil-free: falls back to the
     /// key). Used by sidebar search so a page is findable by either of its names.
     nonisolated static func english(_ vi: String) -> String {
-        L10nStore.fragments[vi] ?? L10nStore.sentences[vi] ?? vi
+        rustLookupEnglish(vi) ?? vi
+    }
+
+    nonisolated private static func rustLookupEnglish(_ vi: String) -> String? {
+        var copy = vi
+        return copy.withUTF8 { buf in
+            var outPtr: UnsafePointer<UInt8>? = nil
+            var outLen: Int = 0
+            guard xf_l10n_lookup_en(buf.baseAddress, buf.count, &outPtr, &outLen) else {
+                return nil
+            }
+            guard outLen > 0, let ptr = outPtr else { return "" }
+            return String(decoding: UnsafeBufferPointer(start: ptr, count: outLen), as: UTF8.self)
+        }
     }
 
     /// Dạng `LocalizedStringKey` cho chuỗi có markdown (`**bold**`).

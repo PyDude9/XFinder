@@ -59,7 +59,7 @@ struct NotchTimerPage: View {
                 modeChip(.pomodoro, label: L10n.t("Pomodoro"), active: pomodoro.isActive)
             }
             .padding(2)
-            .background(Capsule().fill(N.capsule))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
 
             Spacer(minLength: XFinderTokens.Space.tight)
 
@@ -72,9 +72,9 @@ struct NotchTimerPage: View {
         return Button {
             NotchSurfaceController.shared.selectClockMode(target)
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 Text(label)
-                    .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
                     .lineLimit(1)
                 if active && !selected {
                     Circle()
@@ -83,9 +83,9 @@ struct NotchTimerPage: View {
                 }
             }
             .foregroundColor(selected ? .black : .white.opacity(0.75))
-            .padding(.horizontal, 7)
-            .frame(height: 16)
-            .background(Capsule().fill(selected ? Color.white : Color.clear))
+            .padding(.horizontal, 8)
+            .frame(height: 18)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Color.white : Color.clear))
         }
         .buttonStyle(.plain)
         .help(label)
@@ -94,24 +94,27 @@ struct NotchTimerPage: View {
     }
 
     private var hydrationControls: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             Button {
                 NotchSurfaceController.shared.setHydrationEnabled(!hydration.enabled)
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: hydration.enabled ? "drop.fill" : "drop")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(hydration.enabled ? .cyan : .white.opacity(0.6))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(hydration.enabled ? accent : .white.opacity(0.6))
                     if hydration.enabled {
                         Text(hydration.dailyLimit.formatted())
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
                             .foregroundColor(.white)
                     }
                 }
                 .padding(.horizontal, 6)
-                .frame(height: 18)
-                .background(Capsule().fill(hydration.enabled ? Color.cyan.opacity(0.22) : N.capsule))
+                .frame(height: 20)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hydration.enabled ? accent.opacity(0.20) : N.capsule)
+                )
             }
             .buttonStyle(.plain)
             .help(hydration.enabled ? L10n.t("Tắt nhắc uống nước") : L10n.t("Bật nhắc uống nước"))
@@ -149,7 +152,7 @@ struct NotchTimerPage: View {
             countdownTimeRow
         case .stopwatch:
             Text(stopwatch.label(at: now))
-                .font(.system(size: 40, weight: .bold, design: .monospaced))
+                .font(.system(size: 40, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .opacity(stopwatch.isPaused ? 0.55 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -159,15 +162,15 @@ struct NotchTimerPage: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Spacer(minLength: 0)
                 Text(pomodoro.label(at: now))
-                    .font(.system(size: 40, weight: .bold, design: .monospaced))
+                    .font(.system(size: 40, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                     .opacity(pomodoro.isPaused ? 0.55 : 1)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(pomodoroPhaseText)
                         .font(XFinderTokens.Font.caption)
                         .foregroundColor(.white.opacity(0.85))
                     Text("\(pomodoro.cycleSlot)/\(pomodoro.config.cyclesBeforeLongBreak)")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .monospacedDigit()
                         .foregroundColor(.white.opacity(0.55))
                 }
@@ -183,15 +186,15 @@ struct NotchTimerPage: View {
     @ViewBuilder private var countdownTimeRow: some View {
         if let timer {
             Text(timer.label(at: now))
-                .font(.system(size: 40, weight: .bold, design: .monospaced))
+                .font(.system(size: 40, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .opacity(timer.isPaused ? 0.5 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Spacer(minLength: 0)
                 Text("\(model.timerDraftMinutes)")
-                    .font(.system(size: 40, weight: .bold, design: .monospaced))
+                    .font(.system(size: 40, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                 Text(L10n.t("phút"))
                     .font(XFinderTokens.Font.row)

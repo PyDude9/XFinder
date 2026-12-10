@@ -36,38 +36,42 @@ struct NotchRemindersPage: View {
 
     private func headerBar(isNarrow: Bool) -> some View {
         HStack(spacing: XFinderTokens.Space.tight) {
-            Image(systemName: "checklist")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(accent)
-
-            Text(L10n.t("Nhắc việc"))
-                .font(.system(size: isNarrow ? 11.5 : 12.5, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-
-            if viewModel.accessState == .authorized {
-                Text("\(viewModel.incompleteCount)")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .monospacedDigit()
+            if !embedsInIsland {
+                Image(systemName: "checklist")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.75))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(N.capsule))
-            }
 
-            Spacer(minLength: XFinderTokens.Space.tight)
+                Text(L10n.t("Nhắc việc"))
+                    .font(.system(size: isNarrow ? 11.5 : 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
 
             if viewModel.accessState == .authorized {
                 if !isNarrow {
                     filterStrip
                 }
 
+                Text("\(viewModel.incompleteCount)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.65))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
+            }
+
+            Spacer(minLength: XFinderTokens.Space.tight)
+
+            if viewModel.accessState == .authorized {
                 Button {
                     Task { await viewModel.refresh() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(.white.opacity(0.70))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t("Làm mới"))
@@ -82,8 +86,10 @@ struct NotchRemindersPage: View {
                     }
                 } label: {
                     Image(systemName: viewModel.isCreating ? "xmark.circle.fill" : "plus.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(viewModel.isCreating ? .white.opacity(0.8) : accent)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(viewModel.isCreating ? L10n.t("Đóng tạo nhắc việc") : L10n.t("Thêm nhắc việc"))
@@ -100,7 +106,7 @@ struct NotchRemindersPage: View {
             filterChip(.completed, label: L10n.t("Đã xong"))
         }
         .padding(2)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
     }
 
     private func filterChip(_ target: RemindersFilter, label: String) -> some View {
@@ -109,11 +115,11 @@ struct NotchRemindersPage: View {
             viewModel.filter = target
         } label: {
             Text(label)
-                .font(.system(size: 9.5, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? .black : .white.opacity(0.72))
-                .padding(.horizontal, 6)
-                .frame(height: 16)
-                .background(Capsule().fill(selected ? Color.white : Color.clear))
+                .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .white : .white.opacity(0.65))
+                .padding(.horizontal, 8)
+                .frame(height: 18)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Color.white.opacity(0.18) : Color.clear))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -264,12 +270,13 @@ struct NotchRemindersPage: View {
             Button {
                 Task { await viewModel.createReminder() }
             } label: {
+                let disabled = viewModel.isSubmitting || viewModel.draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Text(L10n.t("Lưu"))
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 8)
+                    .foregroundStyle(disabled ? .white.opacity(0.35) : .black)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white))
+                    .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(disabled ? Color.white.opacity(0.08) : Color.white))
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isSubmitting || viewModel.draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -284,7 +291,7 @@ struct NotchRemindersPage: View {
             dueChip(.tomorrow, label: L10n.t("Ngày mai"))
         }
         .padding(2)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
     }
 
     private func dueChip(_ target: ReminderDuePreset, label: String) -> some View {
@@ -293,11 +300,11 @@ struct NotchRemindersPage: View {
             viewModel.draftDuePreset = target
         } label: {
             Text(label)
-                .font(.system(size: 9, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? .black : .white.opacity(0.7))
-                .padding(.horizontal, 5)
-                .frame(height: 16)
-                .background(Capsule().fill(selected ? Color.white : Color.clear))
+                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .white : .white.opacity(0.65))
+                .padding(.horizontal, 6)
+                .frame(height: 18)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Color.white.opacity(0.18) : Color.clear))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -305,7 +312,12 @@ struct NotchRemindersPage: View {
     }
 
     private func reminderRow(_ item: ReminderItem) -> some View {
-        let overdue = RemindersRules.isOverdue(item, now: Date())
+        let now = Date()
+        let overdue = RemindersRules.isOverdue(item, now: now)
+        let sameYear: Bool = {
+            guard let due = item.dueDate else { return true }
+            return Calendar.current.component(.year, from: due) == Calendar.current.component(.year, from: now)
+        }()
         return HStack(spacing: XFinderTokens.Space.tight) {
             Button {
                 Task { await viewModel.toggleComplete(item) }
@@ -320,7 +332,7 @@ struct NotchRemindersPage: View {
             .accessibilityValue(item.title)
 
             Text(item.title.isEmpty ? L10n.t("Nhắc việc") : item.title)
-                .font(XFinderTokens.Font.caption)
+                .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(.white.opacity(item.isCompleted ? 0.45 : 0.92))
                 .strikethrough(item.isCompleted, color: .white.opacity(0.45))
                 .lineLimit(1)
@@ -329,11 +341,23 @@ struct NotchRemindersPage: View {
             Spacer(minLength: XFinderTokens.Space.tight)
 
             if let due = item.dueDate {
-                Text(due.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale)))
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(overdue ? Color.orange : Color.white.opacity(0.55))
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if overdue {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Color.orange)
+                            .accessibilityHidden(true)
+                    }
+                    Text(
+                        sameYear
+                            ? due.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale))
+                            : due.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+                    )
+                        .font(.system(size: 10.5, weight: overdue ? .medium : .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(overdue ? Color.orange.opacity(0.92) : Color.white.opacity(0.55))
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.vertical, 2)

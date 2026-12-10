@@ -49,6 +49,8 @@ final class AgentHandoffRunner {
                    let data = Self.run(bin, ["api", "session.message.list", "--param", "sessionID=\(sessionID)", "--param", "limit=100"], cwd: nil) {
                     turns = AgentHandoff.openCodeTurns(json: data)
                 }
+            case .antigravity, .cursor, .gemini, .ollama:
+                break
             }
             var git: AgentHandoff.GitState?
             if let folder, FileManager.default.fileExists(atPath: folder),
@@ -114,6 +116,14 @@ final class AgentHandoffRunner {
             } catch {
                 return .failed("Không tìm thấy lệnh codex.")
             }
+        case .antigravity, .cursor, .gemini, .ollama:
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(message, forType: .string)
+            if let bid = draft.target.appBundleIdentifiers.first {
+                _ = AgentSessionMonitor.bringForward(bundleID: bid)
+            }
+            return .started
         }
     }
 

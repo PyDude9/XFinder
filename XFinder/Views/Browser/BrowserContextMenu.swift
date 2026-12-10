@@ -20,11 +20,13 @@ enum BrowserContextMenu {
             buildBackgroundMenu(menu, model: model, pane: pane)
         } else {
             buildSelectionMenu(menu, model: model, pane: pane)
-            let metadataActions = RowActionsMenu.menu(for: pane.selectedEntries, pane: pane, model: model)
-            if !metadataActions.items.isEmpty { menu.addItem(.separator()) }
-            for item in metadataActions.items {
-                metadataActions.removeItem(item)
-                menu.addItem(item)
+            if !ArchiveTreeRules.isArchiveVirtualPath(pane.path) {
+                let metadataActions = RowActionsMenu.menu(for: pane.selectedEntries, pane: pane, model: model)
+                if !metadataActions.items.isEmpty { menu.addItem(.separator()) }
+                for item in metadataActions.items {
+                    metadataActions.removeItem(item)
+                    menu.addItem(item)
+                }
             }
         }
         return menu
@@ -34,17 +36,35 @@ enum BrowserContextMenu {
 
     private static func buildSelectionMenu(_ menu: NSMenu, model: BrowserWindowModel, pane: PaneState) {
         let inTrash = isTrash(pane.path)
+        let inArchive = ArchiveTreeRules.isArchiveVirtualPath(pane.path)
         let single = pane.selectedEntries.count == 1
 
         add(menu, .open, model: model, pane: pane)
+        if !inArchive, single {
+            let entry = pane.selectedEntries[0]
+            if ArchiveTreeRules.isBrowsableArchive(path: entry.path, isDirectory: entry.kind == .directory, isPackage: entry.isPackage) {
+                addBrowseArchiveItem(menu, archivePath: entry.path, pane: pane, model: model)
+                addOpenWithDefaultAppItem(menu, path: entry.path)
+            }
+        }
         addPlain(menu, title: L10n.t("Mở trong tab mới"), command: .openInNewTab, model: model, pane: pane)
         // XF-T40 — FileOctopus §2.1: Open in New Tab / New Pane / Other Pane / New Window, and Show Package Contents.
         addPlain(menu, title: L10n.t("Mở trong ngăn mới"), command: .openInNewPane, model: model, pane: pane)
         addPlain(menu, title: L10n.t("Mở trong ngăn kia"), command: .openInOtherPane, model: model, pane: pane)
         addPlain(menu, title: L10n.t("Mở trong cửa sổ mới"), command: .openInNewWindow, model: model, pane: pane)
-        menu.addItem(openWithItem(model: model, pane: pane))
+        if !inArchive {
+            menu.addItem(openWithItem(model: model, pane: pane))
+        }
         if single, pane.selectedEntries[0].isPackage {
             addPlain(menu, title: L10n.t("Hiện nội dung gói"), command: .showPackageContents, model: model, pane: pane)
+        }
+
+        if inArchive {
+            menu.addItem(.separator())
+            add(menu, .quickLook, model: model, pane: pane)
+            addPlain(menu, title: L10n.t("Sao chép đường dẫn"), command: .copyPath, model: model, pane: pane)
+            addPlain(menu, title: L10n.t("Hiện trong Finder"), command: .showInFinder, model: model, pane: pane)
+            return
         }
 
         menu.addItem(.separator())
@@ -52,6 +72,10 @@ enum BrowserContextMenu {
 
         menu.addItem(.separator())
         add(menu, .getInfo, model: model, pane: pane)
+        if single, pane.selectedEntries[0].isFolderLike {
+            addAnalyzeStorageItem(menu, targetPath: pane.selectedEntries[0].path, pane: pane, disabled: inTrash)
+            addOrganizeFolderItem(menu, targetPath: pane.selectedEntries[0].path, pane: pane, disabled: inTrash)
+        }
         add(menu, .rename, model: model, pane: pane)
         add(menu, .compress, model: model, pane: pane, forceDisabled: inTrash)
         add(menu, .duplicate, model: model, pane: pane, forceDisabled: inTrash)
@@ -84,9 +108,20 @@ enum BrowserContextMenu {
     // MARK: - Background menu (nothing selected)
 
     private static func buildBackgroundMenu(_ menu: NSMenu, model: BrowserWindowModel, pane: PaneState) {
+        if ArchiveTreeRules.isArchiveVirtualPath(pane.path) {
+            add(menu, .openEnclosing, model: model, pane: pane)
+            add(menu, .getInfo, model: model, pane: pane)
+            addPlain(menu, title: L10n.t("Hiện trong Finder"), command: .showInFinder, model: model, pane: pane)
+            menu.addItem(.separator())
+            menu.addItem(viewModeSubmenu(model: model, pane: pane))
+            menu.addItem(sortBySubmenu(model: model, pane: pane))
+            return
+        }
         addPlain(menu, title: L10n.t("Thư mục mới"), command: .newFolder, model: model, pane: pane)
         addPlain(menu, title: L10n.t("Tệp mới"), command: .newFile, model: model, pane: pane)   // XF-T40
         add(menu, .getInfo, model: model, pane: pane)
+        addAnalyzeStorageItem(menu, targetPath: pane.path, pane: pane, disabled: isTrash(pane.path))
+        addOrganizeFolderItem(menu, targetPath: pane.path, pane: pane, disabled: isTrash(pane.path))
 
         menu.addItem(.separator())
         add(menu, .paste, model: model, pane: pane)
@@ -205,6 +240,7 @@ enum BrowserContextMenu {
         let title = L10n.t("Xem dạng")
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: title)
+        submenu.autoenablesItems = false
         let modes: [(BrowserCommand, BrowserViewMode)] = [
             (.viewIcons, .icons), (.viewList, .list), (.viewColumns, .columns), (.viewGallery, .gallery),
         ]
@@ -213,6 +249,7 @@ enum BrowserContextMenu {
             entry.target = Dispatcher.shared
             entry.representedObject = Dispatcher.Box(command: command, model: model, pane: pane)
             entry.state = pane.viewMode == mode ? .on : .off
+            entry.isEnabled = canPerform(command, model: model, pane: pane)
             submenu.addItem(entry)
         }
         item.submenu = submenu
@@ -301,6 +338,80 @@ enum BrowserContextMenu {
         return item
     }
 
+    @discardableResult
+    private static func addAnalyzeStorageItem(
+        _ menu: NSMenu,
+        targetPath: String,
+        pane: PaneState,
+        disabled: Bool
+    ) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: L10n.t("Phân tích dung lượng thư mục này"),
+            action: #selector(Dispatcher.fireAnalyzeStorage(_:)),
+            keyEquivalent: ""
+        )
+        item.target = Dispatcher.shared
+        item.representedObject = Dispatcher.AnalyzeStorageBox(path: targetPath, pane: pane)
+        item.isEnabled = !disabled && targetPath.hasPrefix("/") && VirtualLocation.parse(targetPath) == nil
+        menu.addItem(item)
+        return item
+    }
+
+    @discardableResult
+    private static func addOrganizeFolderItem(
+        _ menu: NSMenu,
+        targetPath: String,
+        pane: PaneState,
+        disabled: Bool
+    ) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: L10n.t("Dọn thư mục theo luật…"),
+            action: #selector(Dispatcher.fireOrganizeFolder(_:)),
+            keyEquivalent: ""
+        )
+        item.target = Dispatcher.shared
+        item.representedObject = Dispatcher.OrganizeFolderBox(path: targetPath, pane: pane)
+        item.isEnabled = !disabled && targetPath.hasPrefix("/") && VirtualLocation.parse(targetPath) == nil
+        menu.addItem(item)
+        return item
+    }
+
+    @discardableResult
+    private static func addBrowseArchiveItem(
+        _ menu: NSMenu,
+        archivePath: String,
+        pane: PaneState,
+        model: BrowserWindowModel
+    ) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: L10n.t("Duyệt nội dung tệp nén"),
+            action: #selector(Dispatcher.fireBrowseArchive(_:)),
+            keyEquivalent: ""
+        )
+        item.target = Dispatcher.shared
+        item.representedObject = Dispatcher.BrowseArchiveBox(archivePath: archivePath, pane: pane, model: model)
+        item.isEnabled = true
+        menu.addItem(item)
+        return item
+    }
+
+    @discardableResult
+    private static func addOpenWithDefaultAppItem(
+        _ menu: NSMenu,
+        path: String
+    ) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: L10n.t("Mở bằng ứng dụng mặc định"),
+            action: #selector(Dispatcher.fireOpenWithDefaultApp(_:)),
+            keyEquivalent: ""
+        )
+        item.target = Dispatcher.shared
+        item.representedObject = path
+        item.isEnabled = true
+        menu.addItem(item)
+        return item
+    }
+
     /// `canPerform` is asked against `model`'s ACTIVE pane; a right-click on a non-active pane's row must focus that
     /// pane first for the answer (and the eventual dispatch) to be about the right selection — `Dispatcher.fire`
     /// does the same `focus` before `perform`, so the enabled state computed here and the action that later runs
@@ -351,6 +462,27 @@ private final class Dispatcher: NSObject {
         init(group: GroupBy, model: BrowserWindowModel, pane: PaneState) { self.group = group; self.model = model; self.pane = pane }
     }
 
+    final class AnalyzeStorageBox: NSObject {
+        let path: String
+        let pane: PaneState
+        init(path: String, pane: PaneState) { self.path = path; self.pane = pane }
+    }
+
+    final class OrganizeFolderBox: NSObject {
+        let path: String
+        let pane: PaneState
+        init(path: String, pane: PaneState) { self.path = path; self.pane = pane }
+    }
+
+    final class BrowseArchiveBox: NSObject {
+        let archivePath: String
+        let pane: PaneState
+        let model: BrowserWindowModel
+        init(archivePath: String, pane: PaneState, model: BrowserWindowModel) {
+            self.archivePath = archivePath; self.pane = pane; self.model = model
+        }
+    }
+
     @objc func fire(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? Box else { return }
         box.model.focus(box.pane.id)
@@ -376,6 +508,27 @@ private final class Dispatcher: NSObject {
     @objc func fireGroup(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? GroupBox else { return }
         box.pane.groupBy = box.group
+    }
+
+    @objc func fireAnalyzeStorage(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? AnalyzeStorageBox else { return }
+        TreemapWindowController.shared.show(folderPath: box.path, pane: box.pane)
+    }
+
+    @objc func fireOrganizeFolder(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? OrganizeFolderBox else { return }
+        FolderOrganizerWindowController.shared.show(folderPath: box.path, pane: box.pane)
+    }
+
+    @objc func fireBrowseArchive(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? BrowseArchiveBox else { return }
+        box.model.focus(box.pane.id)
+        box.pane.navigate(to: ArchiveTreeRules.encodeLocation(.archive(archivePath: box.archivePath, innerPath: "")))
+    }
+
+    @objc func fireOpenWithDefaultApp(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 }
 

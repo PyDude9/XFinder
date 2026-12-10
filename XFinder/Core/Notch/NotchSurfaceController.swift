@@ -1,7 +1,9 @@
 import AppKit
 import AVFoundation
+import Carbon
 import LocalAuthentication
 import NaturalLanguage
+import Security
 import SwiftUI
 import ImageIO
 import os
@@ -34,6 +36,15 @@ final class NotchSurfaceController {
     /// SwiftUI-facing state; the view reads this, never the machine.
     let model = NotchSurfaceModel()
     private(set) var state: NotchSurfaceMachine.State = .collapsed
+    /// Global Toggle Notch Carbon hotkey live state (observable by Phím tắt & Giao diện notch views).
+    private(set) var isRecordingToggleHotkey = false
+    private(set) var toggleHotkeyLabel: String =
+        UserDefaults.standard.string(forKey: "notch.toggleHotkeyLabel") ?? "⌥Space"
+
+    @ObservationIgnored private var openedViaHotkey = false
+    @ObservationIgnored private var toggleHotKeyRef: EventHotKeyRef?
+    @ObservationIgnored private var toggleCarbonHandler: EventHandlerRef?
+    @ObservationIgnored private var toggleRecordMonitor: Any?
 
     private var machine = NotchSurfaceMachine.Machine()
     private var panel: SurfacePanel?
@@ -65,6 +76,8 @@ final class NotchSurfaceController {
 
     // Drag / shake tracking — only populated while the left button is down.
     private var dragSession = NotchDragSession(currentChangeCount: NSPasteboard(name: .drag).changeCount)
+    private var lastIdleDragChangeCount: Int = NSPasteboard(name: .drag).changeCount
+    private var dragSensorPanel: NSPanel?
     private var samples: [(point: CGPoint, time: Date)] = []
     private var isDragOutActive = false
     private var isDropTargeted = false
@@ -91,11 +104,9 @@ final class NotchSurfaceController {
         }
         feedback.onOpenIssuesPage = { NSWorkspace.shared.open($0) }
         feedback.onOpenDiagnostics = { [weak self] in
-            self?.dismiss()
-            AppState.shared.navigate(to: .about)
+            self?.openUnifiedSettings(destination: .about)
             return true
         }
-        model.todos.onRequestPanelKey = { [weak self] in self?.ensurePanelKeyForKeyboard() }
         DropTrayStore.shared.onItemsChanged = { [weak self] count in
             self?.dispatch(.itemsChanged(count: count))
         }
@@ -105,6 +116,10 @@ final class NotchSurfaceController {
 
     private var enabled: Bool {
         UserDefaults.standard.object(forKey: "dropTray.notchEnabled") as? Bool ?? true
+    }
+    /// Global hotkey to toggle Notch / Dynamic Island from any app (default on: ⌥Space, Carbon — zero permissions).
+    var toggleHotkeyEnabled: Bool {
+        UserDefaults.standard.object(forKey: "notch.toggleHotkeyEnabled") as? Bool ?? true
     }
     /// Resting on the notch while files are held peeks them.
     private var hoverEnabled: Bool {
@@ -160,19 +175,21 @@ final class NotchSurfaceController {
                                      allDestinationsHidden: visible.isEmpty,
                                      nowPlayingActive: NowPlayingMonitor.shared.hasTrack,
                                      activityHoldsHover: !(model.activity?.buttons.isEmpty ?? true),
-                                     composing: model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos.isComposing) || (model.extraModule == .imageConvert && (model.imageConvert.state.isRunning || model.imageConvert.isPickingFiles)),
+                                     composing: model.isEditingDashboard || model.extraModule == .sections || model.agentReplyTarget != nil || model.newWindowlessOpen || (model.extraModule == .weather && model.isSearchingWeatherCity) || (model.extraModule == .stocks && model.isSearchingStock) || (model.extraModule == .reminders && (model.isCreatingReminder || remindersViewModel?.isRequestingAccess == true)) || (model.extraModule == .teleprompter && model.isEditingTeleprompter) || ([.notes, .units, .scratchpad, .emoji, .links].contains(model.extraModule) && model.isEditingUtility) || (model.extraModule == .websiteAnalytics && websiteAnalyticsViewModel?.isShowingConfiguration == true) || (model.extraModule == .message && NotchMessageModel.shared.isComposing) || (model.extraModule == .feedback && NotchFeedbackModel.shared.isComposing) || (model.extraModule == .localChat && (NotchLocalChatModel.shared.isComposing || NotchLocalChatModel.shared.isGenerating)) || (model.extraModule == .todos && model.todos?.isComposing == true) || (model.extraModule == .imageConvert && (model.imageConvert?.state.isRunning == true || model.imageConvert?.isPickingFiles == true)),
                                      dragging: (NSEvent.pressedMouseButtons & 1 == 1) || isDragOutActive || isDropTargeted || isDropImporting,
                                      pinned: model.isPinned,
+                                     hotkeyOpened: openedViaHotkey,
                                      agentEdgeHover: agentEdgeHover, pointerOnAgentEdge: pointerOnAgentEdge,
                                      dragIntoNotchOpens: notchDropEnabled, shakeOpens: shakeEnabled,
                                      hoverDwell: NotchSurfaceMachine.Settings.hoverDwell(forSpeed: hoverSpeed))
     }
 
-    /// Single highest-priority signal rendered on the collapsed Dynamic Island / external pill.
+    /// Independent dual-wing projection rendered on the collapsed Dynamic Island / external pill so live
+    /// AI Agents status on the left wing stays visible alongside Focus Timer / Music on the right wing.
     private var collapsedProjection: NotchCollapsedSignal.WingProjection {
         let visibleSet = Set(model.tabCatalog.visibleDestinations(availability: destinationAvailability))
         let badge = clockSuite.collapsedBadge(at: Date())
-        let signal = NotchCollapsedSignal.resolve(
+        return NotchCollapsedSignal.dualWingProjection(
             itemCount: machine.itemCount,
             timerActive: badge != nil,
             timerPaused: badge?.isPaused == true,
@@ -181,13 +198,11 @@ final class NotchSurfaceController {
             agentActive: model.agentActive,
             agentBusy: model.agentBusy,
             agentsNeedingYou: model.agentsNeedingYou,
+            agentCount: model.agentCount,
+            agentKindCount: model.agentKindCount,
             visibleDestinations: visibleSet
         )
-        return signal.projection(agentCount: model.agentCount)
     }
-
-    /// Something is on the collapsed surface (badge or pill): the single highest-priority active signal.
-    private var badgeShown: Bool { collapsedProjection.isVisible }
 
     /// P10 — the ONE reader of `notch.agentEdgeHover` (OneNotch's "AI edge": point at the agent wing to open the agents).
     private var agentEdgeHover: Bool { UserDefaults.standard.object(forKey: "notch.agentEdgeHover") as? Bool ?? true }
@@ -198,6 +213,10 @@ final class NotchSurfaceController {
     private var pageOrderRaw: String { UserDefaults.standard.string(forKey: "notch.pages") ?? "files,clipboard,nowPlaying,agents,calendar,timer,aiUsage" }
     /// XF-ISLAND-C — the ONE reader of `notch.tabCatalog.v1` (unified ordered visibility for legacy + extra modules).
     private var tabCatalogRaw: String { UserDefaults.standard.string(forKey: "notch.tabCatalog.v1") ?? "" }
+    /// XF-ISLAND-OPTION-A — the ONE reader of `notch.pinnedTools.v1` (separate from `notch.tabCatalog.v1`).
+    private var pinnedToolsRaw: String? { UserDefaults.standard.string(forKey: NotchToolsDirectoryRules.pinnedStorageKey) }
+    /// User-configurable wide bar slot cap (`notch.maxPinnedSlots.v1`, clamped to 4…20, default 12).
+    private var maxPinnedSlotsRaw: Int? { UserDefaults.standard.object(forKey: NotchToolsDirectoryRules.maxPinnedSlotsStorageKey) as? Int }
     /// D1 #47 — the ONE reader of `notch.accent`.
     private var accentName: String { UserDefaults.standard.string(forKey: "notch.accent") ?? "system" }
     /// For the ⌘⇧V router: a hidden clipboard tab means the hotkey falls back to the floating shelf.
@@ -206,7 +225,9 @@ final class NotchSurfaceController {
     /// Live runtime readiness for every destination (decoupled from user enable/disable preference).
     var destinationAvailability: NotchDestinationAvailability {
         NotchDestinationAvailability(
-            nowPlayingReady: model.nowPlayingAvailability != .off,
+            nowPlayingReady: model.tabCatalog.isEnabled(.nowPlaying)
+                ? (model.nowPlayingAvailability != .off)
+                : NowPlayingMonitor.shared.enabled,
             agentsReady: model.agentsEnabled,
             calendarReady: model.calendarEnabled,
             weatherConfigured: isWeatherAvailable,
@@ -247,20 +268,134 @@ final class NotchSurfaceController {
         }
     }
 
+    /// Whether Dynamic Island is enabled in user preferences (read by `AppState.navigate`).
+    var isNotchEnabled: Bool { enabled }
+
     func openNotchSettings() {
-        dismiss()
-        AppState.shared.navigate(to: .notchInterface)
+        openUnifiedSettings(destination: .notchInterface)
     }
 
     private var notchSettingsReturnDestination: NotchDestinationID?
+    private var sectionsReturnDestination: NotchDestinationID?
+    private var modalWindowObservers: [NSObjectProtocol] = []
 
-    func openInlineNotchSettings(showStocks: Bool = false) {
-        guard enabled else { openNotchSettings(); return }
-        guard machine.activeExtra != .settings else { return }
-        notchSettingsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
-        model.inlineSettingsShowsStocks = showStocks
-        dispatch(.openExtra(.settings))
-        ensurePanelKeyForKeyboard()
+    func refreshPinnedTools() {
+        model.pinnedToolIDs = NotchToolsDirectoryRules.resolvedPinned(
+            raw: pinnedToolsRaw,
+            catalog: model.tabCatalog,
+            availability: destinationAvailability
+        )
+    }
+
+    func togglePinnedTool(_ id: NotchDestinationID) {
+        let updated = NotchToolsDirectoryRules.togglingPin(id, in: model.pinnedToolIDs)
+        setPinnedTools(updated)
+    }
+
+    func movePinnedTool(_ id: NotchDestinationID, by delta: Int) {
+        let updated = NotchToolsDirectoryRules.movingPin(id, by: delta, in: model.pinnedToolIDs)
+        setPinnedTools(updated)
+    }
+
+    func movePinnedTool(_ id: NotchDestinationID, to target: NotchDestinationID) {
+        let updated = NotchToolsDirectoryRules.movingPin(id, to: target, in: model.pinnedToolIDs)
+        guard updated != model.pinnedToolIDs else { return }
+        setPinnedTools(updated)
+    }
+
+    func setPinnedTools(_ ids: [NotchDestinationID]) {
+        let serialized = NotchToolsDirectoryRules.serializePinned(ids)
+        UserDefaults.standard.set(serialized, forKey: NotchToolsDirectoryRules.pinnedStorageKey)
+        model.pinnedToolIDs = NotchToolsDirectoryRules.parsePinned(serialized) ?? []
+        render()
+    }
+
+    func setMaxPinnedSlots(_ count: Int) {
+        let clamped = NotchToolsDirectoryRules.clampedWidePinnedSlots(count)
+        UserDefaults.standard.set(clamped, forKey: NotchToolsDirectoryRules.maxPinnedSlotsStorageKey)
+        model.maxPinnedSlots = clamped
+        render()
+    }
+
+    func openInlineNotchSettings(showStocks: Bool = false, section: String? = nil) {
+        let dest: SidebarDestination = {
+            if showStocks || section == "stocks" { return .stocks }
+            if section == "revenue" { return .revenue }
+            if section == "websiteAnalytics" { return .websiteAnalytics }
+            if section == "about" { return .about }
+            return .notchInterface
+        }()
+        let notchSub: String? = (dest == .notchInterface) ? section : nil
+        openUnifiedSettings(destination: dest, notchSection: notchSub)
+    }
+
+    /// Unified Settings hub hosted directly inside Dynamic Island (falls back to the standalone window only
+    /// when Dynamic Island itself is disabled so the user can never be locked out).
+    func openUnifiedSettings(destination: SidebarDestination? = nil, notchSection: String? = nil) {
+        let target = destination ?? AppState.shared.selection
+        guard enabled else {
+            AppState.shared.openStandaloneSettingsWindow(destination: target)
+            return
+        }
+        AppState.shared.selectDestination(target)
+        model.inlineSettingsShowsStocks = (target == .stocks)
+        model.inlineSettingsInitialSection = notchSection
+        if machine.activeExtra != .settings {
+            notchSettingsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
+            dispatch(.openExtra(.settings))
+        } else {
+            render()
+        }
+        openedViaHotkey = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
+        syncPanelLevelForModals()
+    }
+
+    /// Surfaces Dynamic Island cleanly when clicking the Dock icon or reopening XFinder while running.
+    func revealFromDockReopen() {
+        guard enabled else {
+            AppState.shared.openStandaloneSettingsWindow()
+            return
+        }
+        if case .expanded = machine.state {
+            panel?.makeKeyAndOrderFront(nil)
+            return
+        }
+        openedViaHotkey = true
+        leftAt = nil; graceWork?.cancel(); graceWork = nil
+        if model.tabCatalog.isEnabled(.home) {
+            reveal(destination: .home)
+        } else {
+            reveal(destination: nil)
+        }
+    }
+
+    /// Escape hatch: detaches the current Unified Settings page into the standalone resizable macOS window.
+    func popOutSettingsToWindow() {
+        let current = AppState.shared.selection
+        dismiss()
+        AppState.shared.openStandaloneSettingsWindow(destination: current)
+    }
+
+    /// True whenever an AppKit modal (`NSOpenPanel`, `NSSavePanel`, alert) or sheet is active.
+    private var hasActiveModalOrSheet: Bool {
+        if NSApp.modalWindow != nil || panel?.attachedSheet != nil { return true }
+        return NSApp.windows.contains { win in
+            win.isVisible && (win is NSOpenPanel || win is NSSavePanel || win.isSheet)
+        }
+    }
+
+    /// Steps the `.statusBar` Notch panel down to `.floating` while a modal/file-picker/sheet is open
+    /// so macOS `NSOpenPanel` (`.modalPanel` level) never slides behind Dynamic Island Unified Settings,
+    /// then restores `.statusBar` as soon as the modal closes.
+    private func syncPanelLevelForModals() {
+        guard let panel else { return }
+        let shouldYield = (machine.activeExtra == .settings) && hasActiveModalOrSheet
+        let desiredLevel: NSWindow.Level = shouldYield ? .floating : .statusBar
+        if panel.level != desiredLevel {
+            panel.level = desiredLevel
+        }
     }
 
     func returnFromInlineNotchSettings() {
@@ -333,11 +468,21 @@ final class NotchSurfaceController {
             }
             model.tabCatalog = catalog
             model.pages = catalog.enabledLegacyPages
+            model.maxPinnedSlots = NotchToolsDirectoryRules.clampedWidePinnedSlots(maxPinnedSlotsRaw)
             model.timerDraftMinutes = timerDraftMinutes          // P2: the Hẹn giờ page's idle minutes
             model.accent = NotchAccent.rgb(named: accentName).map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
-            NowPlayingMonitor.shared.applySettings()      // B6: its own switch, under the master
-            AgentSessionMonitor.shared.applySettings(underMaster: true)   // N3: its own switch, under the master
-            CalendarGlanceMonitor.shared.applySettings(underMaster: true)  // N4: same
+            // Gate background monitors on BOTH master switch and catalog tab enablement so disabled
+            // extensions consume zero child processes (NowPlaying perl helper ~18 MB), zero timers,
+            // and zero EventKit / FSEvent observers.
+            NowPlayingMonitor.shared.applySettings(underMaster: catalog.isEnabled(.nowPlaying))
+            AgentSessionMonitor.shared.applySettings(underMaster: catalog.isEnabled(.agents) || catalog.isEnabled(.aiUsage))
+            CalendarGlanceMonitor.shared.applySettings(underMaster: catalog.isEnabled(.calendar))
+            if catalog.isEnabled(.appUsage) {
+                LocalAppUsageTracker.shared.startIfEnabled()
+            } else {
+                LocalAppUsageTracker.shared.shutdown()
+            }
+            releaseDisabledTabModels(catalog: catalog)
             model.calendarEnabled = CalendarGlanceMonitor.shared.isEnabled
             calendarChanged()
             model.agentsEnabled = AgentSessionMonitor.shared.isEnabled
@@ -345,12 +490,17 @@ final class NotchSurfaceController {
             refreshAgentHookStatus()
             syncRevenueFromSavedAccounts()
             model.destinationAvailability = destinationAvailability
+            loadDashboardState()
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
+            syncToggleHotkey()
             render()
         } else {
+            unregisterToggleHotkey()
             stop()
             AgentSessionMonitor.shared.applySettings(underMaster: false)
             CalendarGlanceMonitor.shared.applySettings(underMaster: false)
+            LocalAppUsageTracker.shared.shutdown()
         }
     }
 
@@ -363,7 +513,7 @@ final class NotchSurfaceController {
         AgentTalkSender.shared.onChange = { [weak self] in self?.agentRepliesChanged() }
         CalendarGlanceMonitor.shared.onChange = { [weak self] in self?.calendarChanged() }
         if monitors.isEmpty {
-            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+            let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp, .rightMouseDown]
             if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
                 let type = event.type
                 runOnMainActor { self?.handle(type) }
@@ -427,6 +577,19 @@ final class NotchSurfaceController {
                 }
             }
         }
+        if modalWindowObservers.isEmpty {
+            let names: [Notification.Name] = [
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.willCloseNotification,
+                NSWindow.willBeginSheetNotification,
+                NSWindow.didEndSheetNotification,
+            ]
+            modalWindowObservers = names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    runOnMainActor { self?.syncPanelLevelForModals() }
+                }
+            }
+        }
     }
 
     private func refreshFullscreenVisibility() {
@@ -438,10 +601,10 @@ final class NotchSurfaceController {
         NotchMessageModel.shared.handleTabDisabled()
         NotchFeedbackModel.shared.handleTabDisabled()
         NotchLocalChatModel.shared.handleTabDisabled()
-        model.todos.endTransientState()
-        model.shortcuts.onCloseOrTabSwitch()
+        model.todos?.endTransientState()
+        model.shortcuts?.onCloseOrTabSwitch()
         NotchCaptureHandoffCoordinator.shared.cancelInFlight()
-        model.imageConvert.handleSurfaceClosed()
+        model.imageConvert?.handleSurfaceClosed()
         NotchSoundsEngine.shared.stopAll()
         persistClockState()
         if model.extraModule == .scratchpad { NotchScratchpadStore.shared.flush() }
@@ -451,6 +614,8 @@ final class NotchSurfaceController {
         workspaceObservers.removeAll()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver); self.screenObserver = nil }
         if let terminateObserver { NotificationCenter.default.removeObserver(terminateObserver); self.terminateObserver = nil }
+        for obs in modalWindowObservers { NotificationCenter.default.removeObserver(obs) }
+        modalWindowObservers.removeAll()
         fullscreenInspections.removeAll()
         cancelWork()
         if let m = clipboardKeyMonitor { NSEvent.removeMonitor(m); clipboardKeyMonitor = nil }
@@ -483,6 +648,11 @@ final class NotchSurfaceController {
         model.newWindowlessText = ""
         model.crewBoard = nil      // P7b review: like the other transient Agents-page states
         model.isPinned = false
+        model.isEditingDashboard = false
+        openedViaHotkey = false
+        unregisterToggleHotkey()
+        releaseToggleRecordMonitor()
+        isRecordingToggleHotkey = false
         model.isSearchingWeatherCity = false
         weatherViewModel?.close()
         wasWeatherOpen = false
@@ -505,6 +675,8 @@ final class NotchSurfaceController {
         isSystemSleeping = false
         renderedDisplayID = nil
         syncAgentReplyKeyboard()
+        hideDragSensor()
+        dragSensorPanel = nil
         panel?.hide()
         panel = nil
         detailPanel?.orderOut(nil)
@@ -521,8 +693,16 @@ final class NotchSurfaceController {
 
     func reveal(destination: NotchDestinationID?) {
         if !state.isOpen {
-            let pointerScreen = WindowManager.screenUnderPointer()
+            let pointer = NSEvent.mouseLocation
+            let pointerScreen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? WindowManager.screenUnderPointer()
             surfaceScreen = resolveSurfaceScreen(pointerScreen: pointerScreen, busy: false) ?? pointerScreen
+            let targetNotch = Self.notch(on: pointerScreen)
+            // When summoned deliberately while the pointer is away from the notch (e.g. ⌘⇧V, Toggle Notch
+            // hotkey, Command Palette, or URL scheme), hold the surface open until explicit dismiss / click-outside.
+            if !NotchSurfaceLayout.mayHitCollapsedHover(point: pointer, screen: pointerScreen.frame, notch: targetNotch) {
+                openedViaHotkey = true
+                leftAt = nil; graceWork?.cancel(); graceWork = nil
+            }
         }
         let avail = destinationAvailability
         model.destinationAvailability = avail
@@ -617,7 +797,616 @@ final class NotchSurfaceController {
 
     func dismiss() {
         model.isPinned = false
+        model.isEditingDashboard = false
+        openedViaHotkey = false
         dispatch(.dismiss)
+    }
+
+    // MARK: - Global Toggle Notch Hotkey (Carbon, zero permissions)
+
+    /// 'XFdi' — unique Carbon signature for XFinder Dynamic Island toggle hotkey.
+    private static let toggleHotKeySignature: OSType = 0x58466469
+    private static let toggleHotKeyID: UInt32 = 1
+
+    /// Stored chord as `(keyCode, NSEvent.ModifierFlags.rawValue)` — default `⌥Space` (keyCode 49, Option).
+    nonisolated static func storedToggleChordRaw() -> (keyCode: Int, nsModifiers: Int) {
+        let d = UserDefaults.standard
+        let code = d.object(forKey: "notch.toggleHotkeyCode") as? Int ?? 49 // Space
+        let nsRaw = d.object(forKey: "notch.toggleHotkeyModifiers") as? Int
+            ?? Int(NSEvent.ModifierFlags.option.rawValue)
+        return (code, nsRaw)
+    }
+
+    nonisolated private static func storedToggleCarbonHotkey() -> (keyCode: UInt32, carbonModifiers: UInt32) {
+        let (code, nsRaw) = storedToggleChordRaw()
+        var carbon: UInt32 = 0
+        if nsRaw & Int(NSEvent.ModifierFlags.command.rawValue) != 0 { carbon |= UInt32(cmdKey) }
+        if nsRaw & Int(NSEvent.ModifierFlags.option.rawValue) != 0 { carbon |= UInt32(optionKey) }
+        if nsRaw & Int(NSEvent.ModifierFlags.control.rawValue) != 0 { carbon |= UInt32(controlKey) }
+        if nsRaw & Int(NSEvent.ModifierFlags.shift.rawValue) != 0 { carbon |= UInt32(shiftKey) }
+        return (UInt32(code), carbon)
+    }
+
+    func syncToggleHotkey() {
+        guard enabled, toggleHotkeyEnabled, !isRecordingToggleHotkey else {
+            unregisterToggleHotkey()
+            return
+        }
+        registerToggleHotkey()
+    }
+
+    private func registerToggleHotkey() {
+        installToggleCarbonHandlerIfNeeded()
+        unregisterToggleHotkey()
+        let hk = Self.storedToggleCarbonHotkey()
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            hk.keyCode, hk.carbonModifiers,
+            EventHotKeyID(signature: Self.toggleHotKeySignature, id: Self.toggleHotKeyID),
+            GetApplicationEventTarget(), 0, &ref
+        )
+        if status == noErr { toggleHotKeyRef = ref }
+    }
+
+    private func unregisterToggleHotkey() {
+        if let ref = toggleHotKeyRef { UnregisterEventHotKey(ref) }
+        toggleHotKeyRef = nil
+    }
+
+    private func installToggleCarbonHandlerIfNeeded() {
+        guard toggleCarbonHandler == nil else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                 eventKind: UInt32(kEventHotKeyPressed))
+        let callback: EventHandlerUPP = { _, event, userData in
+            guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            GetEventParameter(event,
+                              UInt32(kEventParamDirectObject),
+                              UInt32(typeEventHotKeyID),
+                              nil,
+                              MemoryLayout<EventHotKeyID>.size,
+                              nil,
+                              &id)
+            guard id.signature == NotchSurfaceController.toggleHotKeySignature,
+                  id.id == NotchSurfaceController.toggleHotKeyID
+            else { return OSStatus(eventNotHandledErr) }
+            let c = Unmanaged<NotchSurfaceController>.fromOpaque(userData).takeUnretainedValue()
+            Task { @MainActor in c.toggleNotchFromHotkey() }
+            return noErr
+        }
+        InstallEventHandler(GetApplicationEventTarget(), callback, 1, &spec,
+                            Unmanaged.passUnretained(self).toOpaque(), &toggleCarbonHandler)
+    }
+
+    func toggleNotchFromHotkey() {
+        guard enabled else { return }
+        if case .expanded = state {
+            dismiss()
+            return
+        }
+        let pid = captureClipboardTargetPIDOnOpen(existing: nil)
+        model.clipboard.beginSession(lockOn: ClipboardShelfController.shared.touchIDLockEnabled, targetPID: pid)
+        openedViaHotkey = true
+        leftAt = nil; graceWork?.cancel(); graceWork = nil
+        if model.tabCatalog.isEnabled(.home) {
+            reveal(destination: .home)
+        } else {
+            reveal(destination: nil)
+        }
+    }
+
+    // MARK: - Dynamic Notch Dashboard Cards, Edit Mode, Timer Detach, Profile & GitHub Persistence
+
+    private static let customAIAppsKey = "notch.dashboardCustomAIApps.v1"
+    private static let showAvatarKey = "notch.profile.showAvatarInNotch.v1"
+    private var floatingTimerPanel: NSPanel?
+    private var floatingTimerMoveObserver: NSObjectProtocol?
+
+    func loadDashboardState() {
+        let d = UserDefaults.standard
+        model.dashboardLayout = NotchDashboardLayoutState.decode(d.data(forKey: NotchDashboardLayoutState.storageKey))
+        model.dashboardProjects = NotchDashboardProject.decode(d.data(forKey: NotchDashboardProject.storageKey))
+        model.dashboardFavoriteApps = NotchDashboardFavoriteApp.decode(d.data(forKey: NotchDashboardFavoriteApp.storageKey))
+        model.dashboardCustomAIApps = NotchDashboardFavoriteApp.decode(d.data(forKey: Self.customAIAppsKey))
+        model.timerTheme = NotchTimerTheme.parse(d.string(forKey: NotchTimerTheme.storageKey))
+        model.musicCardAlignment = NotchMusicCardAlignment.parse(d.string(forKey: NotchMusicCardAlignment.storageKey))
+        model.showPausedMediaInPill = d.object(forKey: NotchMusicCardAlignment.showPausedInPillKey) as? Bool ?? true
+        model.showAvatarInNotch = d.object(forKey: Self.showAvatarKey) as? Bool ?? true
+        model.profileAvatarImage = loadSavedProfileAvatar()
+        let ghUser = (d.string(forKey: NotchGitHubRules.usernameStorageKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        model.githubUsername = ghUser
+        if !ghUser.isEmpty {
+            refreshGitHubActivity()
+        }
+    }
+
+    /// Unconditionally opens one of the 5 BuildNotch top-level shell tabs (`Home`, `Dev Tools`, `File Tray`,
+    /// `Clipboard`, `System`) or `AI Usage` / any Dashboard Card detail destination without being blocked by
+    /// legacy `tabCatalog` hiding.
+    func selectPrimaryShellTab(_ id: NotchDestinationID) {
+        if id != .home && model.isEditingDashboard {
+            model.isEditingDashboard = false
+        }
+        sectionsReturnDestination = nil
+        openResolvedDestination(id)
+    }
+
+    func addDashboardCustomAIApp(path: String, name: String) {
+        guard !path.isEmpty else { return }
+        var list = model.dashboardCustomAIApps
+        guard !list.contains(where: { $0.path == path }) else { return }
+        list.insert(NotchDashboardFavoriteApp(name: name, path: path), at: 0)
+        model.dashboardCustomAIApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: Self.customAIAppsKey)
+    }
+
+    func removeDashboardCustomAIApp(path: String) {
+        var list = model.dashboardCustomAIApps
+        list.removeAll { $0.path == path }
+        model.dashboardCustomAIApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: Self.customAIAppsKey)
+    }
+
+    // MARK: - Timer Themes, Config & Detached Floating Timer Window (BuildNotch Spec §1.1.2 & §3.1.C)
+
+    func setTimerTheme(_ theme: NotchTimerTheme) {
+        model.timerTheme = theme
+        UserDefaults.standard.set(theme.rawValue, forKey: NotchTimerTheme.storageKey)
+    }
+
+    func updatePomodoroConfig(
+        focusMinutes: Int,
+        shortBreakMinutes: Int,
+        longBreakMinutes: Int,
+        autoStartBreaks: Bool,
+        autoStartNextFocus: Bool
+    ) {
+        let now = Date()
+        let cfg = NotchPomodoro.Config(
+            focusMinutes: focusMinutes,
+            shortBreakMinutes: shortBreakMinutes,
+            longBreakMinutes: longBreakMinutes,
+            cyclesBeforeLongBreak: clockSuite.pomodoro.config.cyclesBeforeLongBreak,
+            autoStartBreaks: autoStartBreaks,
+            autoStartNextFocus: autoStartNextFocus
+        )
+        clockSuite.pomodoro = clockSuite.pomodoro.updating(config: cfg)
+        commitClockChange(at: now, forceRender: true)
+    }
+
+    func detachFocusTimer() {
+        guard !model.isTimerDetached else { return }
+        model.isTimerDetached = true
+        let screen = surfaceScreen ?? NSScreen.main ?? NSScreen.screens.first
+        let size = CGSize(width: 196, height: 210)
+        let origin: CGPoint = {
+            guard let f = screen?.visibleFrame else { return CGPoint(x: 420, y: 420) }
+            return CGPoint(x: f.midX + 180, y: f.maxY - size.height - 96)
+        }()
+
+        let floatPanel = NSPanel(
+            contentRect: CGRect(origin: origin, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        floatPanel.isOpaque = false
+        floatPanel.backgroundColor = .clear
+        floatPanel.hasShadow = true
+        floatPanel.level = .floating
+        floatPanel.isMovableByWindowBackground = true
+        floatPanel.hidesOnDeactivate = false
+        floatPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let root = DetachedFocusTimerHost(model: model) { [weak self] in
+            self?.redockFocusTimer()
+        }
+        floatPanel.contentView = NSHostingView(rootView: root)
+        floatPanel.orderFrontRegardless()
+        floatingTimerPanel = floatPanel
+
+        floatingTimerMoveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: floatPanel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkFloatingTimerRedockProximity()
+            }
+        }
+
+        // Collapse Notch to Pill (amber countdown shows automatically while Timer runs)
+        dismiss()
+        syncClockModel(at: Date())
+        render()
+    }
+
+    func redockFocusTimer() {
+        if let obs = floatingTimerMoveObserver {
+            NotificationCenter.default.removeObserver(obs)
+            floatingTimerMoveObserver = nil
+        }
+        floatingTimerPanel?.orderOut(nil)
+        floatingTimerPanel = nil
+        guard model.isTimerDetached else { return }
+        model.isTimerDetached = false
+        syncClockModel(at: Date())
+        render()
+    }
+
+    private func checkFloatingTimerRedockProximity() {
+        guard let floating = floatingTimerPanel,
+              let notchPanel = panel,
+              notchPanel.isVisible,
+              case .expanded = machine.state else { return }
+        // If user drags the floating Timer widget back inside the open Notch area, re-dock immediately.
+        let center = CGPoint(x: floating.frame.midX, y: floating.frame.midY)
+        if notchPanel.frame.insetBy(dx: 12, dy: 12).contains(center), NSEvent.pressedMouseButtons == 0 {
+            redockFocusTimer()
+        }
+    }
+
+    // MARK: - Music Settings (BuildNotch Spec §4.6)
+
+    func setMusicCardAlignment(_ alignment: NotchMusicCardAlignment) {
+        model.musicCardAlignment = alignment
+        UserDefaults.standard.set(alignment.rawValue, forKey: NotchMusicCardAlignment.storageKey)
+    }
+
+    func setShowPausedMediaInPill(_ show: Bool) {
+        model.showPausedMediaInPill = show
+        UserDefaults.standard.set(show, forKey: NotchMusicCardAlignment.showPausedInPillKey)
+        render()
+    }
+
+    // MARK: - Profile Avatar Settings (BuildNotch Spec §4.3)
+
+    private func profileAvatarURL() -> URL {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/XFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("profile-avatar.png")
+    }
+
+    private func loadSavedProfileAvatar() -> NSImage? {
+        let url = profileAvatarURL()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return NSImage(contentsOf: url)
+    }
+
+    func pickProfileAvatarViaPanel() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.image]
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        let wasPinned = model.isPinned
+        model.isPinned = true
+        let response = picker.runModal()
+        model.isPinned = wasPinned
+        guard response == .OK, let src = picker.url, let img = NSImage(contentsOf: src),
+              let tiff = img.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let dest = profileAvatarURL()
+        try? png.write(to: dest, options: .atomic)
+        model.profileAvatarImage = NSImage(data: png)
+    }
+
+    func clearProfileAvatar() {
+        try? FileManager.default.removeItem(at: profileAvatarURL())
+        model.profileAvatarImage = nil
+    }
+
+    func setShowAvatarInNotch(_ show: Bool) {
+        model.showAvatarInNotch = show
+        UserDefaults.standard.set(show, forKey: Self.showAvatarKey)
+    }
+
+    // MARK: - GitHub Activity Connector & Keychain Storage (BuildNotch Spec §3.1.G & §4.4)
+
+    var hasGitHubToken: Bool {
+        Self.readGitHubTokenFromKeychain() != nil
+    }
+
+    func connectGitHub(username: String, token: String?) {
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "@", with: "")
+        model.githubUsername = cleanUser
+        UserDefaults.standard.set(cleanUser, forKey: NotchGitHubRules.usernameStorageKey)
+        if let token {
+            let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedToken.isEmpty {
+                Self.saveGitHubTokenToKeychain(trimmedToken)
+            }
+        }
+        guard !cleanUser.isEmpty else {
+            model.githubSnapshot = nil
+            model.githubAvatarImage = nil
+            model.githubStatusMessage = nil
+            return
+        }
+        refreshGitHubActivity()
+    }
+
+    func disconnectGitHub() {
+        model.githubUsername = ""
+        model.githubSnapshot = nil
+        model.githubAvatarImage = nil
+        model.githubStatusMessage = nil
+        UserDefaults.standard.removeObject(forKey: NotchGitHubRules.usernameStorageKey)
+        Self.deleteGitHubTokenFromKeychain()
+    }
+
+    func refreshGitHubActivity() {
+        let username = model.githubUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !username.isEmpty else { return }
+        let token = Self.readGitHubTokenFromKeychain()
+        model.githubLoading = true
+        model.githubStatusMessage = L10n.t("Đang đọc GitHub…")
+
+        Task.detached(priority: .utility) {
+            let snap = await Self.fetchGitHubHeatmap(username: username, token: token)
+            var avatarImg: NSImage? = nil
+            if let urlStr = snap?.avatarURL, let url = URL(string: urlStr),
+               let (data, resp) = try? await URLSession.shared.data(from: url),
+               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                avatarImg = NSImage(data: data)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.model.githubLoading = false
+                if let snap {
+                    self.model.githubSnapshot = snap
+                    if let avatarImg { self.model.githubAvatarImage = avatarImg }
+                    self.model.githubStatusMessage = "\(L10n.t("Đã liên kết "))@\(snap.username)"
+                } else {
+                    self.model.githubStatusMessage = L10n.t("Không tải được dữ liệu GitHub — kiểm tra tên người dùng hoặc mạng.")
+                }
+            }
+        }
+    }
+
+    private nonisolated static func fetchGitHubHeatmap(username: String, token: String?) async -> NotchGitHubRules.Snapshot? {
+        let now = Date()
+        if let token, !token.isEmpty, let url = URL(string: "https://api.github.com/graphql") {
+            let query = """
+            query($login: String!) {
+              user(login: $login) {
+                avatarUrl(size: 96)
+                contributionsCollection {
+                  contributionCalendar {
+                    totalContributions
+                    weeks {
+                      contributionDays {
+                        date
+                        contributionCount
+                        contributionLevel
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """
+            let payload: [String: Any] = ["query": query, "variables": ["login": username]]
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 8
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("XFinder", forHTTPHeaderField: "User-Agent")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let parsed = NotchGitHubRules.parseGraphQLContributions(data, username: username, now: now) {
+                return parsed
+            }
+        }
+
+        guard let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://github.com/users/\(encoded)/contributions") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("XFinder", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let html = String(data: data, encoding: .utf8) else { return nil }
+        return NotchGitHubRules.parseContributionsHTML(html, username: username, now: now)
+    }
+
+    private nonisolated static func readGitHubTokenFromKeychain() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.xfinder.app.github",
+            kSecAttrAccount as String: "pat",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              let str = String(data: data, encoding: .utf8), !str.isEmpty else { return nil }
+        return str
+    }
+
+    private nonisolated static func saveGitHubTokenToKeychain(_ token: String) {
+        guard let data = token.data(using: .utf8) else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.xfinder.app.github",
+            kSecAttrAccount as String: "pat",
+        ]
+        let attrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+            var insert = query
+            insert.merge(attrs) { _, new in new }
+            SecItemAdd(insert as CFDictionary, nil)
+        }
+    }
+
+    private nonisolated static func deleteGitHubTokenFromKeychain() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.xfinder.app.github",
+            kSecAttrAccount as String: "pat",
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    private func saveDashboardLayout(_ state: NotchDashboardLayoutState) {
+        let clean = state.normalized()
+        model.dashboardLayout = clean
+        UserDefaults.standard.set(NotchDashboardLayoutState.encode(clean), forKey: NotchDashboardLayoutState.storageKey)
+    }
+
+    func toggleDashboardEditMode() {
+        model.isEditingDashboard.toggle()
+        if model.isEditingDashboard {
+            leftAt = nil; graceWork?.cancel(); graceWork = nil
+        }
+    }
+
+    func toggleDashboardCard(_ id: NotchDashboardCardID) {
+        saveDashboardLayout(model.dashboardLayout.toggling(id))
+    }
+
+    func moveDashboardCard(_ source: NotchDashboardCardID, to target: NotchDashboardCardID) {
+        let updated = model.dashboardLayout.moving(source, to: target)
+        guard updated != model.dashboardLayout else { return }
+        saveDashboardLayout(updated)
+    }
+
+    func moveDashboardCardVisible(_ id: NotchDashboardCardID, by delta: Int) {
+        let updated = model.dashboardLayout.movingVisible(id, by: delta)
+        guard updated != model.dashboardLayout else { return }
+        saveDashboardLayout(updated)
+    }
+
+    func applyDashboardPreset(_ preset: NotchDashboardPreset) {
+        saveDashboardLayout(model.dashboardLayout.applyingPreset(preset))
+    }
+
+    func resetDashboardLayout() {
+        saveDashboardLayout(.defaultState)
+    }
+
+    func nextDashboardQuote() {
+        model.dashboardQuoteIndex = NotchDashboardQuotes.nextIndex(after: model.dashboardQuoteIndex)
+    }
+
+    func addDashboardProjectViaPanel() {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.prompt = L10n.t("Thêm")
+        let wasPinned = model.isPinned
+        model.isPinned = true
+        let response = picker.runModal()
+        model.isPinned = wasPinned
+        guard response == .OK, let url = picker.url else { return }
+        let path = url.path
+        var list = model.dashboardProjects
+        guard !list.contains(where: { $0.path == path }) else { return }
+        list.append(NotchDashboardProject(name: url.lastPathComponent, path: path))
+        model.dashboardProjects = list
+        UserDefaults.standard.set(NotchDashboardProject.encode(list), forKey: NotchDashboardProject.storageKey)
+    }
+
+    func removeDashboardProject(_ id: UUID) {
+        var list = model.dashboardProjects
+        list.removeAll { $0.id == id }
+        model.dashboardProjects = list
+        UserDefaults.standard.set(NotchDashboardProject.encode(list), forKey: NotchDashboardProject.storageKey)
+    }
+
+    func openDashboardProject(_ project: NotchDashboardProject) {
+        dismiss()
+        NSWorkspace.shared.open(URL(fileURLWithPath: project.path))
+    }
+
+    func addDashboardFavoriteApp(path: String, name: String) {
+        guard !path.isEmpty else { return }
+        var list = model.dashboardFavoriteApps
+        guard !list.contains(where: { $0.path == path }) else { return }
+        list.append(NotchDashboardFavoriteApp(name: name, path: path))
+        model.dashboardFavoriteApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: NotchDashboardFavoriteApp.storageKey)
+    }
+
+    func removeDashboardFavoriteApp(path: String) {
+        var list = model.dashboardFavoriteApps
+        list.removeAll { $0.path == path }
+        model.dashboardFavoriteApps = list
+        UserDefaults.standard.set(NotchDashboardFavoriteApp.encode(list), forKey: NotchDashboardFavoriteApp.storageKey)
+    }
+
+    func selectPomodoroPhase(_ phase: NotchPomodoro.Phase) {
+        let now = Date()
+        clockSuite.selectedMode = .pomodoro
+        clockSuite.pomodoro = clockSuite.pomodoro.selecting(phase: phase)
+        commitClockChange(at: now, forceRender: true)
+    }
+
+    func beginRecordingToggleHotkey() {
+        guard !isRecordingToggleHotkey else { return }
+        isRecordingToggleHotkey = true
+        unregisterToggleHotkey()
+        toggleRecordMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 { // Esc — cancel
+                Task { @MainActor in self.cancelRecordingToggleHotkey() }
+                return nil
+            }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard !mods.intersection([.command, .option, .control]).isEmpty else { return event }
+            let code = Int(event.keyCode)
+            let modsRaw = Int(mods.rawValue)
+            let chars = event.charactersIgnoringModifiers ?? ""
+            Task { @MainActor in
+                self.finishRecordingToggleHotkey(keyCode: code, modifiersRaw: modsRaw, characters: chars)
+            }
+            return nil
+        }
+    }
+
+    func cancelRecordingToggleHotkey() {
+        releaseToggleRecordMonitor()
+        isRecordingToggleHotkey = false
+        syncToggleHotkey()
+    }
+
+    private func finishRecordingToggleHotkey(keyCode: Int, modifiersRaw: Int, characters: String) {
+        let d = UserDefaults.standard
+        d.set(keyCode, forKey: "notch.toggleHotkeyCode")
+        d.set(modifiersRaw, forKey: "notch.toggleHotkeyModifiers")
+        let label = Self.formatHotkeyLabel(keyCode: keyCode, modifiersRaw: modifiersRaw, characters: characters)
+        d.set(label, forKey: "notch.toggleHotkeyLabel")
+        toggleHotkeyLabel = label
+        releaseToggleRecordMonitor()
+        isRecordingToggleHotkey = false
+        syncToggleHotkey()
+    }
+
+    private func releaseToggleRecordMonitor() {
+        if let m = toggleRecordMonitor { NSEvent.removeMonitor(m) }
+        toggleRecordMonitor = nil
+    }
+
+    nonisolated private static func formatHotkeyLabel(keyCode: Int, modifiersRaw: Int, characters: String) -> String {
+        var s = ""
+        if modifiersRaw & Int(NSEvent.ModifierFlags.control.rawValue) != 0 { s += "⌃" }
+        if modifiersRaw & Int(NSEvent.ModifierFlags.option.rawValue) != 0 { s += "⌥" }
+        if modifiersRaw & Int(NSEvent.ModifierFlags.shift.rawValue) != 0 { s += "⇧" }
+        if modifiersRaw & Int(NSEvent.ModifierFlags.command.rawValue) != 0 { s += "⌘" }
+        if keyCode == 49 { return s + "Space" }
+        let named = ShortcutCatalog.Chord.keyName(for: UInt16(clamping: keyCode))
+        if !named.hasPrefix("Key ") { return s + named }
+        let upper = characters.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return s + (upper.isEmpty ? "#\(keyCode)" : upper)
     }
 
     func setUtilityEditing(_ editing: Bool) {
@@ -675,6 +1464,7 @@ final class NotchSurfaceController {
             model.weatherViewModel = nil
             model.weatherAvailable = false
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
             syncWeatherLifecycle()
@@ -706,11 +1496,11 @@ final class NotchSurfaceController {
     }
 
     func reloadStocksProvider() {
-        // Stocks Basic on Massive is the only selectable source. Old Twelve Data
-        // preferences are ignored so a stale setting cannot silently use a paid API.
         UserDefaults.standard.set(StocksAPIKey.Source.massive.rawValue,
                                   forKey: StocksAPIKey.Source.preferenceKey)
-        configureStocks(provider: StocksAPIKey.read(for: .massive).map { MassiveStocksProvider(apiKey: $0) })
+        let provider: StocksProvider = StocksAPIKey.read(for: .massive)
+            .map { MassiveStocksProvider(apiKey: $0) } ?? YahooFinanceStocksProvider()
+        configureStocks(provider: provider)
     }
 
     /// Registers a source without requesting quotes until Stocks is opened.
@@ -731,6 +1521,7 @@ final class NotchSurfaceController {
             model.stocksViewModel = nil
             model.stocksAvailable = false
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
             syncExtraModulesLifecycle()
@@ -792,6 +1583,7 @@ final class NotchSurfaceController {
             model.revenueViewModel = nil
             model.revenueAvailable = false
             model.destinationAvailability = destinationAvailability
+            refreshPinnedTools()
             reconcileActiveDestinationIfNeeded()
             render()
             syncExtraModulesLifecycle()
@@ -807,8 +1599,7 @@ final class NotchSurfaceController {
         )
         let vm = RevenueViewModel(coordinator: coordinator, clock: clock)
         vm.onOpenSettingsRequested = { [weak self] in
-            self?.dismiss()
-            AppState.shared.navigate(to: .revenue)
+            self?.openUnifiedSettings(destination: .revenue)
         }
         revenueCoordinator = coordinator
         revenueViewModel = vm
@@ -989,8 +1780,7 @@ final class NotchSurfaceController {
         }
         let viewModel = WebsiteAnalyticsViewModel.makeDefault()
         viewModel.onOpenSettingsRequested = { [weak self] in
-            self?.dismiss()
-            AppState.shared.navigate(to: .websiteAnalytics)
+            self?.openUnifiedSettings(destination: .websiteAnalytics)
         }
         websiteAnalyticsViewModel = viewModel
         model.websiteAnalyticsViewModel = viewModel
@@ -1015,18 +1805,142 @@ final class NotchSurfaceController {
         return vm
     }
 
+    @discardableResult
+    private func ensureEmojiModel() -> NotchEmojiModel {
+        if let existing = model.emoji { return existing }
+        let created = NotchEmojiModel()
+        model.emoji = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureLinksModel() -> NotchLinksModel {
+        if let existing = model.links { return existing }
+        let created = NotchLinksModel()
+        model.links = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureImageConvertModel() -> NotchImageConvertModel {
+        if let existing = model.imageConvert { return existing }
+        let created = NotchImageConvertModel()
+        model.imageConvert = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureTodosModel() -> NotchTodosModel {
+        if let existing = model.todos { return existing }
+        let created = NotchTodosModel()
+        created.onRequestPanelKey = { [weak self] in self?.ensurePanelKeyForKeyboard() }
+        model.todos = created
+        return created
+    }
+
+    @discardableResult
+    private func ensureShortcutsStore() -> AppleShortcutsStore {
+        if let existing = model.shortcuts { return existing }
+        let created = AppleShortcutsStore(runner: AppleShortcutsProcessRunner())
+        model.shortcuts = created
+        return created
+    }
+
+    /// Drops on-demand models for tabs explicitly disabled in Settings so disabled extensions hold zero RAM.
+    private func releaseDisabledTabModels(catalog: NotchTabCatalogState) {
+        if !catalog.isEnabled(.emoji) { model.emoji = nil }
+        if !catalog.isEnabled(.links) { model.links = nil }
+        if !catalog.isEnabled(.todos) {
+            model.todos?.endTransientState()
+            model.todos = nil
+        }
+        if !catalog.isEnabled(.shortcuts) {
+            model.shortcuts?.onCloseOrTabSwitch()
+            model.shortcuts = nil
+        }
+        if !catalog.isEnabled(.imageConvert),
+           model.imageConvert?.state.isRunning != true,
+           model.imageConvert?.isPickingFiles != true {
+            model.imageConvert?.handleSurfaceClosed()
+            model.imageConvert = nil
+        }
+        if !catalog.isEnabled(.reminders), !wasRemindersOpen {
+            remindersViewModel?.close()
+            remindersViewModel = nil
+            model.remindersViewModel = nil
+        }
+        if !catalog.isEnabled(.websiteAnalytics), !wasWebsiteAnalyticsOpen {
+            websiteAnalyticsViewModel?.close()
+            websiteAnalyticsViewModel = nil
+            model.websiteAnalyticsViewModel = nil
+        }
+    }
+
+    /// Trims idle on-demand extension models under macOS memory pressure without touching active or running tabs.
+    func relieveInactiveModules(_ plan: PressureRules.Plan) {
+        let activeExtra = machine.state.isOpen ? machine.activeExtra : nil
+        if activeExtra != .emoji { model.emoji = nil }
+        if activeExtra != .links { model.links = nil }
+        if activeExtra != .shortcuts {
+            model.shortcuts?.onCloseOrTabSwitch()
+            model.shortcuts = nil
+        }
+        if activeExtra != .todos, model.todos?.isComposing != true {
+            model.todos?.endTransientState()
+            model.todos = nil
+        }
+        if activeExtra != .imageConvert,
+           model.imageConvert?.state.isRunning != true,
+           model.imageConvert?.isPickingFiles != true {
+            model.imageConvert?.handleSurfaceClosed()
+            model.imageConvert = nil
+        }
+        if activeExtra != .reminders, !wasRemindersOpen {
+            remindersViewModel?.close()
+            remindersViewModel = nil
+            model.remindersViewModel = nil
+        }
+        if activeExtra != .websiteAnalytics, !wasWebsiteAnalyticsOpen {
+            websiteAnalyticsViewModel?.close()
+            websiteAnalyticsViewModel = nil
+            model.websiteAnalyticsViewModel = nil
+        }
+    }
+
     func toggleSectionsGallery() {
         if machine.activeExtra == .sections {
-            dispatch(.closeExtra)
-            reconcileActiveDestinationIfNeeded()
+            returnFromSectionsGallery()
         } else {
-            dispatch(.openExtra(.sections))
+            openSectionsGallery()
+        }
+    }
+
+    private func openSectionsGallery() {
+        if machine.activeExtra != .sections {
+            sectionsReturnDestination = machine.showingAllHiddenRecovery ? nil : activeDestinationID()
+        }
+        dispatch(.openExtra(.sections))
+        ensurePanelKeyForKeyboard()
+    }
+
+    func returnFromSectionsGallery() {
+        guard machine.activeExtra == .sections else { return }
+        let available = destinationAvailability
+        let previous = sectionsReturnDestination
+        sectionsReturnDestination = nil
+        let destination = previous.flatMap {
+            model.tabCatalog.fallbackDestination(from: $0, availability: available)
+        } ?? model.tabCatalog.visibleDestinations(availability: available).first
+        if let destination {
+            openResolvedDestination(destination)
+        } else {
+            dispatch(.openAllHiddenRecovery)
         }
     }
 
     func openExtraModule(_ extra: NotchExtraModule) {
         if extra == .sections {
-            dispatch(.openExtra(.sections))
+            openSectionsGallery()
             return
         }
         guard let id = NotchDestinationID(extra: extra),
@@ -1036,6 +1950,7 @@ final class NotchSurfaceController {
 
     func closeExtraModule() {
         if machine.activeExtra == .settings { returnFromInlineNotchSettings(); return }
+        if machine.activeExtra == .sections { returnFromSectionsGallery(); return }
         guard machine.activeExtra != nil else { return }
         dispatch(.closeExtra)
         reconcileActiveDestinationIfNeeded()
@@ -1048,6 +1963,7 @@ final class NotchSurfaceController {
 
     func selectDestination(_ id: NotchDestinationID) {
         guard model.tabCatalog.isOpenable(id, availability: destinationAvailability) else { return }
+        sectionsReturnDestination = nil
         openResolvedDestination(id)
     }
 
@@ -1061,16 +1977,6 @@ final class NotchSurfaceController {
                       self.model.extraModule == .sections, self.machine.state.isOpen else { return e }
                 if e.keyCode == 53 { // Esc
                     self.closeExtraModule()
-                    return nil
-                }
-                let mods = e.modifierFlags.intersection([.command, .control, .option])
-                if mods.isEmpty, let chars = e.charactersIgnoringModifiers,
-                   let dest = NotchGalleryRules.destination(
-                       forKeyCharacter: chars,
-                       catalog: self.model.tabCatalog,
-                       availability: self.destinationAvailability
-                   ) {
-                    self.selectGalleryDestination(dest)
                     return nil
                 }
                 return e
@@ -1275,23 +2181,23 @@ final class NotchSurfaceController {
                     self.stocksViewModel?.closeSearch()
                     return nil
                 }
-                if self.model.extraModule == .emoji {
+                if self.model.extraModule == .emoji, let emoji = self.model.emoji {
                     if e.keyCode == 53 {
-                        if self.model.emoji.query.isEmpty {
+                        if emoji.query.isEmpty {
                             self.closeExtraModule()
                         } else {
-                            self.model.emoji.clearSearch()
+                            emoji.clearSearch()
                         }
                         return nil
                     }
                     if e.charactersIgnoringModifiers == "f", e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-                        self.model.emoji.focusSearchRequest += 1
+                        emoji.focusSearchRequest += 1
                         return nil
                     }
                 }
-                if self.model.extraModule == .todos, e.window === self.panel,
+                if self.model.extraModule == .todos, let todos = self.model.todos, e.window === self.panel,
                    e.modifierFlags.intersection([.option, .control]).isEmpty {
-                    let outcome = self.model.todos.handleKeyEvent(NotchTodoKeyEvent(
+                    let outcome = todos.handleKeyEvent(NotchTodoKeyEvent(
                         keyCode: e.keyCode,
                         command: e.modifierFlags.contains(.command),
                         shift: e.modifierFlags.contains(.shift)
@@ -1304,17 +2210,17 @@ final class NotchSurfaceController {
                         return nil
                     }
                 }
-                if self.model.extraModule == .links {
+                if self.model.extraModule == .links, let links = self.model.links {
                     if e.keyCode == 53 {
-                        if self.model.links.query.isEmpty {
+                        if links.query.isEmpty {
                             self.closeExtraModule()
                         } else {
-                            self.model.links.clearSearch()
+                            links.clearSearch()
                         }
                         return nil
                     }
                     if e.charactersIgnoringModifiers == "f", e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-                        self.model.links.focusSearchRequest += 1
+                        links.focusSearchRequest += 1
                         return nil
                     }
                 }
@@ -1328,6 +2234,27 @@ final class NotchSurfaceController {
                 }
                 // Never intercept keystrokes while a text editor / field editor has focus.
                 if self.panel?.firstResponder is NSTextView { return e }
+                // Keyboard approval on Agents page: Return = Allow, ⌘Return = Always in session (non-high-risk).
+                if e.keyCode == 36, !e.isARepeat,
+                   self.machine.state == .expanded(.agents),
+                   self.model.extraModule == nil,
+                   self.model.agentReplyTarget == nil,
+                   !self.model.newWindowlessOpen,
+                   self.model.crewBoard == nil {
+                    let cleanMods = e.modifierFlags.intersection([.command, .shift, .option, .control])
+                    if cleanMods.isEmpty || cleanMods == .command,
+                       let target = self.model.agents.first(where: {
+                           if case .waitingForPermission = $0.status { return true }
+                           return false
+                       }),
+                       case .waitingForPermission(let p) = target.status {
+                        let always = (cleanMods == .command)
+                            && target.agent.usesHookScript
+                            && AgentRisk.assess(toolName: p.toolName, summary: p.summary)?.level != .high
+                        self.answerAgent(p, of: target, allow: true, alwaysInSession: always)
+                        return nil
+                    }
+                }
                 return self.handleHubKey(e) ? nil : e
             }
         } else if let m = hubKeyMonitor {
@@ -1417,12 +2344,32 @@ final class NotchSurfaceController {
     // MARK: Detection
 
     private func handle(_ type: NSEvent.EventType) {
+        if (type == .leftMouseDown || type == .rightMouseDown), openedViaHotkey, state.isOpen {
+            if model.isPinned || hasActiveModalOrSheet { return }
+            let point = NSEvent.mouseLocation
+            let insideSurface = (panel?.isVisible ?? false) && drawnFrame.insetBy(dx: -12, dy: -12).contains(point)
+            let insideDetail = (detailPanel?.isVisible ?? false) && (detailPanel?.frame.contains(point) ?? false)
+            let insidePopup = NSApp.windows.contains {
+                $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue && $0.frame.contains(point)
+            }
+            if !insideSurface && !insideDetail && !insidePopup {
+                dismiss()
+                return
+            }
+        }
         switch type {
         case .leftMouseDown:
-            dragSession.pressBegan(changeCount: NSPasteboard(name: .drag).changeCount)
+            let currentCount = NSPasteboard(name: .drag).changeCount
+            // Use the last idle count when a fast Finder drag already bumped changeCount before mouseDown arrived.
+            let baseline = currentCount == lastIdleDragChangeCount ? currentCount : lastIdleDragChangeCount
+            dragSession.pressBegan(changeCount: baseline)
             samples.removeAll()
         case .leftMouseUp:
+            lastIdleDragChangeCount = NSPasteboard(name: .drag).changeCount
+            hideDragSensor()
             samples.removeAll()
+        case .rightMouseDown:
+            return
         default:
             break
         }
@@ -1441,12 +2388,29 @@ final class NotchSurfaceController {
             // Never collapse mid-drag — the drag may come back; the leave clock restarts after the release.
             leftAt = nil; graceWork?.cancel(); graceWork = nil
             zoneEnteredAt = nil; dwellWork?.cancel(); dwellWork = nil
-            guard NSEvent.pressedMouseButtons & 1 == 1, !isDragOutActive else { return }
-            guard model.extraModule != .imageConvert else { return }
+            guard NSEvent.pressedMouseButtons & 1 == 1, !isDragOutActive else {
+                hideDragSensor()
+                return
+            }
+            guard model.extraModule != .imageConvert else {
+                hideDragSensor()
+                return
+            }
             // Neither drag trigger on ⇒ nothing to decide, so never touch the drag pasteboard (a
             // pasteboard-server round trip) on the user's window and text drags.
             let s = settings
-            guard s.dragIntoNotchOpens || s.shakeOpens else { return }
+            guard s.dragIntoNotchOpens || s.shakeOpens else {
+                hideDragSensor()
+                return
+            }
+            // Arm the transparent NSDraggingDestination sensor at the Notch while collapsed so
+            // Finder Desktop icon drags (which only publish file URLs upon hitting a real drop target)
+            // trigger `draggingEntered(_:)` and immediately open the Drop Tray.
+            if s.dragIntoNotchOpens, !state.isOpen, pointerScreenCanOpenSurface(screen) {
+                armDragSensor(on: screen, notch: notch)
+            } else {
+                hideDragSensor()
+            }
             let pb = NSPasteboard(name: .drag)
             guard dragSession.carriesFiles(now: now, changeCount: { pb.changeCount },
                                            types: { (pb.types ?? []).map(\.rawValue) }) else { return }
@@ -1455,14 +2419,23 @@ final class NotchSurfaceController {
             let cutoff = now.addingTimeInterval(-0.6)          // keep ~0.6 s of movement for the shake
             samples.removeAll { $0.time < cutoff }
             if NotchSurfaceLayout.dragZone(notch: notch, screen: screen.frame).contains(point) {
+                hideDragSensor()
                 if !state.isOpen { surfaceScreen = resolveSurfaceScreen(pointerScreen: screen, busy: false) ?? screen }
                 dispatch(.fileDragInZone)
             } else if detectShake() {        // the machine ignores a shake while already expanded
+                hideDragSensor()
                 samples.removeAll()
                 shakePoint = point
                 if !state.isOpen { surfaceScreen = resolveSurfaceScreen(pointerScreen: screen, busy: false) ?? screen }
                 dispatch(.shake)
             }
+            return
+        }
+        hideDragSensor()
+
+        if !state.isOpen, !onSurface, zoneEnteredAt == nil,
+           !NotchSurfaceLayout.mayHitCollapsedHover(point: point, screen: screen.frame, notch: notch) {
+            pointerOnAgentEdge = false
             return
         }
 
@@ -1471,11 +2444,13 @@ final class NotchSurfaceController {
                                                 nowPlayingActive: wingProj.nowPlayingActive,
                                                 timerActive: wingProj.timerActive, agentActive: wingProj.agentActive,
                                                 agentBusy: wingProj.agentBusy, agentCount: wingProj.agentCount,
+                                                agentKindCount: wingProj.agentKindCount,
                                                 visible: screen.visibleFrame,
-                                                pillShown: pillOnPlainScreens && badgeShown && machine.state == .collapsed)
+                                                pillShown: pillOnPlainScreens && wingProj.isVisible && machine.state == .collapsed)
         let wings = NotchSurfaceLayout.wingItems(itemCount: wingProj.itemCount, timerActive: wingProj.timerActive,
                                                  nowPlayingActive: wingProj.nowPlayingActive, agentActive: wingProj.agentActive,
-                                                 agentBusy: wingProj.agentBusy, agentCount: wingProj.agentCount)
+                                                 agentBusy: wingProj.agentBusy, agentCount: wingProj.agentCount,
+                                                 agentKindCount: wingProj.agentKindCount)
         pointerOnAgentEdge = NotchSurfaceLayout.agentEdgeRect(notch: notch, left: wings.left, right: wings.right)?.contains(point) ?? false
         if zone.contains(point), pointerScreenCanOpenSurface(screen) {
             leftAt = nil; graceWork?.cancel(); graceWork = nil
@@ -1587,8 +2562,19 @@ final class NotchSurfaceController {
     // MARK: Machine → screen
 
     private func dispatch(_ event: NotchSurfaceMachine.Event) {
-        if case .openExtra(.websiteAnalytics) = event {
-            _ = ensureWebsiteAnalyticsViewModel()
+        if case .openExtra(let extra) = event {
+            switch extra {
+            case .home:
+                if model.dashboardLayout.enabled.contains(.todos) { _ = ensureTodosModel() }
+                AppLauncher.shared.warmUpInBackground()
+            case .websiteAnalytics: _ = ensureWebsiteAnalyticsViewModel()
+            case .emoji: _ = ensureEmojiModel()
+            case .links: _ = ensureLinksModel()
+            case .imageConvert: _ = ensureImageConvertModel()
+            case .todos: _ = ensureTodosModel()
+            case .shortcuts: _ = ensureShortcutsStore()
+            default: break
+            }
         }
         let openStart = !loggedFirstIslandOpen ? ContinuousClock.now : nil
         let before = machine
@@ -1599,6 +2585,9 @@ final class NotchSurfaceController {
         if before.activeExtra == .settings, machine.activeExtra != .settings {
             notchSettingsReturnDestination = nil
         }
+        if before.activeExtra == .home, machine.activeExtra != .home {
+            model.isEditingDashboard = false
+        }
         if before.activeExtra == .message, machine.activeExtra != .message {
             NotchMessageModel.shared.isInputFocused = false
         }
@@ -1606,19 +2595,35 @@ final class NotchSurfaceController {
             NotchLocalChatModel.shared.handleTabDisabled()
         }
         if before.activeExtra == .todos, machine.activeExtra != .todos {
-            model.todos.endTransientState()
+            model.todos?.endTransientState()
         }
         if before.activeExtra == .shortcuts, machine.activeExtra != .shortcuts {
-            model.shortcuts.onCloseOrTabSwitch()
+            model.shortcuts?.onCloseOrTabSwitch()
         }
         if before.activeExtra == .imageConvert, machine.activeExtra != .imageConvert {
-            model.imageConvert.handleSurfaceClosed()
+            model.imageConvert?.handleSurfaceClosed()
         }
         model.showingAllHiddenRecovery = machine.showingAllHiddenRecovery
-        if case .expanded = machine.state {
+        let wasExpanded: Bool = { if case .expanded = before.state { return true }; return false }()
+        let isExpanded: Bool = { if case .expanded = machine.state { return true }; return false }()
+        if !wasExpanded && isExpanded {
+            model.clipboard.targetPID = captureClipboardTargetPIDOnOpen(existing: model.clipboard.targetPID)
+        }
+        if isExpanded {
         } else {
             model.traySelection.clear()
             model.isPinned = false
+            model.isEditingDashboard = false
+            openedViaHotkey = false
+            if wasExpanded {
+                model.clipboard.targetPID = nil
+                // When collapsing while Dynamic Island wings keep the panel visible, ordering out first
+                // forces WindowServer to return keyWindow to the user's underlying app before `render()`
+                // re-shows the collapsed wing passively via `orderFrontRegardless()`.
+                if panel?.isKeyWindow == true {
+                    panel?.orderOut(nil)
+                }
+            }
         }
         if case .itemsChanged = event {
             model.traySelection.prune(validIDs: Set(DropTrayStore.shared.items.map(\.id)))
@@ -1746,16 +2751,14 @@ final class NotchSurfaceController {
         model.openCodeMissing = OpenCodeMonitor.shared.state == .binaryMissing
     }
 
-    func answerAgent(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool) {
-        AgentSessionMonitor.shared.answer(p, of: session, allow: allow)
+    func answerAgent(_ p: AgentSession.PendingPermission, of session: AgentSession, allow: Bool, alwaysInSession: Bool = false) {
+        AgentSessionMonitor.shared.answer(p, of: session, allow: allow, alwaysInSession: alwaysInSession)
     }
 
     /// P2: the AI usage tool's "set up %" link — the statusLine install lives on the Agent AI settings page (P3)
     /// (installing edits ~/.claude/settings.json, so it is a deliberate button there, never a switch on the notch).
     func openAgentSettings() {
-        dismiss()
-        AppState.shared.navigate(to: .aiAgents)
-        AppState.shared.bringMainWindowFront()
+        openUnifiedSettings(destination: .aiAgents)
     }
 
     func openAgentTerminal(_ session: AgentSession) {
@@ -2017,19 +3020,49 @@ final class NotchSurfaceController {
     // MARK: - Clipboard page (B5; D0: the ⌘⇧V shelf lives here)
 
     private var clipboardKeyMonitor: Any?
+    private var isPastingFromNotch = false
     private let quickLook = ClipboardQLController()
+
+    private var hasRegularOwnWindowVisible: Bool {
+        NSApp.isActive && NSApp.windows.contains { $0.isVisible && !($0 is NSPanel) }
+    }
+
+    private func captureClipboardTargetPIDOnOpen(existing: pid_t?) -> pid_t? {
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return NotchClipboardRules.capturedTargetPIDOnOpen(
+            existingSessionPID: existing,
+            frontmostPID: frontPID,
+            lastExternalPID: ClipboardManager.shared.lastExternalPID,
+            ownPID: mine,
+            hasKeyRegularOwnWindow: hasRegularOwnWindowVisible
+        )
+    }
+
+    private func currentClipboardPasteTarget() -> NotchClipboardRules.PasteTarget {
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return NotchClipboardRules.resolvePasteTarget(
+            sessionTargetPID: model.clipboard.targetPID,
+            frontmostPID: frontPID,
+            lastExternalPID: ClipboardManager.shared.lastExternalPID,
+            ownPID: mine,
+            hasKeyRegularOwnWindow: hasRegularOwnWindowVisible
+        )
+    }
 
     /// The surface's master switch, for the ⌘⇧V router in `ClipboardShelfController`.
     var isEnabled: Bool { enabled }
 
     /// ⌘⇧V, routed here while `clipboard.hotkeySurface` is "notch": toggles the clipboard page. The app
     /// to paste back into is captured NOW, before anything appears (the shelf's `targetPID` rule);
-    /// pressing the hotkey from inside XFinder falls back to the last external app.
+    /// pressing the hotkey from inside XFinder falls back to the last external app (or XFinder's own regular window).
     func toggleClipboardFromHotkey() {
         if case .expanded(.clipboard) = state { dismiss(); return }
-        let front = NSWorkspace.shared.frontmostApplication
-        let pid = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? ClipboardManager.shared.lastExternalPID : front?.processIdentifier
+        let pid = captureClipboardTargetPIDOnOpen(existing: nil)
         model.clipboard.beginSession(lockOn: ClipboardShelfController.shared.touchIDLockEnabled, targetPID: pid)
+        openedViaHotkey = true
+        leftAt = nil; graceWork?.cancel(); graceWork = nil
         reveal(page: .clipboard)
     }
 
@@ -2101,22 +3134,24 @@ final class NotchSurfaceController {
     /// D4: a locked clip cannot be pasted, previewed, spoken or edited from the notch — it opens the
     /// Library at its board instead (the only place that can prompt Touch ID and show it).
     func openLibraryForLocked(_ record: ClipboardRecord) {
-        dismiss()
-        AppState.shared.navigate(to: .clipboard)
-        AppState.shared.bringMainWindowFront()
         if let boardID = record.lockedBoardID {
             ClipboardLibraryStore.shared.query.scope = .board(boardID)
         }
+        openUnifiedSettings(destination: .clipboard)
     }
 
     func pasteFromClipboardPage(_ record: ClipboardRecord, plainText: Bool = false) {
         guard !record.isLocked else { openLibraryForLocked(record); return }
-        let pid = model.clipboard.targetPID ?? ClipboardManager.shared.lastExternalPID
+        let target = currentClipboardPasteTarget()
         ClipboardManager.shared.incrementUsage(record.id)
-        if ClipboardShelfController.shared.autoPasteAfterSelection, WindowManager.isTrusted {
+        if ClipboardShelfController.shared.autoPasteAfterSelection, WindowManager.isTrusted, target != .none {
+            isPastingFromNotch = true
             dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                ClipboardPasteEngine.paste(record: record, to: pid, plainText: plainText)
+            panel?.orderOut(nil)
+            _ = ClipboardPasteEngine.paste(record: record, toTarget: target, plainText: plainText) { [weak self] in
+                guard let self else { return }
+                self.isPastingFromNotch = false
+                self.render()
             }
         } else {
             ClipboardPasteEngine.writeToPasteboard(record: record, plainText: plainText)
@@ -2125,7 +3160,26 @@ final class NotchSurfaceController {
         }
     }
 
-    func pasteNextFromStack() { ClipboardManager.shared.pasteNextManually() }
+    func pasteNextFromStack() {
+        guard ClipboardManager.shared.pasteStack.active,
+              let next = ClipboardManager.shared.pasteStack.popNext() else { return }
+        let target = currentClipboardPasteTarget()
+        ClipboardManager.shared.incrementUsage(next.id)
+        if WindowManager.isTrusted, target != .none {
+            isPastingFromNotch = true
+            dismiss()
+            panel?.orderOut(nil)
+            _ = ClipboardPasteEngine.paste(record: next, toTarget: target) { [weak self] in
+                guard let self else { return }
+                self.isPastingFromNotch = false
+                self.render()
+            }
+        } else {
+            ClipboardPasteEngine.writeToPasteboard(record: next)
+            ClipboardSounds.playCopy()
+            model.clipboard.notice = "Đã sao chép — dán bằng ⌘V."
+        }
+    }
 
     /// Space: the system Quick Look panel for clips that have a file (images, files, long text payloads).
     /// A short text clip has nothing to preview and says so, instead of a silent key press.
@@ -2177,16 +3231,12 @@ final class NotchSurfaceController {
     /// "Tạo bảng ghim mới": boards are made on the Cài đặt Clipboard page (one place, not an overlay
     /// inside a 440 pt hub); the hub closes so the window is not behind it.
     func openClipboardSettings() {
-        dismiss()
-        AppState.shared.navigate(to: .settingsClipboard)
-        AppState.shared.bringMainWindowFront()
+        openUnifiedSettings(destination: .settingsClipboard)
     }
 
     /// P1: the chip row's Library button — every clip, beyond the capped history the deck draws from (D3).
     func openLibrary() {
-        dismiss()
-        AppState.shared.navigate(to: .clipboard)
-        AppState.shared.bringMainWindowFront()
+        openUnifiedSettings(destination: .clipboard)
     }
 
     // MARK: - D1: speak, edit
@@ -2394,7 +3444,7 @@ final class NotchSurfaceController {
     /// window passes clicks through (measured with `NSWindow.windowNumber(at:)` before this shipped).
     private func render() {
         guard let panel else { return }
-        guard enabled, !isSystemSleeping else { hideSurface(panel); return }
+        guard enabled, !isSystemSleeping, !isPastingFromNotch else { hideSurface(panel); return }
         guard let screen = resolveSurfaceScreen(busy: surfaceIsBusy) else {
             hideSurface(panel)
             return
@@ -2410,26 +3460,38 @@ final class NotchSurfaceController {
 
         let settingsPresented = machine.activeExtra == .settings
         let scale = Self.displayID(for: screen).map { displayScale(for: $0) } ?? .regular
-        let metrics = NotchSurfaceLayout.Metrics.standard.resized(scale)
+        var metrics = NotchSurfaceLayout.Metrics.standard.resized(scale)
+        let topClearance: CGFloat = (notch.height > 0) ? max(notch.height, metrics.bandHeight) : metrics.plainHeaderHeight
+        metrics.settingsBodyHeight = NotchSurfaceLayout.clampedSettingsBodyHeight(
+            screenHeight: screen.frame.height,
+            visibleHeight: screen.visibleFrame.height,
+            topClearance: topClearance,
+            metrics: metrics
+        )
+        metrics.settingsWidth = min(metrics.settingsWidth, max(metrics.wideWidth, screen.frame.width - 2 * metrics.topFillet - 24))
         model.displayScale = scale
+        model.settingsBodyHeight = metrics.settingsBodyHeight
+        model.settingsWidth = metrics.settingsWidth
+        syncPanelLevelForModals()
         let layoutState: NotchSurfaceMachine.State = {
             if case .expanded = machine.state, model.extraModule != nil {
                 return model.preferNarrowExtraModule && !settingsPresented ? .expanded(.nowPlaying) : .expanded(.aiUsage)
             }
             return machine.state
         }()
-        let wingProj = collapsedProjection
         let useCollapsedProjection = (machine.state == .collapsed)
+        let wingProj: NotchCollapsedSignal.WingProjection? = useCollapsedProjection ? collapsedProjection : nil
         guard let target = NotchSurfaceLayout.frame(for: layoutState, anchor: machine.anchor,
-                                                    itemCount: useCollapsedProjection ? wingProj.itemCount : machine.itemCount,
+                                                    itemCount: wingProj?.itemCount ?? machine.itemCount,
                                                     notch: notch,
                                                     screen: screen.frame, visible: screen.visibleFrame,
                                                     pointer: shakePoint,
-                                                    timerActive: useCollapsedProjection ? wingProj.timerActive : clockSuite.hasAnyActiveClock,
-                                                    nowPlayingActive: useCollapsedProjection ? wingProj.nowPlayingActive : NowPlayingMonitor.shared.hasTrack,
-                                                    agentActive: useCollapsedProjection ? wingProj.agentActive : model.agentActive,
-                                                    agentBusy: useCollapsedProjection ? wingProj.agentBusy : model.agentBusy,
-                                                    agentCount: useCollapsedProjection ? wingProj.agentCount : model.agentCount,
+                                                    timerActive: wingProj?.timerActive ?? clockSuite.hasAnyActiveClock,
+                                                    nowPlayingActive: wingProj?.nowPlayingActive ?? NowPlayingMonitor.shared.hasTrack,
+                                                    agentActive: wingProj?.agentActive ?? model.agentActive,
+                                                    agentBusy: wingProj?.agentBusy ?? model.agentBusy,
+                                                    agentCount: wingProj?.agentCount ?? model.agentCount,
+                                                    agentKindCount: wingProj?.agentKindCount ?? model.agentKindCount,
                                                     pillOnPlainScreens: pillOnPlainScreens,
                                                     compactActivity: model.activity?.kind.isKeyFeedback == true,
                                                     settingsPresented: settingsPresented, metrics: metrics) else {
@@ -2674,6 +3736,15 @@ final class NotchSurfaceController {
             acknowledgeHydration()
         case .hydrateSnooze(let minutes):
             snoozeHydration(minutes: minutes)
+        case .revealFile(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .stopDeviceRing:
+            DeviceHubController.shared.stopLocalRing(reason: 1)
+        case .copyOTP(let code):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(code, forType: .string)
+        case .mutePhoneCall(let peerID, let callID):
+            DeviceHubController.shared.muteIncomingPhoneCall(peerID: peerID, callID: callID)
         }
     }
 
@@ -2951,7 +4022,8 @@ final class NotchSurfaceController {
         model.pomodoro = clockSuite.pomodoro
         model.hydration = clockSuite.hydration
         model.timerNow = now
-        if let badge = clockSuite.collapsedBadge(at: now) {
+        if let badge = clockSuite.collapsedBadge(at: now),
+           !(model.isTimerDetached && badge.mode == .pomodoro && badge.isPaused) {
             model.timerText = badge.text
             model.timerBadgeMode = badge.mode
             model.timerBadgeSymbol = badge.symbol
@@ -3205,5 +4277,129 @@ final class NotchSurfaceController {
         }
         detailPanel?.center()
         detailPanel?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Transparent Notch Drop Sensor (Finder Desktop Drag Support)
+
+    private func armDragSensor(on screen: NSScreen, notch: CGRect) {
+        let zone = NotchSurfaceLayout.dragZone(notch: notch, screen: screen.frame)
+        let sensor: NSPanel
+        if let existing = dragSensorPanel {
+            sensor = existing
+        } else {
+            let p = NSPanel(
+                contentRect: zone,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = .statusBar
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.hidesOnDeactivate = false
+            p.isReleasedWhenClosed = false
+            p.animationBehavior = .none
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            let view = NotchDragSensorView(frame: NSRect(origin: .zero, size: zone.size))
+            view.autoresizingMask = [.width, .height]
+            view.onFileDragEntered = { [weak self] in
+                self?.handleFileDragEnteredSensor()
+            }
+            p.contentView = view
+            dragSensorPanel = p
+            sensor = p
+        }
+        if sensor.frame != zone {
+            sensor.setFrame(zone, display: false)
+        }
+        if !sensor.isVisible {
+            sensor.orderFrontRegardless()
+        }
+    }
+
+    private func hideDragSensor() {
+        dragSensorPanel?.orderOut(nil)
+    }
+
+    private func handleFileDragEnteredSensor() {
+        hideDragSensor()
+        let point = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? WindowManager.screenUnderPointer()
+        guard settings.dragIntoNotchOpens, pointerScreenCanOpenSurface(screen) else { return }
+        if !state.isOpen {
+            surfaceScreen = resolveSurfaceScreen(pointerScreen: screen, busy: false) ?? screen
+        }
+        dispatch(.fileDragInZone)
+    }
+}
+
+/// Imperceptible `NSDraggingDestination` strip ordered front over the Notch drag zone ONLY
+/// while a left-mouse drag is active and the Island is collapsed. Ensures Finder Desktop icon
+/// drags (which otherwise stay internal to the Desktop and don't bump `NSPasteboard(name: .drag)`
+/// until hitting a drop-enabled window) trigger `draggingEntered(_:)` and open the Drop Tray.
+@MainActor
+private final class NotchDragSensorView: NSView {
+    var onFileDragEntered: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([
+            .fileURL,
+            .URL,
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+            NSPasteboard.PasteboardType("com.apple.finder.node"),
+            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Minimal non-zero alpha so WindowServer delivers draggingEntered(_:) to this panel.
+        NSColor.black.withAlphaComponent(0.004).setFill()
+        dirtyRect.fill()
+    }
+
+    private static func pasteboardHasFiles(_ pb: NSPasteboard) -> Bool {
+        let types = Set((pb.types ?? []).map(\.rawValue))
+        if types.contains("public.file-url")
+            || types.contains("NSFilenamesPboardType")
+            || types.contains("com.apple.finder.node")
+            || types.contains("com.apple.pasteboard.promised-file-url") {
+            return true
+        }
+        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard Self.pasteboardHasFiles(sender.draggingPasteboard) else { return [] }
+        onFileDragEntered?()
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard Self.pasteboardHasFiles(sender.draggingPasteboard) else { return [] }
+        return .copy
+    }
+}
+
+/// Root SwiftUI host for the detached `FloatingTimerPanel` — shares the live `@Observable` `NotchSurfaceModel`
+/// so Play/Pause/Reset/Theme changes stay 100% synchronized in 0 ms with the collapsed pill and Notch.
+private struct DetachedFocusTimerHost: View {
+    var model: NotchSurfaceModel
+    var onRedock: () -> Void
+
+    var body: some View {
+        FocusTimerCardView(
+            model: model,
+            theme: model.timerTheme,
+            isDetachedWindow: true,
+            onDetach: nil,
+            onRedock: onRedock
+        )
+        .frame(width: 194, height: 208)
+        .padding(1)
     }
 }

@@ -1,0 +1,6 @@
+[package]
+name = "xf-agents"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

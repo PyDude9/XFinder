@@ -6,7 +6,7 @@ public final class StocksViewModel: ObservableObject {
     @Published public private(set) var state: StocksUIState = .unconfigured
     @Published public private(set) var watchlist: [StockAssetDescriptor] = []
     @Published public var selectedAssetId: String? = nil
-    @Published public var selectedRange: StockChartRange = .oneDay
+    @Published public var selectedRange: StockChartRange = .oneYear
     @Published public var searchText: String = ""
     @Published public private(set) var searchResults: [StockAssetDescriptor] = []
     @Published public private(set) var searchError: StocksError? = nil
@@ -57,7 +57,7 @@ public final class StocksViewModel: ObservableObject {
         }
         if let quote = selectedQuote, !quote.supportedRanges.isEmpty,
            !quote.supportedRanges.contains(selectedRange) {
-            self.selectedRange = quote.supportedRanges[0]
+            self.selectedRange = quote.supportedRanges.last ?? quote.supportedRanges[0]
         }
     }
 

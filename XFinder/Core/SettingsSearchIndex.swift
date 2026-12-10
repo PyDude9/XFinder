@@ -12,8 +12,6 @@ enum SettingsSearchIndex {
             return ["tổng quan", "overview", "thanh menu", "menu bar", "số liệu", "readouts", "dock icon", "biểu tượng dock"]
         case .features:
             return ["tính năng", "quyền", "permissions", "trợ năng", "accessibility", "ghi màn hình", "screen recording", "sao lưu", "backup", "export", "import", "json", "dotfiles", "preset", "gói", "chống ngủ", "anti-sleep", "keep awake", "caffeine", "cleaning mode", "lau bàn phím", "khóa bàn phím"]
-        case .antiSleep:
-            return ["chống ngủ", "anti-sleep", "keep awake", "caffeine", "màn hình", "display sleep", "nắp máy", "clamshell"]
         case .system:
             return ["cpu", "gpu", "ram", "bộ nhớ", "memory", "nhiệt độ", "temperature", "hiệu năng", "performance", "tiến trình", "process"]
         case .network:
@@ -59,7 +57,7 @@ enum SettingsSearchIndex {
         case .finderActions:
             return ["thao tác finder", "finder actions", "menu chuột phải", "context menu", "tệp mới", "new file", "mở terminal"]
         case .finderSearch:
-            return ["tìm kiếm", "search", "spotlight", "command bar", "⌘k", "tính toán", "calculator"]
+            return ["bảng lệnh", "command palette", "quick search", "tìm kiếm", "search", "spotlight", "raycast", "command bar", "⌘k", "tính toán", "calculator"]
         case .aiSearch:
             return ["tìm kiếm ai", "ai search", "ngôn ngữ tự nhiên", "natural language", "semantic"]
         case .batchRename:
@@ -88,6 +86,8 @@ enum SettingsSearchIndex {
             return ["tương thích media", "media compatibility", "codec", "mkv", "hevc", "av1", "ffmpeg", "video", "audio"]
         case .finderUtils:
             return ["tiện ích finder", "finder utilities", "tệp ẩn", "hidden files", "đường dẫn", "copy path", "eject"]
+        case .deviceHub:
+            return ["liên kết thiết bị", "device link", "devicehub", "ferret", "iphone", "android", "ghép đôi", "pair", "qr", "otp", "clipboard", "airdrop", "wake on lan", "handoff"]
         case .sync:
             return ["đồng bộ", "sync", "folder sync", "mirror", "sao lưu thư mục", "rsync"]
         case .remoteConnect:

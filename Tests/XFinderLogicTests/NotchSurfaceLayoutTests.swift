@@ -12,9 +12,33 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         let settingsSize = try XCTUnwrap(NotchSurfaceLayout.size(for: .expanded(.aiUsage), anchor: .notch,
                                                                 itemCount: 0, notch: notch, settingsPresented: true, metrics: large))
         XCTAssertEqual(settingsSize.height - normalSize.height, large.settingsExtraHeight)
-        XCTAssertEqual(settingsSize.width - normalSize.width, NotchDisplayScale.large.widthAdjustment)
+        XCTAssertEqual(settingsSize.width - normalSize.width,
+                       (large.settingsWidth - regular.wideWidth))
         XCTAssertEqual(NotchSurfaceLayout.panelSize(notch: notch, settingsPresented: true, metrics: large),
                        settingsSize)
+    }
+
+    func testUnifiedSettingsClampingAndRightWingNotchClearance() {
+        let m = NotchSurfaceLayout.Metrics.standard
+        // 16" MBP keeps the full 540pt unified settings body height.
+        XCTAssertEqual(
+            NotchSurfaceLayout.clampedSettingsBodyHeight(screenHeight: 1117, visibleHeight: 1015, topClearance: 36, metrics: m),
+            540
+        )
+        // Compact scaled display (640pt tall, 540pt visible) clamps cleanly above the Dock.
+        let compactHeight = NotchSurfaceLayout.clampedSettingsBodyHeight(screenHeight: 640, visibleHeight: 540, topClearance: 36, metrics: m)
+        XCTAssertLessThan(compactHeight, 540)
+        XCTAssertGreaterThanOrEqual(compactHeight, 280)
+
+        // Regular MBP (760pt body, 185pt camera notch) gives 271.5pt right wing -> fits full Edit/Done pill + CPU/RAM/Battery %.
+        let mbpWing = NotchSurfaceLayout.headerWingWidth(bodyWidth: m.wideWidth, notchWidth: 185, horizontalPadding: 16)
+        XCTAssertEqual(mbpWing, 271.5, accuracy: 0.01)
+        XCTAssertTrue(NotchSurfaceLayout.rightWingFitsEditLabel(wingWidth: mbpWing))
+
+        // Small scale (712pt body, 200pt camera notch) gives 240pt right wing -> collapses Edit/Done to icon-only to avoid camera clipping.
+        let smallWing = NotchSurfaceLayout.headerWingWidth(bodyWidth: m.resized(.small).wideWidth, notchWidth: 200, horizontalPadding: 16)
+        XCTAssertEqual(smallWing, 240, accuracy: 0.01)
+        XCTAssertFalse(NotchSurfaceLayout.rightWingFitsEditLabel(wingWidth: smallWing))
     }
     typealias L = NotchSurfaceLayout
     typealias S = NotchSurfaceMachine.State
@@ -51,12 +75,11 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         }
     }
 
-    /// Ref-29 uniform expanded shell height over the two measured widths:
-    /// - WIDE 612 (Khay, Clipboard, Agents, AIUsage): 650 × 228 notched / 650 × 222 notchless
-    /// - NARROW 382 (Now Playing, Calendar, Timer): 420 × 228 notched / 420 × 222 notchless
+    /// BuildNotch unified expanded shell geometry:
+    /// - WIDE 760: 798 × 292 notched / 798 × 290 notchless (224pt body + 28pt bottom hint bar + 4pt slack = 256pt drop).
     func testPagesUseTheTwoMeasuredBodiesPlusTheFlares() {
         let fl = 2 * L.Metrics.standard.topFillet
-        XCTAssertEqual(fl, 38, "650 top edge − 612 body, measured")
+        XCTAssertEqual(fl, 38, "top edge flares 19pt each side")
         let files = L.size(for: .expanded(.files), anchor: .notch, itemCount: 1, notch: notch)!
         let player = L.size(for: .expanded(.nowPlaying), anchor: .notch, itemCount: 1, notch: notch)!
         let clip = L.size(for: .expanded(.clipboard), anchor: .notch, itemCount: 1, notch: notch)!
@@ -64,20 +87,20 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         let cal = L.size(for: .expanded(.calendar), anchor: .notch, itemCount: 1, notch: notch)!
         let timer = L.size(for: .expanded(.timer), anchor: .notch, itemCount: 1, notch: notch)!
         let usage = L.size(for: .expanded(.aiUsage), anchor: .notch, itemCount: 1, notch: notch)!
-        XCTAssertEqual(player, CGSize(width: 382 + fl, height: 228), "Now Playing: 420 × 228 Ref-29 narrow shell")
-        XCTAssertEqual(cal, player, "Calendar shares the narrow 420 × 228 shell")
-        XCTAssertEqual(timer, player, "Timer shares the narrow 420 × 228 shell")
-        XCTAssertEqual(clip, CGSize(width: 612 + fl, height: 228), "Clipboard: 650 × 228 Ref-29 wide shell")
-        XCTAssertEqual(files, clip, "Ref-29 Khay uses the wide 650 × 228 shell")
-        XCTAssertEqual(agents, clip, "Agents shares the wide 650 × 228 shell")
-        XCTAssertEqual(usage, clip, "AI Usage shares the wide 650 × 228 shell")
+        XCTAssertEqual(clip, CGSize(width: 760 + fl, height: 292), "Clipboard: 798 × 292 BuildNotch wide shell")
+        XCTAssertEqual(player, clip, "Now Playing uses unified wide 798 × 292 shell to prevent width jump")
+        XCTAssertEqual(cal, clip, "Calendar uses unified wide 798 × 292 shell to prevent width jump")
+        XCTAssertEqual(timer, clip, "Timer uses unified wide 798 × 292 shell to prevent width jump")
+        XCTAssertEqual(files, clip, "Khay uses the wide 798 × 292 shell")
+        XCTAssertEqual(agents, clip, "Agents shares the wide 798 × 292 shell")
+        XCTAssertEqual(usage, clip, "AI Usage shares the wide 798 × 292 shell")
         let plain = L.notch(screen: external, auxLeft: nil, auxRight: nil)
         XCTAssertEqual(L.size(for: .expanded(.files), anchor: .notch, itemCount: 1, notch: plain),
-                       CGSize(width: 650, height: 222), "notchless display uses 26pt plain top header + 196pt drop = 222pt")
+                       CGSize(width: 798, height: 290), "notchless display uses 34pt plain top header + 256pt drop = 290pt")
         XCTAssertEqual(L.size(for: .expanded(.nowPlaying), anchor: .notch, itemCount: 1, notch: plain),
-                       CGSize(width: 420, height: 222), "notchless narrow shell is 420 × 222")
+                       CGSize(width: 798, height: 290), "notchless unified wide shell is 798 × 290")
         let pointerClip = L.size(for: .expanded(.clipboard), anchor: .pointer, itemCount: 1, notch: notch)!
-        XCTAssertEqual(pointerClip, CGSize(width: 612, height: 228), "a pointer tray has no top edge to flare into, but keeps the shell")
+        XCTAssertEqual(pointerClip, CGSize(width: 760, height: 292), "a pointer tray has no top edge to flare into, but keeps the shell")
         let f = L.frame(for: .expanded(.clipboard), anchor: .notch, itemCount: 1, notch: notch, screen: screen, visible: visible, pointer: .zero)!
         XCTAssertEqual(f.midX, notch.midX, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(f.minX, 0); XCTAssertLessThanOrEqual(f.maxX, screen.width)
@@ -85,17 +108,17 @@ final class NotchSurfaceLayoutTests: XCTestCase {
 
     /// P1: the collapsed surface is exactly as tall as the notch (nothing hangs over the title bars below it) and
     /// widens sideways — a wing each side, the fuller side setting both so the camera stays centred.
-    /// Each page's internal content budget stays exact and fits inside Ref-29's `expandedBodyHeight` (`156pt`),
-    /// which together with `bottomNavHeight` (`36pt`) + `shellBodySlack` (`4pt`) fills `196pt`.
+    /// Each page's internal content budget stays exact and fits inside `expandedBodyHeight` (`224pt`),
+    /// which together with `bottomNavHeight` (`28pt`) + `shellBodySlack` (`4pt`) fills `256pt`.
     func testPageBudgetsFillTheirBodiesExactly() {
         let m = L.Metrics.standard
         XCTAssertEqual(m.clipboardTopInset + m.chipRowHeight + m.chipToDeckGap + m.clipCardHeight + m.clipboardBottomInset,
                        m.contentBudget(for: .clipboard), accuracy: 0.001, "clipboard: chip row + card row fill the content budget")
         XCTAssertEqual(m.pageTopInset + m.artworkSide + m.artworkToProgressGap + m.progressAreaHeight + m.pageBottomInset,
                        m.contentBudget(for: .nowPlaying), accuracy: 0.001, "now playing: artwork row + progress fill the content budget")
-        // Three and a half cards show in the wide body — the half card is what says "this row scrolls".
+        // Roughly four cards show across the 760-pt wide body.
         let visible = (m.wideWidth - 2 * 14 + m.clipCardGap) / (m.clipCardWidth + m.clipCardGap)
-        XCTAssertGreaterThan(visible, 3.2); XCTAssertLessThan(visible, 3.8)
+        XCTAssertGreaterThan(visible, 3.8); XCTAssertLessThan(visible, 4.4)
         // P2 pages: Agents (wide), and the three tools (one height).
         XCTAssertEqual(m.pageTopInset + m.agentsHeaderHeight + m.agentsHeaderGap + 2 * m.agentRowHeight + m.agentRowGap
                        + m.pageBottomInset, m.contentBudget(for: .agents), accuracy: 0.001, "agents: header + two rows")
@@ -110,12 +133,12 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(m.expandedBodyHeight + m.bottomNavHeight + m.shellBodySlack, m.toolDrop, accuracy: 0.001)
         for page in NotchSurfaceMachine.Page.allCases {
             XCTAssertLessThanOrEqual(m.contentBudget(for: page), m.expandedBodyHeight, "\(page) fits inside middle body container")
-            XCTAssertEqual(m.expandedDrop(for: page), 196, accuracy: 0.001)
+            XCTAssertEqual(m.expandedDrop(for: page), 256, accuracy: 0.001)
         }
         XCTAssertTrue(L.Metrics.isWide(.files))
         XCTAssertTrue(L.Metrics.isWide(.aiUsage))
-        XCTAssertFalse(L.Metrics.isWide(.timer))
-        XCTAssertFalse(L.Metrics.isWide(.calendar))
+        XCTAssertTrue(L.Metrics.isWide(.timer))
+        XCTAssertTrue(L.Metrics.isWide(.calendar))
     }
 
     /// P2 review: three tools + a separate ✕ needed 93 pt in a narrow page's 86.5-pt right wing. Every page, every tool and
@@ -321,8 +344,8 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         let m = L.Metrics.standard
         let size = L.panelSize(notch: notch)
         XCTAssertEqual(size.width, m.wideWidth + 2 * m.topFillet)
-        XCTAssertEqual(size.height, notch.height + m.toolDrop)
-        XCTAssertEqual(size, CGSize(width: 650, height: 228), "Ref-29 panel union: 650 × 228")
+        XCTAssertEqual(size.height, max(notch.height, m.bandHeight) + m.toolDrop)
+        XCTAssertEqual(size, CGSize(width: 798, height: 292), "BuildNotch panel union: 798 × 292")
     }
 
     /// P8: the activity grid sits first on the RIGHT wing only while an agent is busy, and widens the notch evenly.
@@ -355,6 +378,21 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(b.width, c.width, "the wing does not keep growing with the count — 2 and 6 sessions are the same width")
     }
 
+    func testMultipleDistinctAgentKindsUseMultiSlotAndPreserveAgentEdge() throws {
+        let two = L.wingItems(itemCount: 0, timerActive: false, nowPlayingActive: false, agentActive: true, agentCount: 3, agentKindCount: 2)
+        XCTAssertEqual(two.left, [.agentMulti(2)])
+        let three = L.wingItems(itemCount: 0, timerActive: false, nowPlayingActive: false, agentActive: true, agentCount: 5, agentKindCount: 3)
+        XCTAssertEqual(three.left, [.agentMulti(3)])
+        let notch = CGRect(x: 771.5, y: 1085, width: 185, height: 32)
+        let s1 = try XCTUnwrap(L.size(for: .collapsed, anchor: .notch, itemCount: 0, notch: notch, agentActive: true, agentCount: 2, agentKindCount: 1))
+        let s2 = try XCTUnwrap(L.size(for: .collapsed, anchor: .notch, itemCount: 0, notch: notch, agentActive: true, agentCount: 3, agentKindCount: 2))
+        let s3 = try XCTUnwrap(L.size(for: .collapsed, anchor: .notch, itemCount: 0, notch: notch, agentActive: true, agentCount: 5, agentKindCount: 3))
+        XCTAssertGreaterThan(s2.width, s1.width)
+        XCTAssertGreaterThan(s3.width, s2.width)
+        let edge = try XCTUnwrap(L.agentEdgeRect(notch: notch, left: two.left, right: two.right))
+        XCTAssertLessThan(edge.maxX, notch.minX)
+    }
+
     /// P10 — the "AI edge": the agent item of the left wing, on a notched screen only.
     func testTheAgentEdgeIsTheAgentItemOfTheLeftWing() throws {
         let notch = CGRect(x: 771.5, y: 1085, width: 185, height: 32)
@@ -366,5 +404,21 @@ final class NotchSurfaceLayoutTests: XCTestCase {
         XCTAssertNil(L.agentEdgeRect(notch: notch, left: files.left, right: files.right), "no agent ⇒ no edge")
         XCTAssertNil(L.agentEdgeRect(notch: CGRect(x: 800, y: 1117, width: 120, height: 0), left: w.left, right: w.right),
                      "a screen without a notch has no edge")
+    }
+
+    func testMayHitCollapsedHoverCoversNotchAndPlainScreensAndRejectsLowerScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let notch = CGRect(x: 771.5, y: 1085, width: 185, height: 32)
+        XCTAssertTrue(L.mayHitCollapsedHover(point: CGPoint(x: 860, y: 1100), screen: screen, notch: notch))
+        XCTAssertTrue(L.mayHitCollapsedHover(point: CGPoint(x: 10, y: notch.minY), screen: screen, notch: notch))
+        XCTAssertFalse(L.mayHitCollapsedHover(point: CGPoint(x: 860, y: notch.minY - 1), screen: screen, notch: notch))
+        XCTAssertFalse(L.mayHitCollapsedHover(point: CGPoint(x: 860, y: 500), screen: screen, notch: notch))
+
+        let plainScreen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let virtualNotch = CGRect(x: 900, y: 1080, width: 120, height: 0)
+        let pillBottom = plainScreen.maxY - L.Metrics.standard.pillHeight
+        XCTAssertTrue(L.mayHitCollapsedHover(point: CGPoint(x: 960, y: 1076), screen: plainScreen, notch: virtualNotch))
+        XCTAssertTrue(L.mayHitCollapsedHover(point: CGPoint(x: 960, y: pillBottom), screen: plainScreen, notch: virtualNotch))
+        XCTAssertFalse(L.mayHitCollapsedHover(point: CGPoint(x: 960, y: pillBottom - 1), screen: plainScreen, notch: virtualNotch))
     }
 }

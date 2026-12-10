@@ -41,7 +41,7 @@ struct FileIconView: NSViewRepresentable {
         collectionView.register(SectionHeaderView.self,
                                 forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
                                 withIdentifier: SectionHeaderView.identifier)
-        collectionView.registerForDraggedTypes([.fileURL])
+        collectionView.registerForDraggedTypes(DragDropCoordinator.readableDraggedTypes)
         collectionView.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
         collectionView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         collectionView.menu = context.coordinator.makeContextMenu()
@@ -126,6 +126,7 @@ struct FileIconView: NSViewRepresentable {
         private var renamingField: NSTextField?
         weak var coordinator: Coordinator?
         private(set) var path: String?
+        private var pendingThumbKey: String?
         private var imageSide: CGFloat = FileIconView.Coordinator.defaultIconSide
 
         override func loadView() {
@@ -186,11 +187,26 @@ struct FileIconView: NSViewRepresentable {
             view.layer?.cornerRadius = 8
         }
 
+        override func prepareForReuse() {
+            super.prepareForReuse()
+            if let key = pendingThumbKey {
+                FileIconCache.shared.cancelThumbnail(key: key)
+                pendingThumbKey = nil
+            }
+            path = nil
+            endRename()
+        }
+
         func configure(entry: DirectoryEntry, coordinator: Coordinator, iconSide: CGFloat) {
+            if let key = pendingThumbKey {
+                FileIconCache.shared.cancelThumbnail(key: key)
+                pendingThumbKey = nil
+            }
             self.coordinator = coordinator
-            path = entry.path
+            let entryPath = entry.path
+            path = entryPath
             nameField.stringValue = BrowserWindowModel.displayName(for: entry, showAllExtensions: BrowserSettings.showAllExtensions)
-            view.alphaValue = coordinator.model.isCut(entry.path) ? XFinderTokens.Emphasis.cutItemAlpha : 1
+            view.alphaValue = coordinator.model.isCut(entryPath) ? XFinderTokens.Emphasis.cutItemAlpha : 1
             nameField.font = .systemFont(ofSize: coordinator.textSize)
             if imageSide != iconSide {
                 imageSide = iconSide
@@ -199,12 +215,19 @@ struct FileIconView: NSViewRepresentable {
             }
             imageView?.image = FileIconCache.shared.icon(for: entry)
             if entry.kind == .file, Self.isImageExtension(entry.ext) {
-                FileIconCache.shared.thumbnail(forPath: entry.path, side: iconSide, scale: 2) { [weak self] image in
-                    guard let self, self.path == entry.path, let image else { return }
+                let thumbKey = FileIconCache.thumbnailKey(forPath: entryPath, side: iconSide, scale: 2)
+                pendingThumbKey = thumbKey
+                FileIconCache.shared.thumbnail(forPath: entryPath, side: iconSide, scale: 2,
+                                               scope: coordinator.pane.thumbnailScope) { [weak self] image in
+                    guard let self else { return }
+                    if self.pendingThumbKey == thumbKey {
+                        self.pendingThumbKey = nil
+                    }
+                    guard self.path == entryPath, let image else { return }
                     self.imageView?.image = image
                 }
             }
-            let badge = coordinator.cloudBadgeSymbol(for: coordinator.cloudFacts(for: entry.path))
+            let badge = coordinator.cloudBadgeSymbol(for: coordinator.cloudFacts(for: entryPath))
             badgeView.image = badge
             badgeView.isHidden = badge == nil
             let tagColor = coordinator.tagColor(for: entry)
@@ -275,9 +298,8 @@ struct FileIconView: NSViewRepresentable {
 
         static let defaultIconSide: CGFloat = 64
 
-        private var lastCount = -1
-        private var lastFirstID: String?
-        private var lastLastID: String?
+        private var lastRevision = -1
+        private var lastGroupingRevision = -1
         private var lastUseGroups = false
         private var isSyncingSelection = false
         private var typeSelect = EntryRules.TypeSelect()
@@ -307,16 +329,13 @@ struct FileIconView: NSViewRepresentable {
             self.model = model
         }
 
-        private func fingerprint() -> (Int, String?, String?, Bool) {
-            (pane.entries.count, pane.entries.first?.id, pane.entries.last?.id, pane.useGroups)
-        }
-
         func reloadIfNeeded() {
-            let (count, first, last, useGroups) = fingerprint()
-            guard count != lastCount || first != lastFirstID || last != lastLastID || useGroups != lastUseGroups else { return }
-            lastCount = count
-            lastFirstID = first
-            lastLastID = last
+            let revision = pane.listingRevision
+            let groupingRevision = pane.metadataGroupingRevision
+            let useGroups = pane.useGroups
+            guard revision != lastRevision || groupingRevision != lastGroupingRevision || useGroups != lastUseGroups else { return }
+            lastRevision = revision
+            lastGroupingRevision = groupingRevision
             lastUseGroups = useGroups
             lastSyncedSelection = []
             cloudCache.removeAll()
@@ -325,20 +344,15 @@ struct FileIconView: NSViewRepresentable {
             collectionView?.reloadData()
         }
 
-        /// Mirrors `FileColumnView.rows(forColumn:)`'s "only group when there is something to show" guard, so an
-        /// unimplemented/stub `GroupBy.sections` (always one untitled section) is indistinguishable from "not
-        /// grouped" rather than drawing an empty header bar above every item.
+        /// Mirrors `FileColumnView.rows(forColumn:)`'s "only group when there is something to show" guard, reading the
+        /// off-main precomputed `pane.sections` rather than re-sorting 100 000 entries on `@MainActor`.
         private func rebuildSections() {
             guard pane.useGroups else {
                 sections = [EntrySection(titleKey: "", titleArg: nil, entries: pane.entries)]
                 return
             }
-            let grouped = GroupBy.sections(pane.entries, by: pane.groupBy, sort: pane.sort, foldersFirst: pane.foldersFirst,
-                                           now: Date(), calendar: .current,
-                                           kindName: { FileIconCache.shared.kindName(for: $0) },
-                                           appName: { FileMetadataCache.shared.appName(for: $0.path) })
-            let nonEmpty = grouped.filter { !$0.entries.isEmpty }
-            sections = nonEmpty.count > 1 || nonEmpty.first?.titleKey.isEmpty == false
+            let nonEmpty = pane.sections.filter { !$0.entries.isEmpty }
+            sections = nonEmpty.count > 1 || nonEmpty.first?.titleKey.isEmpty == false || nonEmpty.first?.titleArg != nil
                 ? nonEmpty
                 : [EntrySection(titleKey: "", titleArg: nil, entries: pane.entries)]
         }
@@ -470,13 +484,22 @@ struct FileIconView: NSViewRepresentable {
         func handleKeyDown(_ event: NSEvent) -> Bool {
             guard let characters = event.charactersIgnoringModifiers else { return false }
             if characters == "\r" || characters == "\u{3}" {
-                if pane.selection.count == 1 { model.renaming = pane.id }
+                if ArchiveTreeRules.isArchiveVirtualPath(pane.path) {
+                    for selected in pane.selectedEntries { pane.open(selected) }
+                } else if pane.selection.count == 1 {
+                    model.renaming = pane.id
+                }
                 return true
+            }
+            let now = Date()
+            if event.keyCode == 49, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               !typeSelect.isActive(at: now) {
+                return model.perform(.quickLook)
             }
             guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let scalar = characters.unicodeScalars.first, CharacterSet.alphanumerics.contains(scalar) || characters == " "
             else { return false }
-            let buffer = typeSelect.type(characters, at: Date())
+            let buffer = typeSelect.type(characters, at: now)
             let names = pane.entries.map(\.name)
             guard let index = EntryRules.TypeSelect.match(prefix: buffer, in: names) else { return false }
             select(path: pane.entries[index].path)
@@ -492,7 +515,8 @@ struct FileIconView: NSViewRepresentable {
         // MARK: - Inline rename
 
         func beginRenameIfNeeded() {
-            guard model.renaming == pane.id, renamingPath == nil,
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path),
+                  model.renaming == pane.id, renamingPath == nil,
                   let path = pane.selection.count == 1 ? pane.selection.first : nil,
                   let indexPath = indexPath(forPath: path),
                   let item = collectionView?.item(at: indexPath) as? IconItem else { return }
@@ -531,6 +555,9 @@ struct FileIconView: NSViewRepresentable {
 
         func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
             guard let entry = entry(at: indexPath) else { return nil }
+            if let promise = DragDropCoordinator.archivePromiseProvider(for: entry) {
+                return promise
+            }
             let item = NSPasteboardItem()
             item.setString(URL(fileURLWithPath: entry.path).absoluteString, forType: .fileURL)
             return item
@@ -544,28 +571,42 @@ struct FileIconView: NSViewRepresentable {
         func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo,
                              proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                              dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-            guard draggingInfo.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: nil) else { return [] }
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path) else {
+                springLoader.cancel()
+                return []
+            }
+            let pb = draggingInfo.draggingPasteboard
+            let canReadURLs = pb.canReadObject(forClasses: [NSURL.self], options: nil)
+            let canReadPromises = pb.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+            guard canReadURLs || canReadPromises else { return [] }
+            let op: NSDragOperation = canReadPromises ? .copy : dragOperation(for: draggingInfo)
             let indexPath = proposedDropIndexPath.pointee as IndexPath
             if proposedDropOperation.pointee == .on, let entry = entry(at: indexPath), entry.isFolderLike {
                 let target: String = entry.path
                 springLoader.begin(hovering: target) { [weak self] in self?.pane.navigate(to: target) }
-                return dragOperation(for: draggingInfo)
+                return op
             }
             springLoader.cancel()
             proposedDropOperation.pointee = .before
-            return dragOperation(for: draggingInfo)
+            return op
         }
 
         func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
                              indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
             springLoader.cancel()
-            guard let paths = draggedPaths(from: draggingInfo) else { return false }
+            guard !ArchiveTreeRules.isArchiveVirtualPath(pane.path) else { return false }
             let destination: String
             if dropOperation == .on, let entry = entry(at: indexPath), entry.isFolderLike {
                 destination = entry.path
             } else {
                 destination = pane.path
             }
+            if DragDropCoordinator.acceptFilePromises(from: draggingInfo.draggingPasteboard, into: destination, onComplete: { [weak self] in
+                self?.pane.reload()
+            }) {
+                return true
+            }
+            guard let paths = draggedPaths(from: draggingInfo) else { return false }
             model.drop(paths, into: destination, copy: copyFlag(for: draggingInfo))
             return true
         }

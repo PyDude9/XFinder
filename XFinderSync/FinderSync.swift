@@ -48,6 +48,12 @@ class FinderSync: FIFinderSync {
         tray.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)
         menu.addItem(tray)
 
+        let sendDevice = NSMenuItem(title: "Gửi tới thiết bị qua XFinder",
+                                    action: #selector(sendToDevice(_:)), keyEquivalent: "")
+        sendDevice.target = self
+        sendDevice.image = NSImage(systemSymbolName: "laptopcomputer.and.iphone", accessibilityDescription: nil)
+        menu.addItem(sendDevice)
+
         let reveal = NSMenuItem(title: "Hiện trong Finder",
                                 action: #selector(reveal(_:)), keyEquivalent: "")
         reveal.target = self
@@ -62,6 +68,12 @@ class FinderSync: FIFinderSync {
     @objc private func addToDropTray(_ sender: Any?) {
         for url in selectedURLs() {
             openMainApp(host: "droptray-add", path: url.path)
+        }
+    }
+
+    @objc private func sendToDevice(_ sender: Any?) {
+        for url in selectedURLs() {
+            openMainApp(host: "device-send", path: url.path)
         }
     }
 

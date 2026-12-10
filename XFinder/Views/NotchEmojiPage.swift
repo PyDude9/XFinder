@@ -164,11 +164,11 @@ struct NotchEmojiPage: View {
                     .accessibilityLabel(L10n.t("Xoá tìm kiếm"))
                 }
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .frame(height: N.searchDiameter)
-            .background(Capsule().fill(N.capsule))
-            .overlay(Capsule().strokeBorder(searchFieldFocused ? accent.opacity(0.8) : N.cardStroke, lineWidth: 1))
-            .contentShape(Capsule())
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).fill(N.capsule))
+            .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).strokeBorder(searchFieldFocused ? accent.opacity(0.75) : N.cardStroke, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
             .onTapGesture { searchFieldFocused = true }
 
             if let copied = model.lastCopiedGlyph {
@@ -182,8 +182,8 @@ struct NotchEmojiPage: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(height: N.searchDiameter)
-                .background(Capsule().fill(accent.opacity(0.28)))
-                .overlay(Capsule().strokeBorder(accent.opacity(0.55), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(accent.opacity(0.24)))
+                .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).strokeBorder(accent.opacity(0.50), lineWidth: 1))
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(L10n.t("Đã sao chép")) \(copied)")
             }
@@ -203,7 +203,7 @@ struct NotchEmojiPage: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: category.symbolName)
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .medium))
                             if isSelected || category == .recent {
                                 Text(title)
                                     .font(XFinderTokens.Font.caption)
@@ -212,12 +212,14 @@ struct NotchEmojiPage: View {
                         }
                         .foregroundColor(isSelected ? .white : .white.opacity(0.65))
                         .padding(.horizontal, 7)
-                        .frame(height: 20)
+                        .frame(height: 21)
                         .background(
-                            Capsule().fill(isSelected ? accent.opacity(0.35) : N.capsule)
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                                .fill(isSelected ? Color.white.opacity(0.18) : N.capsule)
                         )
                         .overlay(
-                            Capsule().strokeBorder(isSelected ? accent.opacity(0.8) : Color.clear, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                                .strokeBorder(isSelected ? Color.white.opacity(0.22) : Color.clear, lineWidth: 0.75)
                         )
                     }
                     .buttonStyle(.plain)
@@ -280,8 +282,8 @@ struct NotchEmojiPage: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(N.capsule))
-                        .overlay(Capsule().strokeBorder(N.cardStroke, lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
+                        .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).strokeBorder(N.cardStroke, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.t("Xoá tìm kiếm"))

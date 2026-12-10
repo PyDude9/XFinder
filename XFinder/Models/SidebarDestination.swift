@@ -4,7 +4,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     // CHUNG — built now, real data
     case dashboard
     case features
-    case antiSleep
     case system
     case network
     case storage
@@ -55,6 +54,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     case mediaCompat
     case finderUtils
     // KẾT NỐI
+    case deviceHub
     case sync
     case remoteConnect
     case quickShare
@@ -79,6 +79,10 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     case about
 
     var id: String { rawValue }
+
+    static func resolveSettingsPage(_ rawValue: String) -> Self? {
+        rawValue == "antiSleep" ? .features : Self(rawValue: rawValue)
+    }
 
     /// Pages shown as TABS of one sidebar row — the first member of each group is the row. The owner asked to group the
     /// system pages ("gộp các mục liên quan đến xem hệ thống lại cho gọn gàng", 2026-10-14) and then every page that
@@ -128,7 +132,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .dashboard: return "Tổng quan"
         case .features: return "Tính năng & Quyền"
-        case .antiSleep: return "Chống ngủ"
         case .system: return "Theo dõi hệ thống"
         case .network: return "Mạng"
         case .storage: return "Ổ đĩa"
@@ -141,7 +144,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .menuIcons: return "Ẩn biểu tượng thanh menu"
         case .finderKeyboard: return "Bàn phím Finder"
         case .finderActions: return "Thao tác Finder"
-        case .finderSearch: return "Tìm kiếm"
+        case .finderSearch: return "Bảng lệnh"
         case .fileBrowser: return "Trình duyệt tệp"
         case .aiSearch: return "Tìm kiếm AI"
         case .batchRename: return "Đổi tên hàng loạt"
@@ -157,6 +160,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .quickLookPage: return "Quick Look"
         case .mediaCompat: return "Tương thích media"
         case .finderUtils: return "Tiện ích Finder"
+        case .deviceHub: return "Liên kết thiết bị"
         case .sync: return "Đồng bộ"
         case .remoteConnect: return "Kết nối từ xa"
         case .quickShare: return "Chia sẻ nhanh"
@@ -186,7 +190,6 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .dashboard: return "chart.bar.fill"
         case .features: return "square.grid.2x2"
-        case .antiSleep: return "moon.zzz.fill"
         case .system: return "cpu"
         case .network: return "network"
         case .storage: return "internaldrive.fill"
@@ -217,6 +220,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .quickLookPage: return "eye.fill"
         case .mediaCompat: return "play.rectangle.fill"
         case .finderUtils: return "wrench.and.screwdriver.fill"
+        case .deviceHub: return "laptopcomputer.and.iphone"
         case .sync: return "arrow.triangle.2.circlepath"
         case .remoteConnect: return "display.2"
         case .quickShare: return "square.and.arrow.up"
@@ -245,9 +249,9 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     var tile: SidebarTile {
         switch self {
         case .dashboard, .storage, .menuIcons, .finderKeyboard, .actionHistory, .folderLock, .finderUtils, .about: return .gray
-        case .features, .snapZones, .duplicateFinder: return .indigo
+        case .features, .snapZones, .duplicateFinder, .deviceHub: return .indigo
         case .shortcuts, .finderSearch, .quickShare, .quickLookPage, .fileBrowser, .websiteAnalytics: return .cyan
-        case .antiSleep, .aiSearch, .smartSelect, .aiAgents: return .purple
+        case .aiSearch, .smartSelect, .aiAgents: return .purple
         case .system, .notchInterface, .windowPreview, .finderActions, .remoteConnect: return .blue
         case .network, .settingsClipboard, .ports: return .teal
         case .pin, .junkCleanup, .clipboard, .stocks: return .green
@@ -270,7 +274,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
 
     static var groups: [(header: String, items: [SidebarDestination])] {
         [
-            ("CHUNG", [.dashboard, .features, .antiSleep, .shortcuts, .system, .alerts]),
+            ("CHUNG", [.dashboard, .features, .shortcuts, .system, .alerts]),
             // P3: everything the notch shows, by what the user comes to do — the old "Notch & Khay thả" page split six ways.
             ("NOTCH", [.notchInterface, .dropTray, .media, .aiAgents, .calendar, .liveActivities,
                        .stocks, .websiteAnalytics, .revenue]),
@@ -278,7 +282,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
             ("FINDER & TÌM KIẾM", [.fileBrowser, .finderKeyboard, .finderActions, .finderSearch,
                                    .batchRename, .junkCleanup, .actionHistory]),
             ("CÔNG CỤ", [.voiceTyping, .smartSelect, .capture, .clipboard, .settingsClipboard, .notes, .compress, .pdfTools, .folderLock, .duplicateFinder]),
-            ("KẾT NỐI", [.sync, .remoteConnect, .quickShare, .ports]),
+            ("KẾT NỐI", [.deviceHub, .sync, .remoteConnect, .quickShare, .ports]),
             ("TIỆN ÍCH", [.finderUtils, .quickLookPage, .uninstaller]),
         ]
     }

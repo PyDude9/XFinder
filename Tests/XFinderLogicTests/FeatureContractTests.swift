@@ -61,6 +61,7 @@ final class FeatureContractTests: XCTestCase {
         .edgeNotes: .pure(["Core/EdgeNotesLayout.swift", "Core/NoteBackup.swift"]),   // XF-T24 paid this exemption down
         .quickShare: .pure(["Core/ConnectRules.swift"]),      // XF-T21
         .remoteConnect: .pure(["Core/ConnectRules.swift"]),
+        .deviceHub: .pure(["Core/DeviceHub/DeviceHubRules.swift"]),
         .folderSync: .exempt("The source==dest / nested-destination guards live in FolderSyncController. Fix: extract the guards and the schedule into a pure file — they protect user data."),
     ]
 

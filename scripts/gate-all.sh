@@ -47,5 +47,10 @@ done
 # A modified source nobody asked for is a leftover mutant until proven otherwise (CLAUDE.md, gesture rules).
 line "modified tracked files" "$(git --no-optional-locks status --short | grep -vc '^??')"
 
-[ "$fail" = 0 ] && echo "GATE: green" || echo "GATE: RED"
+if [ "$fail" = 0 ]; then
+  rm -rf "$LOG"
+  echo "GATE: green"
+else
+  echo "GATE: RED"
+fi
 exit "$fail"

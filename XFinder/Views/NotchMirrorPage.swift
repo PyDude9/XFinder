@@ -174,7 +174,7 @@ struct NotchMirrorPage: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(accent))
+                        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(accent))
                         .buttonStyle(.plain)
                         .accessibilityLabel(L10n.t("Thử lại"))
                     }
@@ -184,14 +184,14 @@ struct NotchMirrorPage: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 8.5, weight: .bold))
+                                .font(.system(size: 9.5, weight: .bold))
                             Text(L10n.t("Tắt camera"))
                                 .font(.system(size: 10, weight: .semibold))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.red.opacity(0.88)))
+                        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.red.opacity(0.88)))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L10n.t("Tắt camera"))
@@ -200,7 +200,7 @@ struct NotchMirrorPage: View {
             }
             .overlay(alignment: .bottom) {
                 Text(L10n.t("Chỉ xem trực tiếp trên máy, không ghi hình."))
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
                     .padding(.horizontal, 10)
@@ -227,7 +227,7 @@ struct NotchMirrorPage: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(Capsule().fill(Color.black.opacity(0.62)))
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.black.opacity(0.62)))
     }
 
     // MARK: - Standby / permission / error states
@@ -249,8 +249,8 @@ struct NotchMirrorPage: View {
 
             if controller.state == .idle {
                 Text(L10n.t("Chỉ xem trực tiếp trên máy, không ghi hình."))
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.white.opacity(0.48))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
             }
         }

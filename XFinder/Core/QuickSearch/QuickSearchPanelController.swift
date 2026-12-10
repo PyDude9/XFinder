@@ -30,6 +30,7 @@ final class QuickSearchPanelController {
         UserDefaults.standard.string(forKey: "quickSearch.hotkeyLabel") ?? "⌘K"
     var query = ""
     var selectedIndex = 0
+    private(set) var focusGeneration = 0
 
     private var panel: KeyablePanel?
     private var hotKeyRef: EventHotKeyRef?
@@ -38,6 +39,7 @@ final class QuickSearchPanelController {
     private var panelKeyMonitor: Any?
     private var dismissMonitor: Any?
     private var localDismissMonitor: Any?
+    private var previousAppPID: pid_t?
 
     private init() {}
 
@@ -48,6 +50,7 @@ final class QuickSearchPanelController {
     func applySettings() {
         guard hotkeyEnabled else { unregisterHotkey(); return }
         registerHotkey()
+        AppLauncher.shared.warmUpInBackground()
     }
 
     // MARK: - Hotkey Carbon (như TinyCast)
@@ -212,11 +215,30 @@ final class QuickSearchPanelController {
 
     func open() {
         guard !isOpen else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        let mine = ProcessInfo.processInfo.processIdentifier
+        previousAppPID = (front?.processIdentifier != mine) ? front?.processIdentifier : nil
+
         query = ""
         selectedIndex = 0
-        QuickSearchEngine.shared.clear()
+        isOpen = true
+        QuickSearchEngine.shared.prepareForOpen(previousAppPID: previousAppPID)
 
-        let p = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 460),
+        let p = reusablePanel()
+        position(p)
+        p.makeKeyAndOrderFront(nil)
+        focusGeneration &+= 1
+        armPanelMonitors()
+    }
+
+    private static let panelWidth: CGFloat = 640
+    private static let compactHeight: CGFloat = 184
+    private static let expandedHeight: CGFloat = 460
+
+    /// Tái sử dụng `KeyablePanel` + `NSHostingView` để mở lại tức thì mà không dựng lại SwiftUI view graph.
+    private func reusablePanel() -> KeyablePanel {
+        if let existing = panel { return existing }
+        let p = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.compactHeight),
                              styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         p.level = .floating
@@ -226,33 +248,40 @@ final class QuickSearchPanelController {
         p.hidesOnDeactivate = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentView = NSHostingView(rootView: QuickSearchPanelView())
-        position(p)
-        p.makeKeyAndOrderFront(nil)
         panel = p
-        isOpen = true
-        armPanelMonitors()
+        return p
     }
 
-    /// Spotlight-style: giữa ngang, lệch lên ~1/4 màn hình, trên màn có trỏ.
+    /// Spotlight-style: giữa ngang, lệch lên ~1/4 màn hình, trên màn có trỏ; đỉnh panel luôn giữ cố định khi mở rộng.
     private func position(_ p: NSPanel) {
         let screen = WindowManager.screenUnderPointer()
-        let width: CGFloat = 640
-        let height: CGFloat = 460
+        let width = Self.panelWidth
+        let height = QuickSearchEngine.shared.results.isEmpty ? Self.compactHeight : Self.expandedHeight
         let frame = screen.visibleFrame
         let x = frame.midX - width / 2
-        let y = frame.maxY - height - frame.height * 0.22
+        let topY = frame.maxY - frame.height * 0.22
+        let y = topY - height
         p.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    }
+
+    /// Mở rộng / thu gọn chiều cao panel theo kết quả, giữ nguyên tọa độ mép trên (không nhảy ô tìm).
+    func updatePanelHeight(hasResults: Bool) {
+        guard let p = panel else { return }
+        let targetHeight = hasResults ? Self.expandedHeight : Self.compactHeight
+        guard abs(p.frame.height - targetHeight) > 0.5 else { return }
+        let topY = p.frame.maxY
+        let next = NSRect(x: p.frame.origin.x, y: topY - targetHeight, width: Self.panelWidth, height: targetHeight)
+        p.setFrame(next, display: true, animate: false)
     }
 
     func close() {
         releasePanelMonitors()
         panel?.orderOut(nil)
-        panel = nil
         isOpen = false
         QuickSearchEngine.shared.clear()
     }
 
-    /// View gọi khi ô tìm đổi nội dung — lái sang engine (debounce bên trong).
+    /// View gọi khi ô tìm đổi nội dung — lái sang engine (Pha 1 tức thì, Pha 2 debounce).
     func queryChanged(_ text: String) {
         selectedIndex = 0
         QuickSearchEngine.shared.search(query: text)
@@ -265,9 +294,47 @@ final class QuickSearchPanelController {
     }
 
     func executeSelected() {
+        execute(at: selectedIndex)
+    }
+
+    func executeSecondarySelected() {
         let results = QuickSearchEngine.shared.results
-        guard results.indices.contains(selectedIndex) else { return }
+        guard results.indices.contains(selectedIndex), let secondary = results[selectedIndex].secondaryAction else { return }
         let result = results[selectedIndex]
+        QuickSearchEngine.shared.recordExecution(of: result)
+        close()
+        secondary()
+    }
+
+    func executeTertiarySelected() {
+        let results = QuickSearchEngine.shared.results
+        guard results.indices.contains(selectedIndex), let tertiary = results[selectedIndex].tertiaryAction else { return }
+        close()
+        tertiary()
+    }
+
+    func copySelectedValue() -> Bool {
+        let results = QuickSearchEngine.shared.results
+        guard results.indices.contains(selectedIndex), let val = results[selectedIndex].copyValue, !val.isEmpty else {
+            return false
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(val, forType: .string)
+        close()
+        return true
+    }
+
+    var selectedResult: QuickSearchResult? {
+        let results = QuickSearchEngine.shared.results
+        return results.indices.contains(selectedIndex) ? results[selectedIndex] : nil
+    }
+
+    private func execute(at index: Int) {
+        let results = QuickSearchEngine.shared.results
+        guard results.indices.contains(index) else { return }
+        let result = results[index]
+        QuickSearchEngine.shared.recordExecution(of: result)
         close()
         result.action()
     }
@@ -275,10 +342,41 @@ final class QuickSearchPanelController {
     // MARK: - Monitors khi panel mở
 
     private func armPanelMonitors() {
-        // ↑/↓/Esc trước khi TextField thấy chúng (panel là key window).
+        // ↑/↓/⌃N/⌃P/⌘1…9/⌘↵/⌥↵/⌘C/Esc trước khi TextField thấy chúng (panel là key window).
         if panelKeyMonitor == nil {
             panelKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else { return event }
+                let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if mods == .control, let chars = event.charactersIgnoringModifiers?.lowercased() {
+                    if chars == "n" {
+                        Task { @MainActor in self.move(1) }
+                        return nil
+                    }
+                    if chars == "p" {
+                        Task { @MainActor in self.move(-1) }
+                        return nil
+                    }
+                }
+                if mods == .command, Int(event.keyCode) == 36 { // ⌘↵ hành động phụ
+                    Task { @MainActor in self.executeSecondarySelected() }
+                    return nil
+                }
+                if mods == .option, Int(event.keyCode) == 36 { // ⌥↵ hành động thứ 3 (VD: Thoát app)
+                    Task { @MainActor in self.executeTertiarySelected() }
+                    return nil
+                }
+                if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
+                    // Chỉ chép giá trị dòng đang chọn khi ô tìm KHÔNG có vùng chữ đang bôi đen.
+                    let hasTextSelection = (self.panel?.firstResponder as? NSTextView)?.selectedRange().length ?? 0 > 0
+                    if !hasTextSelection, self.copySelectedValue() {
+                        return nil
+                    }
+                }
+                if mods == .command, let chars = event.charactersIgnoringModifiers,
+                   let digit = Int(chars), (1...9).contains(digit) {
+                    Task { @MainActor in self.execute(at: digit - 1) }
+                    return nil
+                }
                 switch Int(event.keyCode) {
                 case 53: // Esc
                     Task { @MainActor in self.close() }

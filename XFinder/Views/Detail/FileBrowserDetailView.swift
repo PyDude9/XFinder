@@ -3,7 +3,7 @@ import AppKit
 
 /// Unified File Browser settings, hosted in the main XFinder window.
 struct FileBrowserDetailView: View {
-    @AppStorage("fileBrowser.enabled") private var enabled = true
+    @AppStorage("fileBrowser.enabled") private var enabled = false
     @AppStorage("fileBrowser.globalHotkey") private var globalHotkey = false
     @AppStorage("fileBrowser.launcherShortcut") private var launcherShortcut = "controlOptionCommandF"
     @State private var settings = BrowserSettings.shared

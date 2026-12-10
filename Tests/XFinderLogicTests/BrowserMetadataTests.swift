@@ -2,7 +2,11 @@ import XCTest
 
 @MainActor final class BrowserMetadataTests: XCTestCase {
     private func fixture() -> MetadataStore {
-        MetadataStore(databaseURL: URL(fileURLWithPath: "/tmp/xfinder-metadata-tests-\(UUID().uuidString)/metadata.sqlite"))
+        let dir = URL(fileURLWithPath: "/tmp/xfinder-metadata-tests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        return MetadataStore(databaseURL: dir.appendingPathComponent("metadata.sqlite"))
     }
 
     private func eventually(_ condition: @MainActor () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async {

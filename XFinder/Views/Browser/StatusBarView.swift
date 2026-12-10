@@ -8,6 +8,13 @@ struct StatusBarView: View {
     let pane: PaneState
 
     @State private var freeSpace: Int64?
+    @State private var gitStatus: GitRepoStatus?
+    @State private var lastGitPath: String?
+
+    private struct GitTrigger: Equatable {
+        let path: String
+        let revision: Int
+    }
 
     var body: some View {
         HStack(spacing: XFinderTokens.Space.inline) {
@@ -15,6 +22,9 @@ struct StatusBarView: View {
                 .font(XFinderTokens.Font.caption)
                 .foregroundColor(.secondary)
                 .lineLimit(1)
+            if let gitStatus {
+                gitChip(gitStatus.summary)
+            }
             Spacer()
             if let trailing = trailingText {
                 Text(trailing)
@@ -28,6 +38,100 @@ struct StatusBarView: View {
         .task(id: pane.path) {
             freeSpace = await FreeSpaceCache.shared.freeSpace(of: pane.path)
         }
+        .task(id: GitTrigger(path: pane.path, revision: pane.listingRevision)) {
+            let currentPath = pane.path
+            let pathChanged = lastGitPath != currentPath
+            lastGitPath = currentPath
+            if pathChanged, let existingRoot = gitStatus?.repoRoot, !Self.isSubpath(currentPath, of: existingRoot) {
+                gitStatus = nil
+            }
+            if !pathChanged {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            guard !Task.isCancelled else { return }
+            let fetched = await GitStatusProvider.status(forDirectory: currentPath)
+            guard !Task.isCancelled else { return }
+            gitStatus = fetched
+        }
+    }
+
+    private static func isSubpath(_ path: String, of root: String) -> Bool {
+        if path == root { return true }
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        return path.hasPrefix(prefix)
+    }
+
+    private func gitChip(_ summary: GitStatusSummary) -> some View {
+        let branchLabel = summary.branch ?? "HEAD"
+        return HStack(spacing: 4) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.secondary)
+            Text(branchLabel)
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if summary.ahead > 0 {
+                Text("↑\(summary.ahead)")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
+            }
+            if summary.behind > 0 {
+                Text("↓\(summary.behind)")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
+            }
+            if summary.staged > 0 {
+                Text("+\(summary.staged)")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.green)
+            }
+            if summary.modified > 0 {
+                Text("~\(summary.modified)")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.orange)
+            }
+            if summary.untracked > 0 {
+                Text("?\(summary.untracked)")
+                    .font(XFinderTokens.Font.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, XFinderTokens.Space.tight)
+        .padding(.vertical, 1)
+        .background(
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                .fill(XFinderTokens.Fill.inset)
+        )
+        .help(gitTooltip(summary))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(gitTooltip(summary))
+    }
+
+    private func gitTooltip(_ summary: GitStatusSummary) -> String {
+        let branchLabel = summary.branch ?? "HEAD"
+        var parts = ["\(L10n.t("Nhánh Git: "))\(branchLabel)"]
+        if summary.ahead > 0 {
+            parts.append("\(L10n.t("Trước upstream: "))\(summary.ahead)")
+        }
+        if summary.behind > 0 {
+            parts.append("\(L10n.t("Sau upstream: "))\(summary.behind)")
+        }
+        if summary.isClean {
+            parts.append(L10n.t("Thư mục làm việc sạch"))
+        } else {
+            if summary.staged > 0 {
+                parts.append("\(L10n.t("Đã stage: "))\(summary.staged)")
+            }
+            if summary.modified > 0 {
+                parts.append("\(L10n.t("Đã sửa: "))\(summary.modified)")
+            }
+            if summary.untracked > 0 {
+                parts.append("\(L10n.t("Chưa theo dõi: "))\(summary.untracked)")
+            }
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var statusText: String {

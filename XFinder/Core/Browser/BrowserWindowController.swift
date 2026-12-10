@@ -514,17 +514,43 @@ import os
 
     // MARK: - Quick Look
 
+    func window(for model: BrowserWindowModel) -> BrowserWindow? {
+        windows.first { modelsByWindow[ObjectIdentifier($0)] === model }
+    }
+
     func toggleQuickLook(for model: BrowserWindowModel) {
         guard let panel = QLPreviewPanel.shared() else { return }
-        if panel.isVisible, quickLookModel === model {
+        if panel.isVisible, quickLookModel === model, panel.dataSource === quickLook {
             panel.orderOut(nil)
+            quickLookModel = nil
             return
         }
         quickLookModel = model
+        quickLook.hostWindow = window(for: model)
         quickLook.items = model.active.selectedEntries.map { URL(fileURLWithPath: $0.path) }
         panel.dataSource = quickLook
+        panel.delegate = quickLook
+        panel.updateController()
+        panel.reloadData()
         panel.makeKeyAndOrderFront(nil)
         observeQuickLookSelection(of: model)
+    }
+
+    func bindQuickLook(to panel: QLPreviewPanel, model: BrowserWindowModel) {
+        quickLookModel = model
+        quickLook.hostWindow = window(for: model)
+        quickLook.items = model.active.selectedEntries.map { URL(fileURLWithPath: $0.path) }
+        panel.dataSource = quickLook
+        panel.delegate = quickLook
+        panel.reloadData()
+        observeQuickLookSelection(of: model)
+    }
+
+    func unbindQuickLook(from panel: QLPreviewPanel) {
+        if panel.dataSource === quickLook {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
     }
 
     /// Keeps the panel's items in step with the active pane's selection while it stays open — the panel itself is
@@ -668,6 +694,25 @@ final class BrowserWindow: NSWindow {
         return returnOpens ? .open : nil   // nil ⇒ let `.rename`'s own ⌘-less Return binding fire as before.
     }
 
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        modelForThisWindow() != nil
+    }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        guard let panel, let model = modelForThisWindow() else { return }
+        if ArchiveTreeRules.isArchiveVirtualPath(model.active.path) {
+            ArchiveQuickLookController.shared.bind(to: panel, model: model)
+        } else {
+            BrowserWindowController.shared.bindQuickLook(to: panel, model: model)
+        }
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        guard let panel else { return }
+        BrowserWindowController.shared.unbindQuickLook(from: panel)
+        ArchiveQuickLookController.shared.unbind(from: panel)
+    }
+
     private func modelForThisWindow() -> BrowserWindowModel? {
         BrowserWindowController.shared.model(for: self)
     }
@@ -796,13 +841,30 @@ private extension BrowserWindowController {
 /// the same reason the existing `QuickLookController`/`ClipboardQLController` in this codebase are not `@MainActor`
 /// either. `items` is written and read only from the main thread in practice (every caller is `@MainActor`), same
 /// as those two reference controllers' own un-isolated `url` property.
-private final class BrowserQuickLookController: NSObject, QLPreviewPanelDataSource {
+private final class BrowserQuickLookController: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate, @unchecked Sendable {
     var items: [URL] = []
+    nonisolated(unsafe) weak var hostWindow: NSWindow?
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { items.count }
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
         guard items.indices.contains(index) else { return nil }
         return items[index] as QLPreviewItem
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        guard let event, event.type == .keyDown else { return false }
+        switch event.keyCode {
+        case 123, 124, 125, 126: // Left, Right, Down, Up arrows follow selection in the Browser window
+            let win = hostWindow
+            MainActor.assumeIsolated {
+                if let current = NSApp.currentEvent {
+                    win?.firstResponder?.keyDown(with: current)
+                }
+            }
+            return true
+        default:
+            return false
+        }
     }
 }
 

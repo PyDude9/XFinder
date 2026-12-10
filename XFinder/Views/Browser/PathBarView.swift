@@ -15,6 +15,22 @@ struct PathBarView: View {
         HStack(spacing: XFinderTokens.PaneChrome.componentSpacing) {
             if let virtual: VirtualLocation = VirtualLocation.parse(pane.path) {
                 PathBarVirtualLabel(location: virtual)
+            } else if let archiveLoc = ArchiveTreeRules.parseArchiveVirtualPath(pane.path) {
+                let items: [ArchivePathBarItem] = PathBarRules.archiveItems(
+                    archivePath: archiveLoc.archivePath,
+                    innerPath: archiveLoc.innerPath,
+                    home: NSHomeDirectory()
+                )
+                ForEach(items.indices, id: \.self) { (index: Int) in
+                    let item: ArchivePathBarItem = items[index]
+                    if index > 0 {
+                        PathBarSeparator()
+                    }
+                    PathBarArchiveSegment(item: item, isCurrent: index == items.count - 1) {
+                        navigate(to: item.targetPath)
+                    }
+                    .layoutPriority(index == items.count - 1 ? 1 : 0)
+                }
             } else {
                 let paths: [String] = PathBarRules.componentPaths(for: pane.path, home: NSHomeDirectory())
                 ForEach(paths.indices, id: \.self) { (index: Int) in
@@ -75,6 +91,61 @@ private struct PathBarSeparator: View {
             .font(XFinderTokens.PaneChrome.separatorFont)
             .foregroundColor(.secondary)
             .accessibilityHidden(true)
+    }
+}
+
+struct ArchivePathBarItem: Equatable {
+    enum Kind: Equatable {
+        case diskFolder(String)
+        case archiveRoot(String)
+        case innerFolder(name: String)
+    }
+    let kind: Kind
+    let targetPath: String
+    let tooltip: String
+}
+
+private struct PathBarArchiveSegment: View {
+    let item: ArchivePathBarItem
+    let isCurrent: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: XFinderTokens.PaneChrome.componentSpacing) {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .frame(width: XFinderTokens.PaneChrome.pathIconSize, height: XFinderTokens.PaneChrome.pathIconSize)
+                Text(labelText)
+                    .font(XFinderTokens.Font.rowValue)
+                    .foregroundColor(isCurrent ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(item.tooltip)
+    }
+
+    private var iconImage: NSImage {
+        switch item.kind {
+        case .diskFolder(let path), .archiveRoot(let path):
+            return FileIconCache.shared.icon(forPath: path)
+        case .innerFolder:
+            return NSWorkspace.shared.icon(for: .folder)
+        }
+    }
+
+    private var labelText: String {
+        switch item.kind {
+        case .diskFolder(let path):
+            return PaneChromeNameCache.shared.displayName(forPath: path)
+        case .archiveRoot(let path):
+            return (path as NSString).lastPathComponent
+        case .innerFolder(let name):
+            return name
+        }
     }
 }
 
@@ -141,6 +212,33 @@ enum PathBarRules {
         guard path.hasPrefix("/") else { return path }
         let parts: [Substring] = path.split(separator: "/", omittingEmptySubsequences: true)
         return parts.isEmpty ? "/" : "/" + parts.joined(separator: "/")
+    }
+
+    static func archiveItems(archivePath: String, innerPath: String, home: String) -> [ArchivePathBarItem] {
+        let parentDisk = (archivePath as NSString).deletingLastPathComponent
+        let diskComponents = componentPaths(for: parentDisk.isEmpty ? "/" : parentDisk, home: home)
+        var items: [ArchivePathBarItem] = diskComponents.map {
+            ArchivePathBarItem(kind: .diskFolder($0), targetPath: $0, tooltip: $0)
+        }
+        items.append(ArchivePathBarItem(
+            kind: .archiveRoot(archivePath),
+            targetPath: ArchiveTreeRules.encodeLocation(.archive(archivePath: archivePath, innerPath: "")),
+            tooltip: archivePath
+        ))
+        let cleanInner = ArchiveTreeRules.normalizeInnerPath(innerPath) ?? ""
+        if !cleanInner.isEmpty {
+            var running = ""
+            for part in cleanInner.split(separator: "/") {
+                let name = String(part)
+                running = running.isEmpty ? name : running + "/" + name
+                items.append(ArchivePathBarItem(
+                    kind: .innerFolder(name: name),
+                    targetPath: ArchiveTreeRules.encodeLocation(.archive(archivePath: archivePath, innerPath: running)),
+                    tooltip: "\(archivePath)!/\(running)"
+                ))
+            }
+        }
+        return items
     }
 }
 

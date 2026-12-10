@@ -8,28 +8,55 @@ import SwiftUI
 /// ⌘V (or plain-text paste) via CGEvent. Requires Accessibility trust —
 /// callers gate on `WindowManager.isTrusted` and show the grant flow otherwise.
 enum ClipboardPasteEngine {
+    /// Marker on synthesized ⌘V CGEvents so `ClipboardShelfController`'s session event tap does not
+    /// mistake a deliberate card paste for a manual Paste Stack ⌘V press.
+    static let syntheticTag: Int64 = 0x5846_4350 // "XFCP"
 
-    /// Activate `pid` then synthesize ⌘V after a short settle delay.
+    /// Activate `pid` then synthesize ⌘V after focus settles.
     @discardableResult
-    static func paste(record: ClipboardRecord, to pid: pid_t?, plainText: Bool = false) -> Bool {
+    static func paste(
+        record: ClipboardRecord,
+        to pid: pid_t?,
+        plainText: Bool = false,
+        completion: (@MainActor @Sendable () -> Void)? = nil
+    ) -> Bool {
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let target: NotchClipboardRules.PasteTarget
+        if let pid, pid > 0, pid != mine {
+            target = .external(pid)
+        } else {
+            target = .none
+        }
+        return paste(record: record, toTarget: target, plainText: plainText, completion: completion)
+    }
+
+    /// Full target-aware paste: supports external apps (already frontmost or needing `NSWorkspace.openApplication`)
+    /// AND XFinder's own regular windows (e.g. LocalChat, Crew, Browser search) when hovered from XFinder.
+    @discardableResult
+    static func paste(
+        record: ClipboardRecord,
+        toTarget target: NotchClipboardRules.PasteTarget,
+        plainText: Bool = false,
+        completion: (@MainActor @Sendable () -> Void)? = nil
+    ) -> Bool {
         guard !record.isLocked else { return false }   // D4: a sealed row has nothing a user wants pasted — only ciphertext
         guard WindowManager.isTrusted else { return false }
         guard writeToPasteboard(record: record, plainText: plainText) else { return false }
-        let mine = ProcessInfo.processInfo.processIdentifier
-        guard let targetPID = pid, targetPID != mine else {
-            // No external target: content copied to clipboard; skip ⌘V synthesis
-            // to avoid pasting recursively into XFinder itself.
-            ClipboardSounds.playPaste()
-            return true
-        }
-        if let app = NSRunningApplication(processIdentifier: targetPID) {
-            app.activate(options: [.activateAllWindows])
-        }
-        // Let the target app front before the keystroke lands.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            synthesizeCommandV()
-        }
         ClipboardSounds.playPaste()
+        deliverCommandV(to: target, completion: completion)
+        return true
+    }
+
+    /// Writes plain UTF-8 text to the pasteboard and, when Accessibility is granted and `pid` is valid,
+    /// returns focus to that app and synthesizes ⌘V (used by Command Palette Calculator & Snippets).
+    @discardableResult
+    static func pasteText(_ text: String, to pid: pid_t?) -> Bool {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        guard pb.setString(text, forType: .string) else { return false }
+        let mine = ProcessInfo.processInfo.processIdentifier
+        guard WindowManager.isTrusted, let pid, pid > 0, pid != mine else { return false }
+        deliverCommandV(to: .external(pid), completion: nil)
         return true
     }
 
@@ -57,19 +84,38 @@ enum ClipboardPasteEngine {
             }
             return true
         case .file:
-            guard let path = record.payloadPath ?? record.metadata["path"],
-                  FileManager.default.fileExists(atPath: path) else { return false }
-            return pb.writeObjects([URL(fileURLWithPath: path) as NSURL])
+            let paths = NotchClipboardRules.decodeFilePaths(
+                encoded: record.metadata["paths"],
+                fallbackSinglePath: record.payloadPath ?? record.metadata["path"]
+            ).filter { FileManager.default.fileExists(atPath: $0) }
+            guard !paths.isEmpty else { return false }
+            let urls = paths.map { URL(fileURLWithPath: $0) as NSURL }
+            guard pb.writeObjects(urls) else { return false }
+            if paths.count == 1 {
+                _ = pb.setPropertyList(paths, forType: NSPasteboard.PasteboardType("NSFilenamesPboardType"))
+            }
+            return true
         case .image:
             if plainText, let ocr = record.ocrText, !ocr.isEmpty {
                 return pb.setString(ocr, forType: .string)
             }
             guard let path = record.payloadPath ?? record.thumbnailPath else { return false }
+            let origFileURL: URL? = {
+                guard let orig = record.metadata["path"],
+                      !orig.isEmpty,
+                      !orig.contains("/XFinder/"),
+                      FileManager.default.fileExists(atPath: orig) else { return nil }
+                return URL(fileURLWithPath: orig)
+            }()
             if let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
-               ImagePasteboard.write(imageData: data, to: pb) { return true }
+               ImagePasteboard.write(imageData: data, fileURL: origFileURL, to: pb) { return true }
             // What ImageIO cannot read (an SVG file) still goes through AppKit.
             if let img = NSImage(contentsOfFile: path) {
-                pb.writeObjects([img])
+                if let origFileURL {
+                    pb.writeObjects([origFileURL as NSURL, img])
+                } else {
+                    pb.writeObjects([img])
+                }
                 return true
             }
             return false
@@ -132,26 +178,110 @@ enum ClipboardPasteEngine {
     static func paste(unlocked: BoardLock.UnlockedClip, to pid: pid_t?, plainText: Bool = false) -> Bool {
         guard WindowManager.isTrusted else { return false }
         guard writeToPasteboard(unlocked: unlocked, plainText: plainText) else { return false }
-        let mine = ProcessInfo.processInfo.processIdentifier
-        guard let targetPID = pid, targetPID != mine else {
-            ClipboardSounds.playPaste()
-            return true
-        }
-        if let app = NSRunningApplication(processIdentifier: targetPID) {
-            app.activate(options: [.activateAllWindows])
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            synthesizeCommandV()
-        }
         ClipboardSounds.playPaste()
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let target: NotchClipboardRules.PasteTarget
+        if let pid, pid > 0, pid != mine {
+            target = .external(pid)
+        } else {
+            target = .none
+        }
+        deliverCommandV(to: target, completion: nil)
         return true
     }
 
+    /// Brings the target app/window into keyboard focus using `NSWorkspace.openApplication` (macOS 14+ safe;
+    /// skips redundant activation when the external app is already frontmost after `SurfacePanel.orderOut`)
+    /// and posts ⌘V once WindowServer completes key-window transfer.
+    private static func deliverCommandV(
+        to target: NotchClipboardRules.PasteTarget,
+        completion: (@MainActor @Sendable () -> Void)?
+    ) {
+        switch target {
+        case .none:
+            if let completion {
+                Task { @MainActor in completion() }
+            }
+        case .xfinderWindow:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                MainActor.assumeIsolated {
+                    if let win = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
+                        win.makeKeyAndOrderFront(nil)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        synthesizeCommandV()
+                        if let completion {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                                MainActor.assumeIsolated { completion() }
+                            }
+                        }
+                    }
+                }
+            }
+        case .external(let targetPID):
+            let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if frontPID == targetPID {
+                // External app is already frontmost; ordering out our nonactivating SurfacePanel immediately
+                // hands keyWindow back to the app's focused input field without raising background windows.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) {
+                    synthesizeCommandV()
+                    if let completion {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                            MainActor.assumeIsolated { completion() }
+                        }
+                    }
+                }
+                return
+            }
+            guard let app = NSRunningApplication(processIdentifier: targetPID), !app.isTerminated else {
+                if let completion {
+                    Task { @MainActor in completion() }
+                }
+                return
+            }
+            if let appURL = app.bundleURL {
+                let cfg = NSWorkspace.OpenConfiguration()
+                cfg.activates = true
+                NSWorkspace.shared.openApplication(at: appURL, configuration: cfg) { _, _ in
+                    waitForFrontmostAndPaste(targetPID: targetPID, attemptsLeft: 10, completion: completion)
+                }
+            } else {
+                _ = app.activate()
+                waitForFrontmostAndPaste(targetPID: targetPID, attemptsLeft: 10, completion: completion)
+            }
+        }
+    }
+
+    private static func waitForFrontmostAndPaste(
+        targetPID: pid_t,
+        attemptsLeft: Int,
+        completion: (@MainActor @Sendable () -> Void)?
+    ) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+            let activePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if activePID == targetPID || attemptsLeft <= 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+                    synthesizeCommandV()
+                    if let completion {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                            MainActor.assumeIsolated { completion() }
+                        }
+                    }
+                }
+            } else {
+                waitForFrontmostAndPaste(targetPID: targetPID, attemptsLeft: attemptsLeft - 1, completion: completion)
+            }
+        }
+    }
+
     private static func synthesizeCommandV() {
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0x09, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 0x09, keyDown: false) else { return }
+        let src = CGEventSource(stateID: .combinedSessionState)
+        guard let down = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: false) else { return }
         down.flags = .maskCommand
         up.flags = .maskCommand
+        down.setIntegerValueField(.eventSourceUserData, value: syntheticTag)
+        up.setIntegerValueField(.eventSourceUserData, value: syntheticTag)
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
     }
@@ -402,6 +532,12 @@ enum ClipboardClassifier {
 
     /// Detects credit card numbers (Luhn candidate, 13-19 digits) to prevent saving payment secrets.
     static func looksLikeCreditCard(_ t: String) -> Bool {
+        #if !SWIFT_PACKAGE
+        var copy = t
+        return copy.withUTF8 { utf8 in
+            xf_clip_looks_like_credit_card(utf8.baseAddress, utf8.count)
+        }
+        #else
         let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = trimmed.filter { $0.isNumber }
         guard (13...19).contains(digits.count),
@@ -419,6 +555,42 @@ enum ClipboardClassifier {
             }
         }
         return sum % 10 == 0
+        #endif
+    }
+
+    /// Vietnamese diacritic- and case-insensitive multi-word Clipboard query matcher backed by `xf-state`.
+    static func matchesSearchQuery(_ query: String, snippet: String?, ocr: String?, title: String?) -> Bool {
+        #if !SWIFT_PACKAGE
+        var q = query
+        var s = snippet ?? ""
+        var o = ocr ?? ""
+        var t = title ?? ""
+        return q.withUTF8 { qBuf in
+            s.withUTF8 { sBuf in
+                o.withUTF8 { oBuf in
+                    t.withUTF8 { tBuf in
+                        xf_clip_matches_query(
+                            qBuf.baseAddress, qBuf.count,
+                            sBuf.baseAddress, sBuf.count,
+                            oBuf.baseAddress, oBuf.count,
+                            tBuf.baseAddress, tBuf.count
+                        )
+                    }
+                }
+            }
+        }
+        #else
+        let words = query
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .replacingOccurrences(of: "đ", with: "d")
+            .split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let fields = [snippet ?? "", ocr ?? "", title ?? ""].map {
+            $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                .replacingOccurrences(of: "đ", with: "d")
+        }
+        return words.allSatisfy { w in fields.contains { $0.contains(w) } }
+        #endif
     }
 
     /// A preview image when the record or its text points at an IMAGE file on disk. Never hands a non-image file to
@@ -652,9 +824,12 @@ final class ClipboardIntelligenceEngine {
 /// measured 2026-10-23 with a 1628×6710 capture: 94 MB left in the app per copy, against 4 MB this way.
 enum ImagePasteboard {
     @discardableResult
-    static func write(imageData data: Data, to pb: NSPasteboard) -> Bool {
+    static func write(imageData data: Data, fileURL: URL? = nil, to pb: NSPasteboard) -> Bool {
         guard let png = ClipboardImageStore.png(from: data) else { return false }
         let item = NSPasteboardItem()
+        if let fileURL {
+            item.setString(fileURL.absoluteString, forType: .fileURL)
+        }
         item.setData(png, forType: .png)
         // The pasteboard item keeps its provider (measured: served after the last reference here was gone).
         item.setDataProvider(LazyTIFFProvider(png: png), forTypes: [.tiff])

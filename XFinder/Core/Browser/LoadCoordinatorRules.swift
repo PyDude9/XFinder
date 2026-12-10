@@ -1,6 +1,6 @@
 import Foundation
 
-/// XF-T32 W0 — pure decisions for `DirectoryLoadCoordinator` (contract §B, docs/specs/XF-T32-w0-contract.md).
+/// XF-T32 W0 / XF-T42 W3 — pure decisions for `DirectoryLoadCoordinator` (contract §B, docs/specs/XF-T32-w0-contract.md).
 /// Foundation-only; symlinked into `Tests/XFinderLogicTests`.
 enum ListingSource: Sendable { case cache, disk }
 
@@ -9,11 +9,42 @@ struct ListingDelivery: Sendable {
     let entries: [DirectoryEntry]
     let source: ListingSource
     let token: ListingToken?
-    /// `false` = a stale cache copy; the disk read that replaces it is already on its way (stale-while-revalidate).
+    /// `false` = a stale cache copy or an in-progress streaming disk batch; the final disk delivery is on its way.
     let isFinal: Bool
 }
 
 enum LoadCoordinatorRules {
+    /// `MNT_LOCAL` (`0x00001000` in `<sys/mount.h>`): cleared on SMB, NFS, AFP and WebDAV mounts.
+    static let mntLocalFlag: UInt32 = 0x0000_1000
+    /// Fast-probe timeout before blocking `getattrlistbulk` on a sleeping or disconnected network mount.
+    static let networkProbeTimeout: TimeInterval = 2.0
+    /// Batch size handed to `DirectoryReader.stream`.
+    static let streamBatchSize: Int = 512
+    /// Minimum accumulated entries (or elapsed time) before emitting an uncached partial delivery.
+    static let progressiveMinEntries: Int = 2_048
+    static let firstBatchMaxLatencyMs: Int64 = 45
+    static let progressiveIntervalMs: Int64 = 120
+
+    static func isNetworkMount(flags: UInt32) -> Bool {
+        (flags & mntLocalFlag) == 0
+    }
+
+    /// Decides whether an intermediate `DirectoryReader.stream` batch should be published to subscribers before
+    /// the whole directory scan finishes. Cached / refreshing sessions (`hasPriorDelivery == true`) wait for the
+    /// complete snapshot so existing rows never disappear mid-refresh.
+    static func shouldEmitProgressiveBatch(
+        hasPriorDelivery: Bool,
+        accumulatedCount: Int,
+        elapsedMs: Int64,
+        lastEmitMs: Int64?
+    ) -> Bool {
+        guard !hasPriorDelivery, accumulatedCount > 0 else { return false }
+        if let lastEmit: Int64 = lastEmitMs {
+            return (elapsedMs - lastEmit) >= progressiveIntervalMs
+        }
+        return accumulatedCount >= progressiveMinEntries || elapsedMs >= firstBatchMaxLatencyMs
+    }
+
     /// Folds `.`, `..`, duplicate and trailing slashes without touching the file system (symlinks, `/private`
     /// stay as spelled). `..` above the root stays at the root; a relative path stays relative; "" stays "".
     static func lexicalPath(_ path: String) -> String {

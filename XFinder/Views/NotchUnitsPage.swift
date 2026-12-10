@@ -69,18 +69,18 @@ struct NotchUnitsPage: View {
                 } label: {
                     Text(categoryLabel(category))
                         .font(XFinderTokens.Font.caption)
-                        .fontWeight(.medium)
-                        .foregroundStyle(selected ? Color.black : N.toolbarIcon)
+                        .fontWeight(selected ? .semibold : .medium)
+                        .foregroundStyle(selected ? Color.white : N.toolbarIcon)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white.opacity(selected ? 1 : 0)))
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0)))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(2)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
     }
 
     // MARK: - Row 2: Locale number input + From unit + Swap + To unit

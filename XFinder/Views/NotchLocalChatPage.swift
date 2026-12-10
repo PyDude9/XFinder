@@ -61,23 +61,19 @@ struct NotchLocalChatPage: View {
     private var headerRow: some View {
         HStack(spacing: XFinderTokens.Space.tight) {
             Image(systemName: "apple.intelligence")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(model.availability.isAvailable ? accent : .white.opacity(0.65))
-
-            Text(L10n.t("Chat trên máy"))
-                .font(XFinderTokens.Font.row)
-                .lineLimit(1)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(model.availability.isAvailable ? accent : .white.opacity(0.60))
 
             statusBadge
 
             Spacer(minLength: XFinderTokens.Space.tight)
 
-            if model.availability.isAvailable {
+            let hasSession = model.hasConversation || model.isGenerating || model.lastError != nil || model.isContextWindowFull
+            if model.availability.isAvailable && hasSession {
                 Button(L10n.t("Cuộc trò chuyện mới")) {
                     model.resetConversation()
                 }
                 .buttonStyle(NotchPillButtonStyle(primary: false))
-                .disabled(!model.hasConversation && !model.isGenerating && model.lastError == nil && !model.isContextWindowFull)
                 .help(L10n.t("Xóa lịch sử và bắt đầu ngữ cảnh mới"))
                 .accessibilityLabel(L10n.t("Cuộc trò chuyện mới"))
             }
@@ -174,14 +170,15 @@ struct NotchLocalChatPage: View {
     private var historySection: some View {
         Group {
             if model.messages.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.t("Hỏi nhanh bằng mô hình trên máy."))
                         .font(XFinderTokens.Font.rowValue)
-                        .opacity(0.85)
+                        .foregroundStyle(.white.opacity(0.88))
                     Text(L10n.t("Không dùng mạng, không đọc Clipboard hay thiết lập Giọng nói. Lịch sử chỉ lưu trong bộ nhớ phiên chạy này."))
                         .font(XFinderTokens.Font.caption)
-                        .opacity(0.5)
+                        .foregroundStyle(.white.opacity(0.52))
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 420, alignment: .leading)
                 }
                 .padding(.top, 2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -288,10 +285,20 @@ struct NotchLocalChatPage: View {
                 .help(L10n.t("Dừng câu trả lời đang tạo"))
                 .accessibilityLabel(L10n.t("Dừng câu trả lời"))
             } else {
-                Button(L10n.t("Gửi")) {
+                Button {
                     model.sendPrompt()
+                } label: {
+                    Text(L10n.t("Gửi"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(model.canSend ? Color.black : Color.white.opacity(0.35))
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                                .fill(model.canSend ? Color.white : Color.white.opacity(0.08))
+                        )
                 }
-                .buttonStyle(NotchPillButtonStyle(primary: true))
+                .buttonStyle(.plain)
                 .disabled(!model.canSend)
                 .help(sendButtonHelpText)
                 .accessibilityLabel(L10n.t("Gửi câu hỏi"))

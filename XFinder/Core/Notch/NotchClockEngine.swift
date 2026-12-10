@@ -25,6 +25,38 @@ enum NotchClockMode: String, CaseIterable, Codable, Equatable, Sendable, Identif
     }
 }
 
+/// Seven visual themes for the Focus Timer Card & Detached Floating Timer Window (BuildNotch Spec §3.1.C).
+enum NotchTimerTheme: String, CaseIterable, Codable, Equatable, Identifiable, Sendable {
+    case clean
+    case pixelDusk
+    case dots
+    case retroClock
+    case zen
+    case cyberHUD
+    case focusTerminal
+
+    static let storageKey = "notch.timer.theme.v1"
+
+    var id: String { rawValue }
+
+    var titleKey: String {
+        switch self {
+        case .clean: return "Clean"
+        case .pixelDusk: return "Pixel dusk"
+        case .dots: return "Dots"
+        case .retroClock: return "Retro clock"
+        case .zen: return "Zen"
+        case .cyberHUD: return "Cyber HUD"
+        case .focusTerminal: return "Focus terminal"
+        }
+    }
+
+    static func parse(_ raw: String?) -> NotchTimerTheme {
+        guard let raw, let parsed = NotchTimerTheme(rawValue: raw) else { return .clean }
+        return parsed
+    }
+}
+
 /// Pure wall-clock stopwatch: running = `startedAt != nil`, paused = `startedAt == nil && isActive`.
 /// Survives sleep/wake and relaunch via `accumulated + max(0, now - startedAt)`.
 struct NotchStopwatch: Equatable, Codable, Sendable {
@@ -121,17 +153,40 @@ struct NotchPomodoro: Equatable, Codable, Sendable {
         var shortBreakMinutes: Int = 5
         var longBreakMinutes: Int = 15
         var cyclesBeforeLongBreak: Int = 4
+        var autoStartBreaks: Bool = false
+        var autoStartNextFocus: Bool = false
 
         init(
             focusMinutes: Int = 25,
             shortBreakMinutes: Int = 5,
             longBreakMinutes: Int = 15,
-            cyclesBeforeLongBreak: Int = 4
+            cyclesBeforeLongBreak: Int = 4,
+            autoStartBreaks: Bool = false,
+            autoStartNextFocus: Bool = false
         ) {
-            self.focusMinutes = min(max(focusMinutes, 5), 90)
+            self.focusMinutes = min(max(focusMinutes, 1), 90)
             self.shortBreakMinutes = min(max(shortBreakMinutes, 1), 30)
-            self.longBreakMinutes = min(max(longBreakMinutes, 5), 60)
+            self.longBreakMinutes = min(max(longBreakMinutes, 1), 60)
             self.cyclesBeforeLongBreak = min(max(cyclesBeforeLongBreak, 2), 8)
+            self.autoStartBreaks = autoStartBreaks
+            self.autoStartNextFocus = autoStartNextFocus
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case focusMinutes, shortBreakMinutes, longBreakMinutes, cyclesBeforeLongBreak
+            case autoStartBreaks, autoStartNextFocus
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                focusMinutes: try c.decodeIfPresent(Int.self, forKey: .focusMinutes) ?? 25,
+                shortBreakMinutes: try c.decodeIfPresent(Int.self, forKey: .shortBreakMinutes) ?? 5,
+                longBreakMinutes: try c.decodeIfPresent(Int.self, forKey: .longBreakMinutes) ?? 15,
+                cyclesBeforeLongBreak: try c.decodeIfPresent(Int.self, forKey: .cyclesBeforeLongBreak) ?? 4,
+                autoStartBreaks: try c.decodeIfPresent(Bool.self, forKey: .autoStartBreaks) ?? false,
+                autoStartNextFocus: try c.decodeIfPresent(Bool.self, forKey: .autoStartNextFocus) ?? false
+            )
         }
 
         func duration(for phase: Phase) -> TimeInterval {
@@ -200,6 +255,16 @@ struct NotchPomodoro: Equatable, Codable, Sendable {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// Switches directly to the chosen phase (`focus` / `shortBreak` / `longBreak`) in ready state.
+    func selecting(phase nextPhase: Phase) -> NotchPomodoro {
+        var next = self
+        next.phase = nextPhase
+        next.duration = config.duration(for: nextPhase)
+        next.endsAt = nil
+        next.pausedRemaining = nil
+        return next
+    }
+
     func started(at now: Date) -> NotchPomodoro {
         guard !isRunning else { return self }
         var copy = self
@@ -222,9 +287,19 @@ struct NotchPomodoro: Equatable, Codable, Sendable {
         return started(at: now)
     }
 
+    /// Updates timer configuration (durations and auto-start flags). If idle, updates current phase duration immediately.
+    func updating(config newConfig: Config) -> NotchPomodoro {
+        var copy = self
+        copy.config = newConfig
+        if !copy.isRunning && !copy.isPaused {
+            copy.duration = newConfig.duration(for: copy.phase)
+        }
+        return copy
+    }
+
     /// Completes the current phase, increments focus count when finishing `.focus`,
-    /// and prepares the next phase in ready (idle) state.
-    func advancedAfterCompletion() -> (state: NotchPomodoro, completed: Phase) {
+    /// and prepares the next phase (auto-starting if `autoStartBreaks` / `autoStartNextFocus` is enabled).
+    func advancedAfterCompletion(autoStartAt now: Date? = nil) -> (state: NotchPomodoro, completed: Phase) {
         let completed = phase
         var copy = self
         switch completed {
@@ -238,6 +313,12 @@ struct NotchPomodoro: Equatable, Codable, Sendable {
         copy.duration = copy.config.duration(for: copy.phase)
         copy.endsAt = nil
         copy.pausedRemaining = nil
+        if let now {
+            let shouldAutoStart = (copy.phase == .focus) ? copy.config.autoStartNextFocus : copy.config.autoStartBreaks
+            if shouldAutoStart {
+                copy = copy.started(at: now)
+            }
+        }
         return (copy, completed)
     }
 
@@ -503,7 +584,7 @@ struct NotchClockSuite: Equatable, Codable, Sendable {
         }
 
         if pomodoro.isPhaseFinished(at: now) {
-            let result = pomodoro.advancedAfterCompletion()
+            let result = pomodoro.advancedAfterCompletion(autoStartAt: now)
             pomodoro = result.state
             events.append(.pomodoroPhaseFinished(
                 completed: result.completed,

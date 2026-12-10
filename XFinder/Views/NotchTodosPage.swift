@@ -110,7 +110,7 @@ struct NotchTodosPage: View {
             }
         }
         .padding(2)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
     }
 
     private func filterButton(
@@ -124,13 +124,13 @@ struct NotchTodosPage: View {
                 Text(title)
                 Text("\(count)")
                     .monospacedDigit()
-                    .opacity(selected ? 0.7 : 0.6)
+                    .opacity(selected ? 0.8 : 0.55)
             }
-            .font(XFinderTokens.Font.caption).fontWeight(.medium)
-            .foregroundStyle(selected ? Color.black : N.toolbarIcon)
+            .font(XFinderTokens.Font.caption).fontWeight(selected ? .semibold : .medium)
+            .foregroundStyle(selected ? Color.white : N.toolbarIcon)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color.white.opacity(selected ? 1 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0)))
         }
         .buttonStyle(.plain)
     }

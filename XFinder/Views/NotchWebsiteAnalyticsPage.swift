@@ -110,17 +110,17 @@ public struct NotchWebsiteAnalyticsPage: View {
                     viewModel.selectProvider(kind)
                 } label: {
                     Text(isNarrow ? kind.shortName : kind.displayName)
-                        .font(.system(size: isNarrow ? 9 : 9.5, weight: selected ? .bold : .medium))
-                        .foregroundStyle(selected ? .black : .white.opacity(0.76))
+                        .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.68))
                         .padding(.horizontal, isNarrow ? 5 : 6.5)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.white.opacity(selected ? 0.92 : 0.0)))
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0.0)))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(2)
-        .background(Capsule().fill(Color.white.opacity(0.09)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.09)))
     }
 
     private func rangeSelector(isNarrow: Bool) -> some View {
@@ -131,17 +131,17 @@ public struct NotchWebsiteAnalyticsPage: View {
                     viewModel.selectRange(range)
                 } label: {
                     Text(range.shortLabel)
-                        .font(.system(size: isNarrow ? 8.5 : 9, weight: selected ? .bold : .medium, design: .monospaced))
-                        .foregroundStyle(selected ? .black : .white.opacity(0.75))
+                        .font(.system(size: isNarrow ? 9.5 : 10, weight: selected ? .semibold : .medium, design: .monospaced))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.68))
                         .padding(.horizontal, isNarrow ? 4.5 : 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.white.opacity(selected ? 0.92 : 0.0)))
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0.0)))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(2)
-        .background(Capsule().fill(Color.white.opacity(0.09)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.09)))
     }
 
     @ViewBuilder
@@ -152,18 +152,18 @@ public struct NotchWebsiteAnalyticsPage: View {
                     .fill(live > 0 ? Color.green : Color.white.opacity(0.4))
                     .frame(width: 5.5, height: 5.5)
                 Text("\(live)")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.92))
                     .monospacedDigit()
                 if !isNarrow {
                     Text(L10n.t("trực tuyến"))
-                        .font(.system(size: 8.5, weight: .medium))
+                        .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.65))
                 }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(Color.green.opacity(live > 0 ? 0.16 : 0.07)))
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.green.opacity(live > 0 ? 0.16 : 0.07)))
             .accessibilityLabel("\(live) \(L10n.t("trực tuyến"))")
         }
     }
@@ -367,11 +367,11 @@ public struct NotchWebsiteAnalyticsPage: View {
             selectedBreakdownTab = tab
         } label: {
             Text(title)
-                .font(.system(size: 8.5, weight: selected ? .bold : .medium))
-                .foregroundStyle(selected ? .black : .white.opacity(0.72))
+                .font(.system(size: 9.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .white : .white.opacity(0.68))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Capsule().fill(Color.white.opacity(selected ? 0.90 : 0.08)))
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.white.opacity(selected ? 0.18 : 0.08)))
         }
         .buttonStyle(.plain)
     }

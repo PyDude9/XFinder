@@ -2,9 +2,8 @@ import Foundation
 import AppKit
 import Observation
 
-/// Liên kết nhanh (kiểu TinyCast): từ khóa → URL. CRUD thật, lưu trong
-/// UserDefaults (`quickSearch.quicklinks`) — dùng trong Tìm nhanh của trang
-/// Tìm kiếm.
+/// Liên kết nhanh (chuẩn TinyCast): từ khóa → URL (hỗ trợ tham số `{query}` / `%s`, ví dụ `gg swift 6`,
+/// `gh xfinder`, `yt lofi`). CRUD thật, lưu trong UserDefaults (`quickSearch.quicklinks`).
 @MainActor @Observable
 final class Quicklinks {
     static let shared = Quicklinks()
@@ -18,7 +17,6 @@ final class Quicklinks {
 
     private static let storageKey = "quickSearch.quicklinks"
 
-    /// Liên kết mặc định lần đầu chạy — đủ để người dùng hiểu khái niệm.
     private static let defaults: [Quicklink] = [
         .init(keyword: "gg", title: "Google", url: "https://google.com"),
         .init(keyword: "gh", title: "GitHub", url: "https://github.com"),
@@ -61,38 +59,65 @@ final class Quicklinks {
         persist()
     }
 
-    /// Tìm quicklink khớp query: khớp chính xác > tiền tố > trong tiêu đề.
+    /// Hỗ trợ cả khớp từ khoá thường (`gh`) lẫn cú pháp truyền tham số (`gg swift 6` / `gh xfinder`).
     func search(query: String) -> [QuickSearchResult] {
-        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return [] }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let qLower = trimmed.lowercased()
+        guard !qLower.isEmpty else { return [] }
+
+        let parts = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        let headKeyword = parts.first.map { $0.lowercased() } ?? ""
+        let argText = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespaces) : nil
 
         let scored = links.compactMap { link -> (Int, QuickSearchResult)? in
-            let score: Int
-            if link.keyword == q {
-                score = 0
-            } else if link.keyword.hasPrefix(q) || q.hasPrefix(link.keyword) {
-                score = 1
-            } else if link.title.lowercased().contains(q) {
-                score = 2
+            let k = link.keyword.lowercased()
+            let matchScore: Int
+            let effectiveArg: String?
+
+            if k == qLower {
+                matchScore = 995
+                effectiveArg = nil
+            } else if k == headKeyword, let argText, !argText.isEmpty {
+                matchScore = 990
+                effectiveArg = argText
+            } else if k.hasPrefix(qLower) {
+                matchScore = 880
+                effectiveArg = nil
+            } else if let s = QuickSearchMatcher.matchScore(
+                queryFolded: QuickSearchMatcher.fold(trimmed),
+                targetFolded: QuickSearchMatcher.fold(link.title),
+                initialsFolded: QuickSearchMatcher.initials(of: link.title)
+            ) {
+                matchScore = max(450, s - 40)
+                effectiveArg = nil
             } else {
                 return nil
             }
+
+            guard let targetURL = QuickSearchQuicklinkRules.resolvedURL(template: link.url, argument: effectiveArg) else {
+                return nil
+            }
+            let displayTitle = effectiveArg.map { "\(link.title): \($0)" } ?? link.title
+            let subtitle = effectiveArg != nil ? targetURL.absoluteString : "\(link.keyword) → \(link.url)"
+
             let result = QuickSearchResult(
                 type: .quicklink,
-                title: link.title,
-                subtitle: "\(link.keyword) → \(link.url)",
-                icon: NSImage(systemSymbolName: "link.circle.fill", accessibilityDescription: nil),
-                action: { [link] in
-                    if let url = URL(string: link.url) {
-                        NSWorkspace.shared.open(url)
-                    }
+                title: displayTitle,
+                subtitle: subtitle,
+                icon: nil,
+                symbolOverride: "link.circle.fill",
+                matchScore: matchScore,
+                primaryActionLabelKey: "Mở",
+                copyValue: targetURL.absoluteString,
+                action: {
+                    NSWorkspace.shared.open(targetURL)
                 }
             )
-            return (score, result)
+            return (matchScore, result)
         }
 
         return scored
-            .sorted { $0.0 < $1.0 }
+            .sorted { $0.0 > $1.0 }
             .prefix(4)
             .map(\.1)
     }

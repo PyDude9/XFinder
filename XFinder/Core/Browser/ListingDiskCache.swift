@@ -394,14 +394,17 @@ private enum ListingQueries {
         var entries: [DirectoryEntry] = []
         entries.reserveCapacity(expectedCount)
         let decoder: JSONDecoder = JSONDecoder()
+        var interner: ExtensionInterner = ExtensionInterner()
         while try statement.step() {
-            guard let entry: DirectoryEntry = decodeEntry(statement, decoder: decoder) else { return [] }
+            guard let entry: DirectoryEntry = decodeEntry(statement, folderPath: folderPath, decoder: decoder,
+                                                          interner: &interner) else { return [] }
             entries.append(entry)
         }
         return entries
     }
 
-    private static func decodeEntry(_ statement: ListingStatement, decoder: JSONDecoder) -> DirectoryEntry? {
+    private static func decodeEntry(_ statement: ListingStatement, folderPath: String, decoder: JSONDecoder,
+                                    interner: inout ExtensionInterner) -> DirectoryEntry? {
         guard let name: String = statement.text(0), let path: String = statement.text(1) else { return nil }
         var tags: [String]? = nil
         if let json: String = statement.text(13) {
@@ -411,11 +414,22 @@ private enum ListingQueries {
         let rawKind: Int64 = statement.int64(2)
         let kind: DirectoryEntry.Kind = (0...255).contains(rawKind)
             ? (DirectoryEntry.Kind(rawValue: UInt8(rawKind)) ?? .other) : .other
-        var entry: DirectoryEntry = DirectoryEntry(
-            name: name, path: path, kind: kind,
-            isPackage: statement.int64(3) != 0, isHidden: statement.int64(4) != 0, size: statement.int64(5),
-            modified: ListingTimestamp.date(statement.int64(6)), created: ListingTimestamp.date(statement.int64(7)),
-            volumeID: Int32(truncatingIfNeeded: statement.int64(8)))
+        let isPackage: Bool = statement.int64(3) != 0
+        let isHidden: Bool = statement.int64(4) != 0
+        let size: Int64 = statement.int64(5)
+        let modified: Date = ListingTimestamp.date(statement.int64(6))
+        let created: Date = ListingTimestamp.date(statement.int64(7))
+        let volumeID: Int32 = Int32(truncatingIfNeeded: statement.int64(8))
+        var entry: DirectoryEntry
+        if path == DirectoryEntry.joinPath(parent: folderPath, name: name) {
+            let internedExt: String = interner.intern(DirectoryEntry.rawExtension(of: name))
+            entry = DirectoryEntry(name: name, parentPath: folderPath, internedExt: internedExt, kind: kind,
+                                   isPackage: isPackage, isHidden: isHidden, size: size, modified: modified,
+                                   created: created, volumeID: volumeID)
+        } else {
+            entry = DirectoryEntry(name: name, path: path, kind: kind, isPackage: isPackage, isHidden: isHidden,
+                                   size: size, modified: modified, created: created, volumeID: volumeID)
+        }
         entry.hidesExtension = statement.int64(9) != 0
         entry.inode = statement.optionalInt64(10).map { UInt64(bitPattern: $0) }
         entry.added = statement.optionalInt64(11).map(ListingTimestamp.date)

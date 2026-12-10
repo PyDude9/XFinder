@@ -1,0 +1,6 @@
+[package]
+name = "xf-fs-index"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

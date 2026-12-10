@@ -110,7 +110,7 @@ enum FeatureID: String, CaseIterable {
     case alerts
     case menuBarReadouts
     case systemHUD
-    case quickShare, remoteConnect   // XF-T21
+    case quickShare, remoteConnect, deviceHub   // XF-T21 + XF-DEVICE-HUB
     case smoothScroll                // XF-T25: a scroll-wheel tap while on
     case fileBrowser                 // XF-T28: a window; folder watchers only while it is open
 }
@@ -190,11 +190,11 @@ enum FeatureCatalog {
                    symbol: "sparkles", group: .clipboard, enabledKey: "clipboard.intelligentSuggestions",
                    defaultOn: true, permissions: [], idle: .nothingAtRest),
 
-        // XF-T28 (2026-10-24). On by default: nothing runs until a browser window is opened.
+        // XF-T28 (2026-10-24). Temporarily paused by default while prioritizing Notch & Command Palette.
         FeatureDef(id: .fileBrowser, titleKey: "Trình duyệt tệp",
                    subtitleKey: "Finder nhiều ngăn: chép giữa các ngăn, tìm bằng một câu thường, hàng đợi chép an toàn.",
                    symbol: "square.split.2x2", group: .tools, enabledKey: "fileBrowser.enabled",
-                   defaultOn: true, permissions: [], idle: .onlyWhileOpen),
+                   defaultOn: false, permissions: [], idle: .onlyWhileOpen),
         FeatureDef(id: .quickSearch, titleKey: "Bảng lệnh ⌘K",
                    subtitleKey: "Tìm ứng dụng, tệp và tính toán từ một ô nhập.",
                    symbol: "magnifyingglass", group: .tools, enabledKey: "quickSearch.enabled",
@@ -282,6 +282,10 @@ enum FeatureCatalog {
                    subtitleKey: "Tải file lên máy chủ SSH bằng scp khi bạn bấm Tải lên. Tắt là không gửi gì ra mạng.",
                    symbol: "network", group: .connect, enabledKey: "remoteConnect.enabled",
                    defaultOn: true, permissions: [], idle: .nothingAtRest),
+        FeatureDef(id: .deviceHub, titleKey: "Liên kết thiết bị",
+                   subtitleKey: "Gửi tệp, đồng bộ clipboard, nhận mã OTP và tìm thiết bị qua kênh mã hóa đầu-cuối trong mạng nội bộ.",
+                   symbol: "laptopcomputer.and.iphone", group: .connect, enabledKey: "deviceHub.enabled",
+                   defaultOn: false, permissions: [], idle: .timerWhileActive),
     ]
 
     static func def(_ id: FeatureID) -> FeatureDef { all.first { $0.id == id }! }

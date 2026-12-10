@@ -307,9 +307,15 @@ final class StocksRulesTests: XCTestCase {
     }
 
     func testDefaultSeedMigrationAndDeliberatelyEmptyWatchlistPersistence() {
-        let suiteName = "com.xfinder.tests.stocks.watchlist.\(UUID().uuidString)"
+        let suiteName = "com.xfinder.tests.stocks.watchlist"
         let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.removePersistentDomain(forName: suiteName)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            let plist = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suiteName).plist")
+            try? FileManager.default.removeItem(at: plist)
+        }
 
         // 1. Fresh unconfigured store seeds exactly S&P 500 index, AAPL, NVDA, CROX, and spot BTC/USD.
         let store = UserDefaultsStocksWatchlistStore(defaults: defaults, key: "wl.test")
@@ -337,9 +343,15 @@ final class StocksRulesTests: XCTestCase {
 
     @MainActor
     func testWeekend24x7BitcoinSessionIndependentFromClosedUSEquitiesAndStaleSelectionCleared() async {
-        let suiteName = "com.xfinder.tests.stocks.weekend.\(UUID().uuidString)"
+        let suiteName = "com.xfinder.tests.stocks.weekend"
         let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.removePersistentDomain(forName: suiteName)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            let plist = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suiteName).plist")
+            try? FileManager.default.removeItem(at: plist)
+        }
 
         let store = UserDefaultsStocksWatchlistStore(defaults: defaults, key: "wl.weekend")
         let sixAssets = StocksWatchlistCatalog.defaultWatchlist + [StocksWatchlistCatalog.longNameInstrument]
@@ -399,7 +411,41 @@ final class StocksRulesTests: XCTestCase {
         for basis in QuoteChangeBasis.allCases {
             XCTAssertNotNil(store.entries[basis.labelKey], "Missing changeBasis labelKey \(basis.labelKey)")
         }
+        for range in StockChartRange.allCases {
+            XCTAssertNotNil(store.entries[range.periodLabelKey], "Missing periodLabelKey \(range.periodLabelKey)")
+        }
         XCTAssertNotNil(store.entries[StockAssetKind.crypto.badgeKey])
+    }
+
+    func testYahooFinanceStocksProviderParsesLiveChartEnvelope() async throws {
+        let btc = StocksWatchlistCatalog.bitcoinSpot
+        let now = try Date("2026-12-01T12:00:00Z", strategy: .iso8601)
+        let provider = YahooFinanceStocksProvider(now: { now }) { request in
+            XCTAssertEqual(request.url?.host, "query1.finance.yahoo.com")
+            XCTAssertEqual(request.url?.path, "/v8/finance/chart/BTC-USD")
+            let body = """
+            {"chart":{"result":[{"meta":{"regularMarketPrice":61287.15,"chartPreviousClose":59295.15,"regularMarketTime":1796126400},"timestamp":[1764590400,1780315200,1796040000,1796126400],"indicators":{"quote":[{"close":[86321.15,75100.0,60200.5,61287.15]}]}}]}}
+            """
+            return (Data(body.utf8), 200)
+        }
+        let batch = try await provider.fetchQuotes(for: [btc])
+        let q = try XCTUnwrap(batch.quotes[btc.id])
+        XCTAssertEqual(q.price, 61287.15)
+        XCTAssertEqual(q.previousClose, 59295.15)
+        XCTAssertTrue(q.supportedRanges.contains(.oneYear))
+        XCTAssertEqual(q.series(for: .oneYear).count, 4)
+        XCTAssertEqual(q.series(for: .oneWeek).count, 4)
+        XCTAssertEqual(q.series(for: .oneDay).count, 4)
+        XCTAssertEqual(q.sourceName, "Yahoo Finance")
+
+        let yearlyDelta = try XCTUnwrap(q.periodChange(for: .oneYear))
+        XCTAssertEqual(yearlyDelta.amount, -25034.0, accuracy: 0.01)
+        XCTAssertLessThan(yearlyDelta.percent, -28.0)
+
+        let scrubDelta = try XCTUnwrap(q.periodChange(for: .oneYear, to: 75100.0))
+        XCTAssertEqual(scrubDelta.amount, -11221.15, accuracy: 0.01)
+        let formatted = StockQuote.formattedDelta(amount: yearlyDelta.amount, percent: yearlyDelta.percent)
+        XCTAssertEqual(formatted.amount, "-25,034.00")
     }
 }
 
@@ -503,5 +549,26 @@ final class MassiveStocksProviderTests: XCTestCase {
         let accountPres = StocksErrorPresentation(for: .accessRequired, context: .quote, isDemoAccess: false)
         XCTAssertEqual(accountPres.titleKey, "Cần quyền truy cập nguồn giá")
         XCTAssertEqual(accountPres.hintKey, "Kiểm tra khóa API hoặc gói tài khoản trong Cài đặt nguồn giá.")
+    }
+
+    func testFormattedPriceUsesThousandsSeparator() {
+        let btc = StockAssetDescriptor(
+            key: StockSymbolKey(symbol: "BTC/USD", exchange: "Crypto", providerAssetId: "crypto:btcusd"),
+            displayName: "Bitcoin",
+            shortTicker: "BTC/USD",
+            providerCode: "BTC/USD",
+            kind: .crypto
+        )
+        let quote = StockQuote(
+            asset: btc,
+            price: 59858.49,
+            previousClose: 60493.68,
+            quotedAt: Date(),
+            fetchedAt: Date(),
+            sessionState: .continuous24x7,
+            supportedRanges: [.oneWeek],
+            seriesByRange: [:]
+        )
+        XCTAssertEqual(quote.formattedPrice(), "$59,858.49")
     }
 }

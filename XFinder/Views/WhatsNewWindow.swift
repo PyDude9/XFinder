@@ -76,7 +76,6 @@ struct WhatsNewView: View {
                             if let dest = n.destinationRaw.flatMap(SidebarDestination.init(rawValue:)) {
                                 Button(L10n.t("Mở")) {
                                     AppState.shared.navigate(to: dest)
-                                    AppState.shared.bringMainWindowFront()
                                 }
                                 .controlSize(.small)
                             }

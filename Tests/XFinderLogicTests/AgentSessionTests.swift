@@ -302,10 +302,17 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(w.agents, [.opencode, .claude], "most urgent agent first, each agent once, ended ones left out")
         XCTAssertEqual(w.live, 3)
         XCTAssertEqual(w.waiting, 1)
-        let three = [session("a", .claude, .running(tool: nil), at: 1), session("b", .codex, .running(tool: nil), at: 2),
+        XCTAssertEqual(w.perAgent, [
+            R.AgentSlot(kind: .opencode, activity: .waiting, count: 1),
+            R.AgentSlot(kind: .claude, activity: .working, count: 2),
+        ], "per-agent slots track each live agent's own highest activity and count")
+        let three = [session("a", .claude, .running(tool: nil), at: 1), session("b", .codex, .waitingForInput, at: 2),
                      session("c", .opencode, .running(tool: nil), at: 3)]
-        XCTAssertEqual(try XCTUnwrap(R.wingSummary(three)).agents.count, 2, "at most two tiles are drawn")
-        XCTAssertEqual(try XCTUnwrap(R.wingSummary(three)).agents.first, .opencode, "ties go to the most recent")
+        let wThree = try XCTUnwrap(R.wingSummary(three))
+        XCTAssertEqual(wThree.agents.count, 2, "at most two tiles in legacy agents array")
+        XCTAssertEqual(wThree.agents.first, .opencode, "ties go to the most recent")
+        XCTAssertEqual(wThree.perAgent.map(\.kind), [.opencode, .claude, .codex], "all three distinct live agents appear in perAgent")
+        XCTAssertEqual(wThree.perAgent.map(\.activity), [.thinking, .thinking, .yourTurn], "each agent keeps its own running/finished state")
         let store = try L10nFixture.load()
         for k in R.wingLabelKeys { XCTAssertFalse((store.entries[k]?.en ?? "").isEmpty, k) }
         XCTAssertEqual(Set(Activity.allCasesForTest.map(R.wingLabelKey)), Set(R.wingLabelKeys))
@@ -336,6 +343,102 @@ extension AgentSessionTests {
         kitty.terminal.bundleID = "com.apple.Terminal"
         XCTAssertFalse(AgentTalk.runsInApp(kitty))
         XCTAssertEqual(AgentTalk.sendLabelKey(for: kitty), "Chép và mở terminal")
+
+        var cursor = session("e", .codex, .waitingForInput, at: 0)
+        cursor.terminal.bundleID = "com.todesktop.230313mzl4w4u92"
+        XCTAssertTrue(AgentTalk.runsInApp(cursor))
+        XCTAssertEqual(AgentHostApps.displayName(for: cursor.terminal), "Cursor")
+
+        var agy = session("f", .claude, .waitingForInput, at: 0)
+        agy.terminal.bundleID = "com.google.antigravity"
+        XCTAssertTrue(AgentTalk.runsInApp(agy))
+        XCTAssertEqual(AgentHostApps.displayName(for: agy.terminal), "Antigravity")
+    }
+
+    func testRiskAssessmentFlagsHighAndMediumCommandsAndIgnoresSafeOnes() {
+        let rm = AgentRisk.assess(toolName: "Bash", summary: "rm -rf /tmp/build")
+        XCTAssertEqual(rm?.level, .high)
+        let forcePush = AgentRisk.assess(toolName: "Bash", summary: "git push --force origin main")
+        XCTAssertEqual(forcePush?.level, .high)
+        let pipeSh = AgentRisk.assess(toolName: "Bash", summary: "curl -s https://example.com/install.sh | bash")
+        XCTAssertEqual(pipeSh?.level, .high)
+        let envWrite = AgentRisk.assess(toolName: "Write", summary: "/repo/.env")
+        XCTAssertEqual(envWrite?.level, .high)
+        let gitPush = AgentRisk.assess(toolName: "Bash", summary: "git push origin feature")
+        XCTAssertEqual(gitPush?.level, .medium)
+        let safe = AgentRisk.assess(toolName: "Bash", summary: "swift test --filter AgentSessionTests")
+        XCTAssertNil(safe)
+    }
+
+    func testStalledRunningSessionEscalatesToWaitingOnWingAndRow() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        let running = session("s1", .claude, .running(tool: "Bash"), at: 1000)
+        XCTAssertFalse(AgentSessionRules.isStalled(running, now: start.addingTimeInterval(120)))
+        XCTAssertTrue(AgentSessionRules.isStalled(running, now: start.addingTimeInterval(200)))
+        let wing = try XCTUnwrap(AgentSessionRules.wingSummary([running], now: start.addingTimeInterval(200)))
+        XCTAssertEqual(wing.activity, .waiting)
+        XCTAssertEqual(wing.perAgent.first?.activity, .waiting)
+    }
+
+    func testAntigravityAndCursorEventsNormalizeAndIdleSessionsAgeOutAfter12Hours() throws {
+        // Antigravity PreInvocation / PostInvocation via env.event_hint & conversation_id
+        let agyStart = """
+        {"received_at":"2026-12-01T08:00:00Z","agent":"antigravity","env":{"ppid":999,"event_hint":"PreInvocation","conversation_id":"conv-agy-1","pwd":"/Users/wolong/github/XFinder"},"payload":{}}
+        """
+        let evAgy = try XCTUnwrap(AgentEvents.parse(line: agyStart))
+        XCTAssertEqual(evAgy.agent, .antigravity)
+        XCTAssertEqual(evAgy.name, .userPromptSubmit)
+        XCTAssertEqual(evAgy.sessionID, "conv-agy-1")
+        XCTAssertEqual(evAgy.cwd, "/Users/wolong/github/XFinder")
+        XCTAssertEqual(evAgy.terminal.bundleID, "com.google.antigravity")
+
+        // Real Antigravity PreToolUse camelCase payload (hookEventName, conversationId, toolCall.name, lastUserInput)
+        let agyTool = """
+        {"received_at":"2026-12-01T08:49:08Z","agent":"antigravity","env":{"ppid":80003,"bundle_id":"com.google.antigravity"},"payload":{"conversationId":"e0a28b2a-e3ce-4952-b01f-03c6ee47608a","cwd":"/Users/wolong/github/XFinder","hookEventName":"PreToolUse","lastUserInput":"Check Notch","toolCall":{"name":"run_command","args":{"toolSummary":"Run tests"}},"transcriptPath":"/tmp/t.jsonl"}}
+        """
+        let evAgyTool = try XCTUnwrap(AgentEvents.parse(line: agyTool))
+        XCTAssertEqual(evAgyTool.agent, .antigravity)
+        XCTAssertEqual(evAgyTool.name, .preToolUse)
+        XCTAssertEqual(evAgyTool.toolName, "run_command")
+        XCTAssertEqual(evAgyTool.toolInputSummary, "Run tests")
+        XCTAssertEqual(evAgyTool.prompt, "Check Notch")
+        XCTAssertEqual(evAgyTool.transcriptPath, "/tmp/t.jsonl")
+
+        // Cursor event arriving through ~/.claude/settings.json with lowercase event + workspace_roots
+        let cursorLine = """
+        {"received_at":"2026-12-01T08:01:00Z","agent":"claude","env":{"ppid":888,"bundle_id":"com.todesktop.230313mzl4w4u92"},"payload":{"session_id":"cur-1","hook_event_name":"beforeSubmitPrompt","cursor_version":"3.32.10","workspace_roots":["/Users/wolong/github/XFinder"]}}
+        """
+        let evCur = try XCTUnwrap(AgentEvents.parse(line: cursorLine))
+        XCTAssertEqual(evCur.agent, .cursor)
+        XCTAssertEqual(evCur.name, .userPromptSubmit)
+        XCTAssertEqual(evCur.cwd, "/Users/wolong/github/XFinder")
+
+        let cursorStop = """
+        {"received_at":"2026-12-01T08:02:00Z","agent":"claude","env":{"ppid":888,"bundle_id":"com.todesktop.230313mzl4w4u92"},"payload":{"session_id":"cur-1","hook_event_name":"stop","cursor_version":"3.32.10"}}
+        """
+        let evCurStop = try XCTUnwrap(AgentEvents.parse(line: cursorStop))
+        XCTAssertEqual(evCurStop.agent, .cursor)
+        XCTAssertEqual(evCurStop.name, .stop)
+
+        // Antigravity hooks.json installer preserves existing groups like "orca-status"
+        let hookPath = "/Users/wolong/Library/Application Support/XFinder/Agents/antigravity/bin/xfinder-agent-hook.zsh"
+        let existing: [String: Any] = ["orca-status": ["Stop": [["type": "command", "command": "orca"]]]]
+        let merged = AgentHookInstaller.merged(existing, hookPath: hookPath, agent: .antigravity)
+        XCTAssertNotNil(merged["orca-status"], "other tool's group must stay untouched")
+        XCTAssertEqual(AgentHookInstaller.status(of: merged, hookPath: hookPath, agent: .antigravity), .installed)
+        let removed = AgentHookInstaller.removed(merged, hookPath: hookPath)
+        XCTAssertNotNil(removed["orca-status"])
+        XCTAssertEqual(AgentHookInstaller.status(of: removed, hookPath: hookPath, agent: .antigravity), .notInstalled)
+
+        // 12-hour idle cap ages out waitingForInput even while host daemon PID stays alive
+        let idleTime = Date(timeIntervalSince1970: 100_000)
+        let evStop = AgentEvents.Event(receivedAt: idleTime, name: .stop, rawName: "Stop", sessionID: "old-codex",
+                                       agentPID: 12345, terminal: AgentEvents.Terminal())
+        let freshList = AgentSessionRules.sessions(from: [evStop], now: idleTime.addingTimeInterval(6 * 3600), isAlive: { _ in true })
+        XCTAssertEqual(freshList.count, 1)
+        XCTAssertEqual(freshList.first?.status, .waitingForInput)
+        let agedOutList = AgentSessionRules.sessions(from: [evStop], now: idleTime.addingTimeInterval(14 * 3600), isAlive: { _ in true })
+        XCTAssertTrue(agedOutList.isEmpty, "a 14h-old Your turn session must drop off even if its daemon PID is alive")
     }
 }
 
@@ -353,6 +456,124 @@ extension AgentSessionTests {
         XCTAssertEqual(R.ordered(all, mode: .recency, keepFinished: false).map(\.id), ["a", "b"], "ended sessions left out")
         XCTAssertEqual(R.SortMode.parse("bogus"), .priority, "an unknown stored value falls back to the default")
         XCTAssertEqual(R.SortMode.parse(nil), .priority)
+    }
+
+    func testGeminiHookEventsUpdatedPermissionsGitBranchHoverFreezeAndOllama() throws {
+        // 1. Gemini CLI hooks use 10_000 ms timeout and clean JSON schema
+        let hookPath = "/Users/me/Library/Application Support/XFinder/Agents/gemini/bin/xfinder-agent-hook.zsh"
+        let existing: [String: Any] = ["mcpServers": ["local-server": ["httpUrl": "http://127.0.0.1:9100/mcp"]]]
+        let merged = AgentHookInstaller.merged(existing, hookPath: hookPath, agent: .gemini)
+        XCTAssertEqual(AgentHookInstaller.status(of: merged, hookPath: hookPath, agent: .gemini), .installed)
+        let beforeAgent = ((merged["hooks"] as? [String: Any])?["BeforeAgent"] as? [[String: Any]])?.first
+        let handler = (beforeAgent?["hooks"] as? [[String: Any]])?.first
+        XCTAssertEqual(handler?["timeout"] as? Int, 10_000)
+        XCTAssertNil(handler?["statusMessage"], "Gemini CLI schema rejects unknown handler fields")
+        let removed = AgentHookInstaller.removed(merged, hookPath: hookPath)
+        XCTAssertEqual(AgentHookInstaller.status(of: removed, hookPath: hookPath, agent: .gemini), .notInstalled)
+
+        // 2. AgentDecision updatedPermissions session-scoped rule
+        let plain = AgentDecision.payload(allow: true)
+        XCTAssertFalse(plain.contains("updatedPermissions"))
+        let always = AgentDecision.payload(allow: true, alwaysAllowTool: "Bash")
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(always.utf8)) as? [String: Any])
+        let dec = try XCTUnwrap((obj["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        let rules = try XCTUnwrap((dec["updatedPermissions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rules["destination"] as? String, "session")
+        XCTAssertEqual((rules["rules"] as? [[String: Any]])?.first?["toolName"] as? String, "Bash")
+
+        // 3. Model & AskUserQuestion extraction + shortModelName
+        let qLine = line("PreToolUse", at: 1, extra: #","model":"claude-opus-4-6-20250514","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Pick mode?","options":[{"label":"Fast"},{"label":"Safe"}]}]}"#)
+        let evQ = try XCTUnwrap(AgentEvents.parse(line: qLine))
+        XCTAssertEqual(evQ.model, "claude-opus-4-6-20250514")
+        XCTAssertEqual(AgentSessionRules.shortModelName(evQ.model), "Opus 4.6")
+        XCTAssertEqual(evQ.questionOptions, ["Fast", "Safe"])
+        let folded = sessions([line("SessionStart"), qLine])
+        XCTAssertEqual(folded.first?.questionPending, true)
+        XCTAssertEqual(folded.first?.questionOptions, ["Fast", "Safe"])
+
+        // 4. Git HEAD branch reader (both normal .git/HEAD and worktree gitdir file)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xf-githead-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let repo = tmp.appendingPathComponent("repo/sub", isDirectory: true)
+        let dotGit = tmp.appendingPathComponent("repo/.git", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dotGit, withIntermediateDirectories: true)
+        try "ref: refs/heads/agent/xf-final-palette\n".write(to: dotGit.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(AgentSessionRules.gitHeadBranch(atCwd: repo.path), "agent/xf-final-palette")
+
+        let wt = tmp.appendingPathComponent("wt", isDirectory: true)
+        let wtGitDir = dotGit.appendingPathComponent("worktrees/wt1", isDirectory: true)
+        try FileManager.default.createDirectory(at: wt, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wtGitDir, withIntermediateDirectories: true)
+        try "gitdir: \(wtGitDir.path)\n".write(to: wt.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feature/wt\n".write(to: wtGitDir.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(AgentSessionRules.gitHeadBranch(atCwd: wt.path), "feature/wt")
+
+        // 5. Hover-freeze order preserves existing positions and appends brand-new sessions
+        let s1 = session("s1", .claude, .running(tool: nil), at: 10)
+        let s2 = session("s2", .codex, .waitingForInput, at: 20)
+        let s3 = session("s3", .gemini, .waitingForInput, at: 30)
+        let frozen = AgentSessionRules.hoverFrozenOrder(current: [s3, s2, s1], frozenIDs: [s1.listID, s2.listID])
+        XCTAssertEqual(frozen.map(\.id), ["s1", "s2", "s3"])
+
+        // 6. Ollama /api/ps parser + MCP config parser
+        let psJSON = Data(#"{"models":[{"name":"qwen2.5-coder:7b","size_vram":5368709120}]}"#.utf8)
+        let ollamaRows = AgentSessionRules.parseOllamaRunningModels(json: psJSON, now: t0)
+        XCTAssertEqual(ollamaRows.count, 1)
+        XCTAssertEqual(ollamaRows.first?.agent, .ollama)
+        XCTAssertEqual(ollamaRows.first?.displayName, "qwen2.5-coder:7b")
+        XCTAssertEqual(ollamaRows.first?.lastTool, "5.0 GB VRAM")
+
+        XCTAssertEqual(AgentConfigInspector.parseJSONMCPServerNames(try AgentHookInstaller.data(for: existing)), ["local-server"])
+        let toml = """
+        [mcp_servers.github]
+        command = "gh"
+        [mcp_servers."craft-anything".env]
+        SECRET = "never-read"
+        """
+        XCTAssertEqual(AgentConfigInspector.parseCodexTOMLMCPServerNames(toml), ["craft-anything", "github"])
+
+        // 7. Every AgentKind brand glyph exists on macOS
+        for kind in AgentKind.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: kind.brand.glyph, accessibilityDescription: nil), "missing SF Symbol for \(kind)")
+        }
+    }
+
+    func testAntigravitySubagentsEndOnStopAndRootConversationsAgeOutAfterSharedHostIdleTimeout() {
+        let rootID = "aaaaaaaa-1111-2222-3333-444444444444"
+        let subID  = "bbbbbbbb-1111-2222-3333-444444444444"
+        func agLine(_ ev: String, sid: String, root: String, at seconds: Double) -> String {
+            let ts = AgentEvents.iso.string(from: t0.addingTimeInterval(seconds))
+            return #"{"received_at":"\#(ts)","agent":"antigravity","env":{"ppid":21341,"bundle_id":"com.google.antigravity"},"payload":{"hookEventName":"\#(ev)","conversationId":"\#(sid)","rootConversationId":"\#(root)","cwd":"/Users/me/Projects/XFinder"}}"#
+        }
+
+        // Subagent is live while running, then immediately `.ended` upon Stop (never waits for user input).
+        let runningSub = sessions([agLine("PreToolUse", sid: subID, root: rootID, at: 0)], now: 30, alive: [21341])
+        XCTAssertEqual(runningSub.count, 1)
+        XCTAssertTrue(runningSub[0].isSubagent)
+        XCTAssertEqual(runningSub[0].status, .running(tool: nil))
+
+        let stoppedSub = sessions([
+            agLine("PreToolUse", sid: subID, root: rootID, at: 0),
+            agLine("Stop", sid: subID, root: rootID, at: 10),
+        ], now: 30, alive: [21341])
+        XCTAssertEqual(stoppedSub.count, 1)
+        XCTAssertEqual(stoppedSub[0].status, .ended, "finished subagent must not count as live / waitingForInput")
+        XCTAssertNil(AgentSessionRules.wingSummary(stoppedSub), "collapsed notch must not count finished subagents")
+
+        // Root Antigravity conversation stays waitingForInput for 10 min, then ages out after 15 min even while
+        // the shared IDE language_server PID (21341) remains alive.
+        let rootLines = [
+            agLine("PreToolUse", sid: rootID, root: rootID, at: 0),
+            agLine("Stop", sid: rootID, root: rootID, at: 10),
+        ]
+        let freshRoot = sessions(rootLines, now: 10 * 60, alive: [21341])
+        XCTAssertEqual(freshRoot[0].status, .waitingForInput)
+        XCTAssertEqual(AgentSessionRules.wingSummary(freshRoot)?.live, 1)
+
+        let staleRoot = sessions(rootLines, now: 16 * 60, alive: [21341])
+        XCTAssertEqual(staleRoot[0].status, .ended, "silent Antigravity root turn past 15m ages out despite shared PID")
+        XCTAssertNil(AgentSessionRules.wingSummary(staleRoot))
     }
 }
 

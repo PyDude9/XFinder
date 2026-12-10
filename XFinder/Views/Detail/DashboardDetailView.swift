@@ -36,6 +36,7 @@ struct DashboardDetailView: View {
 
                 quickGrantBannerIfNeeded
                 preferences
+                notchDashboardQuickSection
                 menuBarReadouts
                 checklist
                 gettingStarted
@@ -84,9 +85,7 @@ struct DashboardDetailView: View {
 
     private func setMenubarIcon(_ id: String) {
         menubarIcon = id
-        if let delegate = NSApplication.shared.delegate as? AppDelegate {
-            delegate.menubarController?.applyIcon()
-        }
+        MenubarController.shared?.applyIcon()
     }
 
     /// Nút một chạm — gọi đồng thời hộp thoại xin quyền Trợ năng + Ghi màn
@@ -139,9 +138,7 @@ struct DashboardDetailView: View {
                     }
                 }
                 Button(L10n.t("Hiện lại biểu tượng")) {
-                    if let delegate = NSApplication.shared.delegate as? AppDelegate {
-                        delegate.menubarController?.showIconAgain()
-                    }
+                    MenubarController.shared?.showIconAgain()
                     setMenubarIcon(menubarIcon)
                 }
                 .controlSize(.small)
@@ -161,6 +158,25 @@ struct DashboardDetailView: View {
                       isOn: $showDockIcon)
                 .onChange(of: showDockIcon) { _, newValue in DockController.apply(newValue) }
                 .settingsRow()
+        }
+    }
+
+    private var notchDashboardQuickSection: some View {
+        let activeCards = NotchSurfaceController.shared.model.dashboardLayout.visibleCards.count
+        let totalCards = NotchDashboardCardID.allCases.count
+        let hotkey = NotchSurfaceController.shared.toggleHotkeyLabel
+        return SettingsSection(title: L10n.t("Dynamic Island & Bảng lệnh")) {
+            SettingsLinkRow(
+                title: L10n.t("Thẻ trên Dashboard Dynamic Island"),
+                subtitle: "\(activeCards)/\(totalCards) \(L10n.t("thẻ đang bật")) · \(L10n.t("Phím mở Notch")): \(hotkey)",
+                destination: .notchInterface
+            )
+            SettingsDivider()
+            SettingsLinkRow(
+                title: L10n.t("Phím tắt toàn cục"),
+                subtitle: L10n.t("Đổi phím mở Dynamic Island, Bảng lệnh, Clipboard và Chụp màn hình"),
+                destination: .shortcuts
+            )
         }
     }
 
@@ -298,15 +314,6 @@ struct DashboardDetailView: View {
                 status: edgeNotesEnabled ? L10n.t("Đã bật") : L10n.t("Đang tắt"),
                 actionTitle: L10n.t("Mở…"),
                 action: { appState.navigate(to: .notes) })
-                .settingsRow()
-            SettingsDivider()
-
-            StatusChecklistRow(
-                state: CaffeineController.shared.isActive ? .ok : .neutral,
-                title: L10n.t("Chống ngủ"),
-                status: CaffeineController.shared.isActive ? L10n.t("Đang bật") : L10n.t("Đang tắt"),
-                actionTitle: L10n.t("Mở…"),
-                action: { appState.navigate(to: .features) })
                 .settingsRow()
         }
     }

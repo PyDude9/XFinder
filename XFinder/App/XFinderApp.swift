@@ -75,6 +75,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // XF-T32 W0: one memory-pressure source (no timer, no cost at rest) trims the browser's image caches.
         MemoryPressureRelief.shared.register("browser.fileIcons") { plan in FileIconCache.shared.relieve(plan) }
         MemoryPressureRelief.shared.register("browser.metadata") { plan in BrowserMetadata.shared.relieve(plan) }
+        MemoryPressureRelief.shared.register("notch.inactiveModules") { plan in NotchSurfaceController.shared.relieveInactiveModules(plan) }
         MemoryPressureRelief.shared.start()
         // Anonymous analytics: decided a few seconds after launch (windows settled, onboarding up if it shows), then on
         // every activation. Nothing is sent or announced while no receiver is configured in Info.plist.
@@ -116,13 +117,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // XF-T28: the optional global hotkey, an interrupted-operation report, and the browser windows of the last session.
         LicenseManager.shared.refresh()                // XF-T29: starts the 14-day trial on first launch; DEBUG builds stay full
         BrowserSettings.shared.applySettings()
-        FileOperationQueue.shared.loadRecovery()
-        if BrowserSettings.isEnabled { BrowserWindowController.shared.restoreSessionAtLaunch() }
+        if BrowserSettings.isEnabled {
+            FileOperationQueue.shared.loadRecovery()
+            BrowserWindowController.shared.restoreSessionAtLaunch()
+        }
         let browserMs = elapsedMs(since: browserStart)
         let notchStart = ContinuousClock.now
         AlertMonitor.shared.applySettings()
         NotchSurfaceController.shared.applySettings()
-        LocalAppUsageTracker.shared.startIfEnabled()
         #if DEBUG
         // The current personal build uses Open-Meteo. Release registers its own signed provider.
         if !CommandLine.arguments.contains("--disable-weather") {
@@ -137,6 +139,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         LinkPreviewFetcher.shared.applySettings()             // D4b: backfills only when the opt-in is on
         LiveActivityMonitor.shared.applySettings()   // B4: after the surface exists
         QuickSearchPanelController.shared.applySettings()
+        DeviceHubController.shared.applySettings()
         VoiceManager.shared.setup()
         // No permission prompts at launch: first-run setup (`OnboardingView`) asks for exactly the
         // permissions the chosen features need, and the Permissions tab asks on demand.
@@ -205,6 +208,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard BrowserWindowController.shared.allowQuit() else { return .terminateCancel }   // XF-T37 L5
         guard BrowserWindowController.shared.confirmQuit() else { return .terminateCancel }
+        guard DeviceHubController.shared.confirmQuitIfTransferring() else { return .terminateCancel }
         guard VocabularyStore.shared.isSaving else { return .terminateNow }
         Task { @MainActor in
             await VocabularyStore.shared.flush()
@@ -220,6 +224,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotchLocalChatModel.shared.shutdown()
         LocalAppUsageTracker.shared.shutdown()
         NotchScratchpadStore.shared.flush()
+        DeviceHubController.shared.shutdownForQuit()
         DiagnosticsCenter.shared.markQuit()
         BrowserWindowController.shared.saveSessionForQuit()   // XF-T28: windows, panes, folders, Back history
         ClipboardLibraryStore.shared.relockAll()
@@ -230,15 +235,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
 
-    /// Clicking the Dock icon must always surface the main window.
-    ///
-    /// The `flag` argument is NOT usable here: it reports true whenever *any*
-    /// window is on screen, and XFinder keeps floating panels (edge notes,
-    /// clipboard shelf) up permanently — so the old `if !flag` guard skipped
-    /// the work and the click did nothing. Always front the main window; it is
-    /// idempotent when it is already frontmost.
+    /// Clicking the Dock icon or reopening XFinder surfaces Dynamic Island directly whenever Notch is enabled
+    /// (unless the user explicitly detached the standalone Settings window and left it visible).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        Task { @MainActor in AppState.shared.bringMainWindowFront() }
+        Task { @MainActor in
+            if MainWindowController.shared.window?.isVisible == true {
+                MainWindowController.shared.showWindow()
+            } else if NotchSurfaceController.shared.isNotchEnabled {
+                NotchSurfaceController.shared.revealFromDockReopen()
+            } else {
+                AppState.shared.openStandaloneSettingsWindow()
+            }
+        }
         return true
     }
 
@@ -268,10 +276,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     NotchSurfaceController.shared.reveal(page: .files)
                 }
             }
+        case "device-send":
+            if let path {
+                Task { @MainActor in
+                    let fileURL = URL(fileURLWithPath: path)
+                    let hub = DeviceHubController.shared
+                    if hub.isEnabled, let firstPeer = hub.onlineDropPeers.first {
+                        hub.sendFiles([fileURL], toDeviceID: firstPeer.id)
+                    } else {
+                        DropTrayStore.shared.add(urls: [fileURL])
+                        AppState.shared.navigate(to: .deviceHub)
+                    }
+                }
+            }
+        case "device-pair":
+            let uri = comps.queryItems?.first(where: { $0.name == "uri" })?.value ?? ""
+            Task { @MainActor in
+                AppState.shared.navigate(to: .deviceHub)
+                if !uri.isEmpty {
+                    DeviceHubController.shared.pairUsingOfferURI(uri)
+                }
+            }
         case "settings":
             Task { @MainActor in
                 let dest = comps.queryItems?.first(where: { $0.name == "page" })?.value
-                    .flatMap { SidebarDestination(rawValue: $0) } ?? .features
+                    .flatMap(SidebarDestination.resolveSettingsPage) ?? .features
                 AppState.shared.navigate(to: dest)
             }
         case "translate":

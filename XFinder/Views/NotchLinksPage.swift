@@ -184,11 +184,11 @@ struct NotchLinksPage: View {
                     .accessibilityLabel(L10n.t("Xoá tìm kiếm"))
                 }
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .frame(height: N.searchDiameter)
-            .background(Capsule().fill(N.capsule))
-            .overlay(Capsule().strokeBorder(searchFieldFocused ? accent.opacity(0.8) : N.cardStroke, lineWidth: 1))
-            .contentShape(Capsule())
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).fill(N.capsule))
+            .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).strokeBorder(searchFieldFocused ? accent.opacity(0.75) : N.cardStroke, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
             .onTapGesture { searchFieldFocused = true }
 
             Button {
@@ -299,7 +299,7 @@ struct NotchLinksPage: View {
                                     .truncationMode(.tail)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.10)))
                             }
                         }
 
@@ -371,8 +371,8 @@ struct NotchLinksPage: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(accent.opacity(0.35)))
-                    .overlay(Capsule().strokeBorder(accent.opacity(0.75), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(accent.opacity(0.32)))
+                    .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).strokeBorder(accent.opacity(0.65), lineWidth: 1))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("Mở cài đặt Quicklinks"))
@@ -394,8 +394,8 @@ struct NotchLinksPage: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(N.capsule))
-                    .overlay(Capsule().strokeBorder(N.cardStroke, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
+                    .overlay(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).strokeBorder(N.cardStroke, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("Xoá tìm kiếm"))
@@ -408,7 +408,6 @@ struct NotchLinksPage: View {
             onOpenSettings()
         } else {
             AppState.shared.navigate(to: .finderSearch)
-            AppState.shared.bringMainWindowFront()
         }
     }
 }

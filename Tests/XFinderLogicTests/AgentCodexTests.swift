@@ -16,7 +16,7 @@ final class AgentCodexTests: XCTestCase {
         XCTAssertEqual(old.agent, .claude, "a pre-P5 Claude hook writes no agent field")
         let codex = try XCTUnwrap(AgentEvents.parse(line: line("codex", #"{"hook_event_name":"Stop","session_id":"a"}"#)))
         XCTAssertEqual(codex.agent, .codex)
-        let unknown = try XCTUnwrap(AgentEvents.parse(line: line("cursor", #"{"hook_event_name":"Stop","session_id":"a"}"#)))
+        let unknown = try XCTUnwrap(AgentEvents.parse(line: line("unknown_future_agent", #"{"hook_event_name":"Stop","session_id":"a"}"#)))
         XCTAssertEqual(unknown.agent, .claude, "an agent this build does not know falls back, it does not drop the line")
     }
 

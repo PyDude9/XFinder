@@ -26,6 +26,10 @@ private func crewSendSummary(_ p: AgentSession.PendingPermission) -> String? {
 /// routing or delivery itself.
 struct NotchAgentsPage: View {
     var model: NotchSurfaceModel
+    @State private var filterAgent: AgentKind? = nil
+    @State private var frozenRowIDs: [String]? = nil
+    @State private var gitBranchByCwd: [String: String] = [:]
+    @State private var installedEditors: [AgentHostApps.EditorAppSpec] = []
     @Environment(\.notchAccent) private var accent
 
     private static let m = NotchSurfaceLayout.Metrics.standard
@@ -69,20 +73,102 @@ struct NotchAgentsPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            installedEditors = AgentSessionMonitor.installedEditors()
+            refreshGitBranches()
+        }
+        .onChange(of: model.agents.map(\.listID)) {
+            refreshGitBranches()
+        }
     }
 
-    // MARK: - Header: session count (+ "needing you") left, a compact usage readout right, "+" new windowless session
+    private func refreshGitBranches() {
+        var next = gitBranchByCwd
+        for s in model.agents {
+            guard let cwd = s.cwd, !cwd.isEmpty, next[cwd] == nil else { continue }
+            if let branch = AgentSessionRules.gitHeadBranch(atCwd: cwd) {
+                next[cwd] = branch
+            }
+        }
+        if next != gitBranchByCwd {
+            gitBranchByCwd = next
+        }
+    }
+
+    // MARK: - Header: state tally + per-agent filter pills + usage readout + "+" new windowless session
+
+    private var activeAgentKinds: [AgentKind] {
+        var seen: [AgentKind] = []
+        for s in model.agents where !seen.contains(s.agent) { seen.append(s.agent) }
+        return seen
+    }
+
+    private var stateTally: (waiting: Int, working: Int, done: Int) {
+        let now = Date()
+        var w = 0, r = 0, d = 0
+        for s in model.agents {
+            switch AgentSessionRules.effectiveActivity(of: s, now: now) {
+            case .waiting: w += 1
+            case .thinking, .working: r += 1
+            case .yourTurn: d += 1
+            case .ended: break
+            }
+        }
+        return (w, r, d)
+    }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: XFinderTokens.Space.tight) {
-            Text(sessionCountText)
-                .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.7))
-                .lineLimit(1)
-            if model.agentsNeedingYou > 0 {
-                // number last, so one string reads right for any count ("1 need you" was the old English).
-                Text(" · \(L10n.t("Chờ bạn: "))\(model.agentsNeedingYou)")          // the separator is a glyph, not a word
-                    .font(XFinderTokens.Font.caption).foregroundColor(.orange)
+        let tally = stateTally
+        let kinds = activeAgentKinds
+        return HStack(alignment: .center, spacing: XFinderTokens.Space.tight) {
+            if tally.waiting == 0 && tally.working == 0 && tally.done == 0 {
+                Text(sessionCountText)
+                    .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.7))
                     .lineLimit(1)
+            } else {
+                HStack(spacing: 6) {
+                    if tally.waiting > 0 {
+                        Text("\(L10n.t("Chờ bạn: "))\(tally.waiting)")
+                            .font(XFinderTokens.Font.caption.weight(.medium)).foregroundColor(.orange)
+                            .monospacedDigit().lineLimit(1)
+                    }
+                    if tally.working > 0 {
+                        Text("\(L10n.t("Đang chạy: "))\(tally.working)")
+                            .font(XFinderTokens.Font.caption.weight(.medium))
+                            .foregroundColor(Color(red: 0.35, green: 0.72, blue: 1.0))
+                            .monospacedDigit().lineLimit(1)
+                    }
+                    if tally.done > 0 {
+                        Text("\(L10n.t("Xong: "))\(tally.done)")
+                            .font(XFinderTokens.Font.caption).foregroundColor(.green.opacity(0.9))
+                            .monospacedDigit().lineLimit(1)
+                    }
+                }
+            }
+            if kinds.count >= 2 {
+                HStack(spacing: 3) {
+                    ForEach(kinds, id: \.self) { kind in
+                        let selected = filterAgent == kind
+                        Button {
+                            filterAgent = selected ? nil : kind
+                        } label: {
+                            AgentBrandTile(kind: kind, size: 12)
+                                .padding(2)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(selected ? Color.white.opacity(0.20) : Color.clear)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(selected ? Color.white.opacity(0.45) : Color.clear, lineWidth: 0.75)
+                                )
+                                .opacity(filterAgent == nil || selected ? 1.0 : 0.45)
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(L10n.t("Lọc theo "))\(kind.displayName)")
+                        .accessibilityLabel("\(L10n.t("Lọc theo "))\(kind.displayName)")
+                    }
+                }
             }
             Spacer(minLength: XFinderTokens.Space.tight)
             if let usage = usageReadout {
@@ -129,20 +215,34 @@ struct NotchAgentsPage: View {
     private var crews: [CrewManager.Crew] { CrewManager.shared.crews }
 
     @ViewBuilder private var rows: some View {
-        let ungrouped = model.agents.filter { CrewManager.shared.membership(of: $0.id) == nil }
-        if crews.isEmpty && ungrouped.isEmpty {
+        let activeFilter = (filterAgent != nil && activeAgentKinds.contains(filterAgent!)) ? filterAgent : nil
+        let ungroupedRaw = model.agents.filter { s in
+            CrewManager.shared.membership(of: s.id) == nil && (activeFilter == nil || s.agent == activeFilter)
+        }
+        let ungrouped = AgentSessionRules.hoverFrozenOrder(current: ungroupedRaw, frozenIDs: frozenRowIDs)
+        let visibleCrews = activeFilter == nil ? crews : []
+        if visibleCrews.isEmpty && ungrouped.isEmpty {
             emptyState
         } else {
-            let visible = Array(ungrouped.prefix(max(0, 6 - crews.count)))
+            let visible = Array(ungrouped.prefix(max(0, 6 - visibleCrews.count)))
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: Self.m.agentRowGap) {
-                    ForEach(crews) { crew in
+                    ForEach(visibleCrews) { crew in
                         CrewRow(crew: crew, agents: model.agents)
                     }
                     ForEach(visible, id: \.listID) { s in
-                        AgentRow(session: s, accent: accent, model: model)
+                        AgentRow(
+                            session: s,
+                            accent: accent,
+                            model: model,
+                            gitBranch: s.cwd.flatMap { gitBranchByCwd[$0] },
+                            installedEditors: installedEditors
+                        )
                     }
                 }
+            }
+            .onHover { hovering in
+                frozenRowIDs = hovering ? visible.map(\.listID) : nil
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -217,10 +317,13 @@ private struct AgentRow: View {
     let session: AgentSession
     let accent: Color
     var model: NotchSurfaceModel
+    var gitBranch: String? = nil
+    var installedEditors: [AgentHostApps.EditorAppSpec] = []
 
     private static let m = NotchSurfaceLayout.Metrics.standard
 
     var body: some View {
+        let activity = AgentSessionRules.effectiveActivity(of: session, now: Date())
         VStack(alignment: .leading, spacing: 2) {
             line1
             line2
@@ -230,8 +333,13 @@ private struct AgentRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
-                .fill(AgentSessionRules.activity(of: session) == .waiting ? Color.white.opacity(0.06) : Color.clear)
+                .fill(activity == .waiting ? Color.orange.opacity(0.08) : Color.white.opacity(0.04))
         )
+    }
+
+    private var line2LeadingIndent: CGFloat {
+        // Aligns line2 cleanly beneath session.displayName (dot 8 + spacing 6 + terminal icon/chevron + agent tile 14 + spacing 6).
+        terminalIcon != nil ? 58 : 34
     }
 
     private var line1: some View {
@@ -241,7 +349,7 @@ private struct AgentRow: View {
             statusMark
             if let icon = terminalIcon {
                 Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-                    .help(session.terminal.termProgram ?? "")
+                    .help(AgentHostApps.displayName(for: session.terminal) ?? "")
                     .accessibilityHidden(true)
                 Image(systemName: "chevron.right").font(.system(size: 7, weight: .semibold))
                     .foregroundColor(.white.opacity(0.35)).accessibilityHidden(true)
@@ -250,6 +358,24 @@ private struct AgentRow: View {
             Text(session.displayName)
                 .font(XFinderTokens.Font.row).foregroundColor(.white).lineLimit(1).truncationMode(.tail)
                 .frame(minWidth: 0, alignment: .leading).layoutPriority(-1)       // OpenCode titles can be long
+            if let branch = gitBranch, !branch.isEmpty {
+                Text(branch)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.white.opacity(0.07)))
+                    .layoutPriority(-2)
+            }
+            if let shortModel = AgentSessionRules.shortModelName(session.model), session.agent != .ollama {
+                Text(shortModel)
+                    .font(.system(size: 9.5, weight: .regular))
+                    .foregroundColor(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.white.opacity(0.06)))
+                    .layoutPriority(-2)
+            }
             // P7a: a session XFinder itself is running, with no terminal — a small glyph says so. Once the process has
             // ended the wording must not say XFinder is still running it (review).
             if session.terminal.windowless {
@@ -267,7 +393,7 @@ private struct AgentRow: View {
             }
             statusCapsule
             Text(NotchClipCardView.ageLabel(session.updatedAt, now: Date()))
-                .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.5))
+                .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.48))
                 .lineLimit(1).monospacedDigit()
             Spacer(minLength: 2)
             // P7a: a hosted session's own conversation — this is where a reply actually goes.
@@ -278,7 +404,7 @@ private struct AgentRow: View {
                     Image(systemName: "bubble.left.and.bubble.right")
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.75))
                 .help(L10n.t("Xem hội thoại"))
                 .accessibilityLabel(L10n.t("Xem hội thoại"))
             }
@@ -289,13 +415,35 @@ private struct AgentRow: View {
                     Image(systemName: "text.bubble")
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.55))
                 .help(L10n.t("Nhắn phiên này"))
                 .accessibilityLabel(L10n.t("Nhắn phiên này"))
             }
+            if let cwd = session.cwd, !cwd.isEmpty {
+                Menu {
+                    ForEach(installedEditors, id: \.bundleID) { ed in
+                        Button(ed.displayName) {
+                            _ = AgentSessionMonitor.openFolder(cwd, withEditorBundleID: ed.bundleID)
+                        }
+                    }
+                    if !installedEditors.isEmpty { Divider() }
+                    Button("Finder") {
+                        _ = AgentSessionMonitor.openFolder(cwd, withEditorBundleID: nil)
+                    }
+                } label: {
+                    Image(systemName: "folder")
+                        .accessibilityLabel(L10n.t("Mở thư mục trong trình sửa mã"))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .foregroundColor(.white.opacity(0.45))
+                .help(L10n.t("Mở thư mục trong trình sửa mã"))
+                .accessibilityLabel(L10n.t("Mở thư mục trong trình sửa mã"))
+            }
             // P9 — hand the session over to another agent (Notch Crew's "Hand off"); an ended session can be handed on too.
             Menu {
-                ForEach(AgentKind.allCases, id: \.self) { target in
+                ForEach([AgentKind.claude, .codex, .opencode], id: \.self) { target in
                     Button(target == session.agent
                            ? "\(L10n.t("Phiên mới của "))\(target.displayName)"
                            : target.displayName) {
@@ -309,7 +457,7 @@ private struct AgentRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .foregroundColor(.white.opacity(0.6))
+            .foregroundColor(.white.opacity(0.42))
             .help(L10n.t("Chuyển phiên sang agent khác"))
             .accessibilityLabel(L10n.t("Chuyển phiên sang agent khác"))
             if session.terminal.bundleID != nil, session.status != .ended {
@@ -319,7 +467,7 @@ private struct AgentRow: View {
                     Image(systemName: "arrow.up.forward.app")
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.88))
                 .help(L10n.t("Mở terminal"))
                 .accessibilityLabel(L10n.t("Mở terminal"))
             }
@@ -327,11 +475,24 @@ private struct AgentRow: View {
     }
 
     private var statusCapsule: some View {
-        Text(statusText)
-            .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.75))
+        let activity = AgentSessionRules.effectiveActivity(of: session, now: Date())
+        let fg: Color = switch activity {
+        case .yourTurn: Color.green
+        case .waiting: Color.orange
+        case .thinking, .working: Color.white.opacity(0.78)
+        case .ended: Color.white.opacity(0.48)
+        }
+        let bg: Color = switch activity {
+        case .yourTurn: Color.green.opacity(0.15)
+        case .waiting: Color.orange.opacity(0.18)
+        case .thinking, .working: Color.white.opacity(0.08)
+        case .ended: Color.white.opacity(0.05)
+        }
+        return Text(statusText)
+            .font(.system(size: 10.5, weight: .medium)).foregroundColor(fg)
             .lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(bg))
     }
 
     /// P6: the permission line always wins (spec §2). Below it, a queued reply beats a send status, which beats
@@ -339,15 +500,48 @@ private struct AgentRow: View {
     @ViewBuilder private var line2: some View {
         if case .waitingForPermission(let p) = session.status {
             permissionLine(p)
+        } else if session.questionPending {
+            questionLine
+                .padding(.leading, line2LeadingIndent)
         } else if model.agentReplyQueued.contains(session.listID) {
             queuedLine
+                .padding(.leading, line2LeadingIndent)
         } else if let status = model.agentReplyStatus[session.listID] {
             replyStatusLine(status)
+                .padding(.leading, line2LeadingIndent)
         } else {
             Text(secondaryText)
                 .font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.5))
                 .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, line2LeadingIndent)
         }
+    }
+
+    private var questionLine: some View {
+        HStack(spacing: XFinderTokens.Space.tight) {
+            Image(systemName: "questionmark.bubble.fill")
+                .font(.system(size: 10))
+                .foregroundColor(.orange)
+            Text(questionDisplayText)
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.white.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            if session.terminal.bundleID != nil {
+                Button(L10n.t("Trả lời")) {
+                    NotchSurfaceController.shared.openAgentTerminal(session)
+                }
+                .buttonStyle(NotchPillButtonStyle(primary: true))
+            }
+        }
+    }
+
+    private var questionDisplayText: String {
+        if !session.questionOptions.isEmpty {
+            return session.questionOptions.joined(separator: " / ")
+        }
+        return session.lastPrompt ?? L10n.t("Đang chờ bạn chọn câu trả lời")
     }
 
     private var queuedLine: some View {
@@ -381,7 +575,25 @@ private struct AgentRow: View {
     }
 
     private func permissionLine(_ p: AgentSession.PendingPermission) -> some View {
-        HStack(spacing: XFinderTokens.Space.tight) {
+        let risk = AgentRisk.assess(toolName: p.toolName, summary: p.summary)
+        return HStack(spacing: XFinderTokens.Space.tight) {
+            if let risk {
+                let isHigh = risk.level == .high
+                let color: Color = isHigh ? .red : .orange
+                let detail = risk.reasonKeys.map(L10n.t).joined(separator: " · ")
+                HStack(spacing: 2.5) {
+                    Image(systemName: isHigh ? "exclamationmark.triangle.fill" : "exclamationmark.circle.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text(L10n.t(risk.level.badgeKey))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(color)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color.opacity(0.18)))
+                .help(detail)
+                .accessibilityLabel("\(L10n.t(risk.level.badgeKey)): \(detail)")
+            }
             if let crewSend = crewSendSummary(p) {
                 Text(crewSend).font(XFinderTokens.Font.caption).foregroundColor(.white.opacity(0.85))
                     .lineLimit(1).truncationMode(.middle)
@@ -401,10 +613,19 @@ private struct AgentRow: View {
                 NotchSurfaceController.shared.answerAgent(p, of: session, allow: false)
             }
             .buttonStyle(NotchPillButtonStyle(primary: false))
+            if session.agent.usesHookScript && risk?.level != .high {
+                Button(L10n.t("Luôn")) {
+                    NotchSurfaceController.shared.answerAgent(p, of: session, allow: true, alwaysInSession: true)
+                }
+                .buttonStyle(NotchPillButtonStyle(primary: false))
+                .help(L10n.t("Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)"))
+                .accessibilityLabel(L10n.t("Luôn cho phép công cụ này trong phiên hiện tại (⌘↩)"))
+            }
             Button(L10n.t("Cho phép")) {
                 NotchSurfaceController.shared.answerAgent(p, of: session, allow: true)
             }
             .buttonStyle(NotchPillButtonStyle(primary: true))
+            .help("↩")
         }
     }
 
@@ -415,7 +636,7 @@ private struct AgentRow: View {
                 .font(.system(size: 10, design: .monospaced)).monospacedDigit()
                 .foregroundColor(.orange)
                 .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(Capsule().fill(Color.orange.opacity(0.18)))
+                .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(Color.orange.opacity(0.18)))
         }
     }
 
@@ -436,6 +657,9 @@ private struct AgentRow: View {
     }
 
     private var statusText: String {
+        if AgentSessionRules.isStalled(session, now: Date()) {
+            return L10n.t("Có thể bị treo")
+        }
         if case .running(let tool) = session.status, let tool {
             return L10n.t(AgentSessionRules.statusKey(session.status)) + tool
         }
@@ -450,7 +674,7 @@ private struct AgentRow: View {
     }
 
     @ViewBuilder private var statusMark: some View {
-        let a = AgentSessionRules.activity(of: session)
+        let a = AgentSessionRules.effectiveActivity(of: session, now: Date())
         if a == .thinking || a == .working || a == .waiting {
             AgentActivityGrid(tint: accent, waiting: a == .waiting, cell: 2.4, gap: 1)
                 .frame(width: 10, height: 10)
@@ -461,7 +685,7 @@ private struct AgentRow: View {
 
     /// Same colours as the wing: orange = must answer, green = your turn (was yellow, unlike the wing's check).
     private var tint: Color {
-        switch AgentSessionRules.activity(of: session) {
+        switch AgentSessionRules.effectiveActivity(of: session, now: Date()) {
         case .thinking, .working: return accent
         case .yourTurn: return .green
         case .waiting: return .orange
@@ -1153,18 +1377,45 @@ struct AgentBrandTile: View {
     let kind: AgentKind
     var size: CGFloat = 14
 
+    @MainActor private static var resolvedIcons: [AgentKind: NSImage?] = [:]
+
+    @MainActor private static func installedAppIcon(for kind: AgentKind) -> NSImage? {
+        if let cached = resolvedIcons[kind] {
+            return cached
+        }
+        for bundleID in kind.appBundleIdentifiers {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                let icon = NSWorkspace.shared.icon(forFile: url.path)
+                resolvedIcons[kind] = icon
+                return icon
+            }
+        }
+        resolvedIcons[kind] = .some(nil)
+        return nil
+    }
+
     var body: some View {
-        let b = kind.brand
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(Color(red: b.tile.0, green: b.tile.1, blue: b.tile.2))
-            .overlay(
-                Image(systemName: b.glyph)
-                    .font(.system(size: size * 0.62, weight: .bold))
-                    .foregroundColor(b.glyphIsDark ? Color.black.opacity(0.85) : .white)
-            )
-            .frame(width: size, height: size)
-            .help(kind.displayName)
-            .accessibilityLabel(kind.displayName)
+        Group {
+            if let appIcon = Self.installedAppIcon(for: kind) {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: size + 2, height: size + 2)
+                    .frame(width: size, height: size)
+            } else {
+                let b = kind.brand
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(Color(red: b.tile.0, green: b.tile.1, blue: b.tile.2))
+                    .overlay(
+                        Image(systemName: b.glyph)
+                            .font(.system(size: size * 0.62, weight: .bold))
+                            .foregroundColor(b.glyphIsDark ? Color.black.opacity(0.85) : .white)
+                    )
+                    .frame(width: size, height: size)
+            }
+        }
+        .help(kind.displayName)
+        .accessibilityLabel(kind.displayName)
     }
 }
 
@@ -1261,41 +1512,69 @@ struct AgentActivityGrid: NSViewRepresentable {
     }
 }
 
-/// The left wing's agent glyph: up to two agent tiles (most urgent in front), a small mark for the summary activity
-/// (orange dot = waiting on you, green check = finished, your turn) and a count when more sessions are live than tiles.
+/// The left wing's agent glyph: shows each live agent kind side-by-side with its own brand tile,
+/// per-agent status badge (orange dot = needs you, blue dot = running, green check = finished/your turn),
+/// and a per-agent session count when that agent has more than one live session.
 struct AgentWingGlyph: View {
     let summary: AgentSessionRules.WingSummary
 
-    /// One tile — the agent of the most urgent session — with its activity mark on the corner, and the number of live
-    /// sessions BESIDE it when there is more than one. The first version stacked two tiles; the owner found it ugly and
-    /// unreadable past two or three, and a count reads the same for 2 or 6 sessions (Notch Crew says how many wait).
+    private var slots: [AgentSessionRules.AgentSlot] {
+        if !summary.perAgent.isEmpty { return Array(summary.perAgent.prefix(3)) }
+        guard let lead = summary.agents.first else { return [] }
+        return [AgentSessionRules.AgentSlot(kind: lead, activity: summary.activity, count: summary.live)]
+    }
+
     var body: some View {
-        HStack(spacing: 3) {
-            if let lead = summary.agents.first {
-                AgentBrandTile(kind: lead, size: 14)
-                    .overlay(alignment: .topTrailing) { mark.offset(x: 3, y: -3) }
-            }
-            if summary.live > 1 {
-                Text("\(summary.live)")
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    .foregroundColor(.white.opacity(0.85))
-                    .lineLimit(1).fixedSize()
+        HStack(spacing: 6) {
+            ForEach(slots) { slot in
+                HStack(spacing: 2.5) {
+                    AgentBrandTile(kind: slot.kind, size: 14)
+                        .overlay(alignment: .topTrailing) {
+                            statusMark(for: slot.activity)
+                                .offset(x: 3.5, y: -3.5)
+                        }
+                    if slot.count > 1 {
+                        Text("\(slot.count)")
+                            .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+                            .foregroundColor(.white.opacity(0.86))
+                            .lineLimit(1).fixedSize()
+                    }
+                }
             }
         }
         .frame(height: 22)
     }
 
-    @ViewBuilder private var mark: some View {
-        switch summary.activity {
-        case .waiting: Circle().fill(Color.orange).frame(width: 6, height: 6)
+    @ViewBuilder private func statusMark(for activity: AgentSessionRules.Activity) -> some View {
+        switch activity {
+        case .waiting:
+            Circle()
+                .fill(Color.orange)
+                .frame(width: 6.5, height: 6.5)
+                .overlay(Circle().stroke(Color.black, lineWidth: 1))
+        case .thinking, .working:
+            Circle()
+                .fill(Color(red: 0.25, green: 0.68, blue: 1.0))
+                .frame(width: 6.5, height: 6.5)
+                .overlay(Circle().stroke(Color.black, lineWidth: 1))
         case .yourTurn:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 7, weight: .bold)).foregroundColor(.green)
-        default: EmptyView()
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundColor(.green)
+                .background(Circle().fill(Color.black).frame(width: 7, height: 7))
+        case .ended:
+            EmptyView()
         }
     }
 
-    /// "Claude Code, OpenCode đang chờ bạn" — Notch Crew names who is waiting; the count follows when more are live.
+    /// Tooltip / VoiceOver label naming each active agent and its own state.
     static func label(_ s: AgentSessionRules.WingSummary) -> String {
-        s.agents.map(\.displayName).joined(separator: ", ") + L10n.t(AgentSessionRules.wingLabelKey(s.activity))
+        if s.perAgent.count > 1 {
+            return s.perAgent.map { slot in
+                let count = slot.count > 1 ? " (\(slot.count))" : ""
+                return slot.kind.displayName + count + L10n.t(AgentSessionRules.wingLabelKey(slot.activity))
+            }.joined(separator: " · ")
+        }
+        return s.agents.map(\.displayName).joined(separator: ", ") + L10n.t(AgentSessionRules.wingLabelKey(s.activity))
     }
 }

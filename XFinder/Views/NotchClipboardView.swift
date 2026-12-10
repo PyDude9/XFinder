@@ -74,9 +74,12 @@ final class NotchClipboardModel {
         if !parsed.text.isEmpty {
             let q = parsed.text
             list = list.filter { r in
-                (r.textSnippet?.localizedCaseInsensitiveContains(q) ?? false)
-                    || (r.ocrText?.localizedCaseInsensitiveContains(q) ?? false)
-                    || (r.customTitle?.localizedCaseInsensitiveContains(q) ?? false)
+                ClipboardClassifier.matchesSearchQuery(
+                    q,
+                    snippet: r.textSnippet,
+                    ocr: r.ocrText,
+                    title: r.customTitle
+                )
             }
         }
         if scope == .suggestions {
@@ -152,13 +155,16 @@ struct NotchClipboardSearchField: View {
                     .help(L10n.t("Xoá tìm kiếm"))
             }
         }
-        .padding(.horizontal, open ? 9 : 0)
+        .padding(.horizontal, open ? 8 : 0)
         .frame(width: open ? nil : diameter, height: diameter)
         .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
-        .background(Capsule().fill(N.capsule))
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(searchFocused ? accent.opacity(0.8) : Color.clear, lineWidth: 1))
-        .contentShape(Capsule())
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous).fill(N.capsule))
+        .clipShape(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous)
+                .strokeBorder(searchFocused ? accent.opacity(0.70) : Color.white.opacity(0.09), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: XFinderTokens.Radius.control, style: .continuous))
         .onTapGesture { if !locked { searchFocused = true } }
         .help(L10n.t("Tìm, hoặc @ảnh @link @tênapp…"))
         .accessibilityLabel(L10n.t("Tìm kiếm (⌘F)…"))
@@ -252,7 +258,7 @@ struct NotchClipboardView: View {
                              on: model.scope == .saved, help: "⌘3") { model.choose(scope: .saved) }
                     }
                     if ClipboardIntelligenceEngine.shared.isEnabled {
-                        chip(label: L10n.t("Gợi ý"), icon: "sparkles", count: nil, tint: .purple,
+                        chip(label: L10n.t("Gợi ý"), icon: "sparkles", count: nil, tint: accent,
                              on: model.scope == .suggestions,
                              help: "\(L10n.t("Gợi ý cho "))\(ClipboardIntelligenceEngine.shared.targetAppName(forTargetPID: model.targetPID ?? manager.lastExternalPID))") {
                             model.choose(scope: .suggestions)
@@ -277,13 +283,21 @@ struct NotchClipboardView: View {
                         Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
                             .foregroundColor(N.toolbarIcon)
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(N.capsule))
+                            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
                     }
                     .buttonStyle(.plain)
                     .help(L10n.t("Tạo bảng ghim mới"))
                     .accessibilityLabel(L10n.t("Tạo bảng ghim mới"))
                 }
+                .padding(.trailing, 14)
             }
+            .mask(
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 18)
+                }
+            )
             .frame(minWidth: searchPlacement.isContentRow && searching ? 110 : nil)
             .layoutPriority(1)
             .disabled(locked).opacity(locked ? 0.35 : 1)
@@ -292,6 +306,12 @@ struct NotchClipboardView: View {
                 statusPill(maxBannerWidth: (searchPlacement.isContentRow && searchOpen) ? 196 : 380)
             }
             if !locked {
+                Text("⌘⇧V")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.133, green: 0.773, blue: 0.369))
+                    .padding(.horizontal, 6)
+                    .frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: 0.133, green: 0.773, blue: 0.369).opacity(0.12)))
                 roundButton("rectangle.stack", help: L10n.t("Mở Thư viện Clipboard")) { NotchSurfaceController.shared.openLibrary() }
                 sortMenu
             }
@@ -326,16 +346,23 @@ struct NotchClipboardView: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon {
-                    Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(on ? .black : (tint ?? .white.opacity(0.65)))
+                    Image(systemName: icon).font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(on ? .white : (tint ?? .white.opacity(0.62)))
                 }
-                if let label { Text(label).font(.system(size: 11, weight: .semibold)) }
-                if let count { Text(count.formatted()).font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(on ? 0.6 : 0.8) }
+                if let label { Text(label).font(.system(size: 11, weight: on ? .semibold : .medium)) }
+                if let count { Text(count.formatted()).font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(on ? 0.78 : 0.65) }
             }
-            .foregroundColor(on ? .black : .white.opacity(0.65))
+            .foregroundColor(on ? .black : .white.opacity(0.68))
             .padding(.horizontal, label == nil ? 7 : 9)
-            .frame(height: 22)
-            .background(Capsule().fill(on ? Color.white : N.capsule))
+            .frame(height: 24)
+            .background(
+                Capsule()
+                    .fill(on ? Color.white : N.capsule)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(on ? Color.white.opacity(0.35) : Color.white.opacity(0.08), lineWidth: 0.75)
+            )
         }
         .buttonStyle(.plain)
         .help(help)
@@ -391,8 +418,8 @@ struct NotchClipboardView: View {
         return NotchClipCardView(record: record, selected: selected, stackIndex: stackIndex, now: now,
                                  width: Self.cardWidth, height: Self.cardHeight)
             .frame(width: Self.cardWidth)
-            .onDrag { NSItemProvider(object: record.id.uuidString as NSString) }   // D1 #3: drop on a board chip
             .onTapGesture { select(record) }
+            .onDrag { NSItemProvider(object: record.id.uuidString as NSString) }   // D1 #3: drop on a board chip
             .contextMenu { contextMenu(record) }
             .help("\(record.type.titleVI) · \(record.sourceAppName ?? "") · \(NotchClipCardView.ageLabel(record.timestamp, now: now))")
     }
@@ -524,7 +551,7 @@ struct NotchClipboardView: View {
             .foregroundColor(.white.opacity(0.75))
             .padding(.horizontal, 9)
             .frame(height: 22)
-            .background(Capsule().fill(N.capsule))
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
     }
 
     // MARK: Context menu — every shelf action that has no button of its own
@@ -630,17 +657,20 @@ struct NotchClipboardView: View {
     }
 }
 
-/// Pill buttons on the black surface: the primary one is white with black text (the Dynamic Island
-/// convention — white text on the accent blue measured 3.7:1, below 4.5), the secondary a 10 % fill.
+/// Inline action buttons on the black notch surface: unified nested rounded radius (`Radius.badge = 6`)
+/// across all Dynamic Island pages.
 struct NotchPillButtonStyle: ButtonStyle {
     let primary: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
             .foregroundColor(primary ? .black : .white)
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Capsule().fill(primary ? Color.white : Color.white.opacity(0.10)))
+            .padding(.horizontal, 9)
+            .frame(height: 21)
+            .background(
+                RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                    .fill(primary ? Color.white : Color.white.opacity(0.10))
+            )
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

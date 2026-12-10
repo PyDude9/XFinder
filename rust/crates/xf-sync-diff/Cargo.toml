@@ -1,0 +1,6 @@
+[package]
+name = "xf-sync-diff"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

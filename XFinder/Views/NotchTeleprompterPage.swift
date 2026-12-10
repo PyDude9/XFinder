@@ -56,7 +56,7 @@ struct NotchTeleprompterPage: View {
                 modeChip(.reader, label: L10n.t("Đọc"))
             }
             .padding(2)
-            .background(Capsule().fill(N.capsule))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(N.capsule))
 
             if controller.wordCount > 0 {
                 Text("\(controller.wordCount)\(L10n.t(" từ"))")
@@ -67,12 +67,12 @@ struct NotchTeleprompterPage: View {
 
             if state.reachedEnd && state.hasReadableScript {
                 Text(L10n.t("Đã đọc hết kịch bản"))
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(accent)
                     .lineLimit(1)
             } else if reduceMotion && state.isAnyReaderVisible {
                 Text(L10n.t("Chế độ bước"))
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
             }
@@ -89,10 +89,13 @@ struct NotchTeleprompterPage: View {
                         .font(.system(size: 10, weight: .semibold))
                         .lineLimit(1)
                 }
-                .foregroundStyle(state.isReaderWindowVisible ? .black : .white.opacity(0.85))
+                .foregroundStyle(.white.opacity(state.isReaderWindowVisible ? 1.0 : 0.85))
                 .padding(.horizontal, 8)
                 .frame(height: 20)
-                .background(Capsule().fill(state.isReaderWindowVisible ? Color.white : N.capsule))
+                .background(
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                        .fill(state.isReaderWindowVisible ? accent.opacity(0.85) : N.capsule)
+                )
             }
             .buttonStyle(.plain)
             .help(state.isReaderWindowVisible ? L10n.t("Đóng cửa sổ đọc") : L10n.t("Mở cửa sổ đọc"))
@@ -107,10 +110,10 @@ struct NotchTeleprompterPage: View {
         } label: {
             Text(label)
                 .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? .black : .white.opacity(0.75))
+                .foregroundStyle(selected ? .white : .white.opacity(0.68))
                 .padding(.horizontal, 8)
                 .frame(height: 16)
-                .background(Capsule().fill(selected ? Color.white : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? Color.white.opacity(0.18) : Color.clear))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -215,10 +218,10 @@ struct NotchTeleprompterPage: View {
             }
             .buttonStyle(.plain)
             .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(.black)
+            .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color.white))
+            .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(accent))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
@@ -245,11 +248,12 @@ struct NotchTeleprompterPage: View {
                         .font(.system(size: 10, weight: .semibold))
                         .lineLimit(1)
                 }
-                .foregroundStyle(state.hasReadableScript ? .black : .white.opacity(0.4))
+                .foregroundStyle(state.hasReadableScript ? .white : .white.opacity(0.4))
                 .padding(.horizontal, 9)
                 .frame(height: 22)
                 .background(
-                    Capsule().fill(state.hasReadableScript ? Color.white : N.capsule)
+                    RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                        .fill(state.hasReadableScript ? accent : N.capsule)
                 )
             }
             .buttonStyle(.plain)
@@ -344,7 +348,7 @@ struct NotchTeleprompterPage: View {
         }
         .padding(.horizontal, 4)
         .frame(height: 22)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
         .help(title)
     }
 }
@@ -433,10 +437,13 @@ struct NotchTeleprompterReaderWindowView: View {
                         Text(state.isPlaying ? L10n.t("Tạm dừng") : L10n.t("Phát"))
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(state.hasReadableScript ? .black : .white.opacity(0.4))
+                    .foregroundStyle(state.hasReadableScript ? .white : .white.opacity(0.4))
                     .padding(.horizontal, 12)
                     .frame(height: 24)
-                    .background(Capsule().fill(state.hasReadableScript ? Color.white : N.capsule))
+                    .background(
+                        RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous)
+                            .fill(state.hasReadableScript ? Color.accentColor : N.capsule)
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(!state.hasReadableScript)
@@ -539,7 +546,7 @@ struct NotchTeleprompterReaderWindowView: View {
         }
         .padding(.horizontal, 4)
         .frame(height: 24)
-        .background(Capsule().fill(N.capsule))
+        .background(RoundedRectangle(cornerRadius: XFinderTokens.Radius.badge, style: .continuous).fill(N.capsule))
         .help(label)
         .accessibilityLabel(label)
         .accessibilityValue(value)

@@ -21,7 +21,7 @@ umask 077
 
 agent="${1:-claude}"
 case "$agent" in
-  claude|codex) ;;
+  claude|codex|antigravity|gemini) ;;
   *) exit 0 ;;
 esac
 
@@ -59,7 +59,9 @@ for _ in 1 2 3 4; do
   line="$(/bin/ps -o ppid=,tty=,comm= -p "$pid" 2>/dev/null)"
   [ -z "$line" ] && break
   read -r parent tty_field comm_path <<< "$line"
-  if [ "${comm_path:t}" = "$agent" ]; then
+  if [ "${comm_path:t}" = "$agent" ] \
+    || { [ "$agent" = "antigravity" ] && { [ "${comm_path:t}" = "language_server" ] || [ "${comm_path:t}" = "Antigravity" ] || [ "${comm_path:t}" = "agy" ]; }; } \
+    || { [ "$agent" = "gemini" ] && [ "${comm_path:t}" = "node" ]; }; then
     agent_pid=$pid
     tty_name="$tty_field"
     break
@@ -79,10 +81,12 @@ fi
 esc() { printf '%s' "$1" | LC_ALL=C tr -d '\001-\037\177' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 # P6: where a reply can be typed — kitty's window id + listen socket, tmux's server socket ($TMUX). None is a secret
 # (KITTY_PUBLIC_KEY is deliberately not recorded).
-env_json="$(printf '{"ppid":%d,"tty":"%s","term_program":"%s","bundle_id":"%s","entrypoint":"%s","iterm_session":"%s","tmux_pane":"%s","wezterm_pane":"%s","term_session":"%s","kitty_window":"%s","kitty_listen_on":"%s","tmux":"%s","windowless":"%s"}' \
-  "${agent_pid:-0}" "$(esc "$tty_name")" "$(esc "${TERM_PROGRAM:-}")" "$(esc "${__CFBundleIdentifier:-}")" "$(esc "${CLAUDE_CODE_ENTRYPOINT:-}")" \
+term_prog="${TERM_PROGRAM:-${TERMINAL_EMULATOR:-}}"
+env_json="$(printf '{"ppid":%d,"tty":"%s","term_program":"%s","bundle_id":"%s","entrypoint":"%s","iterm_session":"%s","tmux_pane":"%s","wezterm_pane":"%s","term_session":"%s","kitty_window":"%s","kitty_listen_on":"%s","tmux":"%s","windowless":"%s","event_hint":"%s","conversation_id":"%s","pwd":"%s"}' \
+  "${agent_pid:-0}" "$(esc "$tty_name")" "$(esc "$term_prog")" "$(esc "${__CFBundleIdentifier:-}")" "$(esc "${CLAUDE_CODE_ENTRYPOINT:-}")" \
   "$(esc "${ITERM_SESSION_ID:-}")" "$(esc "${TMUX_PANE:-}")" "$(esc "${WEZTERM_PANE:-}")" "$(esc "${TERM_SESSION_ID:-}")" \
-  "$(esc "${KITTY_WINDOW_ID:-}")" "$(esc "${KITTY_LISTEN_ON:-}")" "$(esc "${TMUX:-}")" "$(esc "${XFINDER_WINDOWLESS:-}")")"
+  "$(esc "${KITTY_WINDOW_ID:-}")" "$(esc "${KITTY_LISTEN_ON:-}")" "$(esc "${TMUX:-}")" "$(esc "${XFINDER_WINDOWLESS:-}")" \
+  "$(esc "${XFINDER_AGENT_EVENT:-}")" "$(esc "${ANTIGRAVITY_CONVERSATION_ID:-}")" "$(esc "${PWD:-}")")"
 
 if [ ${#payload} -gt 262144 ]; then
   payload="$(printf '{"hook_event_name":"%s","session_id":"%s","xfinder_dropped":true}' "$(esc "$event")" "$(esc "$sid")")"
@@ -115,5 +119,14 @@ if [ "$event" = "PermissionRequest" ] && [ -n "$safe_sid" ] && [ -n "$request_id
     fi
     if zmodload -e zsh/zselect; then zselect -t 25; else sleep 0.25; fi
   done
+fi
+if [ "$agent" = "antigravity" ]; then
+  case "${XFINDER_AGENT_EVENT:-$event}" in
+    Stop) printf '{"decision":""}\n' ;;
+    PreToolUse) ;;
+    *) printf '{}\n' ;;
+  esac
+elif [ "$agent" = "gemini" ]; then
+  printf '{}\n'
 fi
 exit 0

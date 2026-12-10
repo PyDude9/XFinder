@@ -20,6 +20,7 @@ struct OperationsPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: XFinderTokens.Space.row) {
             header
+            speedLimitRow
             if queue.queue.jobs.isEmpty {
                 Text(L10n.t("Không có việc nào"))
                     .font(XFinderTokens.Font.caption)
@@ -53,6 +54,33 @@ struct OperationsPanelView: View {
                 Button(L10n.t("Tiếp tục tất cả")) { queue.resumeAll() }
                     .font(XFinderTokens.Font.caption)
             }
+        }
+    }
+
+    private var speedLimitRow: some View {
+        HStack {
+            Text(L10n.t("Giới hạn tốc độ"))
+                .font(XFinderTokens.Font.caption)
+                .foregroundColor(.secondary)
+            Spacer()
+            Picker("", selection: Binding<Int>(
+                get: {
+                    guard let bps = queue.speedLimitBytesPerSec, bps > 0 else { return 0 }
+                    return Int(bps / (1024 * 1024))
+                },
+                set: { mbps in
+                    queue.speedLimitBytesPerSec = mbps > 0 ? Int64(mbps) * 1024 * 1024 : nil
+                }
+            )) {
+                Text(L10n.t("Không giới hạn")).tag(0)
+                ForEach(CopyPlanRules.speedLimitPresetsMBPerSec, id: \.self) { mb in
+                    Text("\(mb) MB/s").tag(mb)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .font(XFinderTokens.Font.caption)
+            .frame(width: 140)
         }
     }
 

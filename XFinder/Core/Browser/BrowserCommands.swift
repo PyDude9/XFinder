@@ -324,21 +324,14 @@ enum BrowserCommands {
     /// returns "đ"), so "đổi"/"Đổi" must be flattened to "doi"/"Doi" by hand first, exactly like `SidebarSearch.fold`
     /// and `CrewGate`'s goal parser both already do — without this a query typed on a US keyboard ("doi ten") would
     /// never match "Đổi tên" (rename).
-    private static func fold(_ s: String) -> String {
+    static func fold(_ s: String) -> String {
         s.replacingOccurrences(of: "đ", with: "d").replacingOccurrences(of: "Đ", with: "D")
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
     }
 
-    /// Subsequence fuzzy score: every character of `query` must appear in `title`, in order, case/diacritic-folded.
-    /// Higher is better (unlike `AppLauncher.fuzzyMatch`, which this file does not share state or scale with).
-    /// Bonuses stack: a run of consecutive matched characters scores more per character than a scattered match: a
-    /// match starting right after a space (a new "word") scores extra; and a match starting at title's index 0
-    /// (the strongest signal — the user typed the start of the name) scores extra again. Returns nil when `query`
-    /// is not a subsequence of `title`; an empty query matches everything at score 0 (spec: "Query rỗng ⇒ 0").
-    static func score(query: String, candidate title: String) -> Int? {
-        if query.isEmpty { return 0 }
-        let q = Array(fold(query))
-        let t = Array(fold(title))
+    /// Pre-folded subsequence fuzzy score so callers ranking many candidates fold the query and each candidate once.
+    static func scoreFolded(query q: [Character], candidate t: [Character]) -> Int? {
+        if q.isEmpty { return 0 }
         guard !t.isEmpty else { return nil }
 
         var qi = 0
@@ -361,6 +354,17 @@ enum BrowserCommands {
         }
         guard qi == q.count else { return nil }
         return total
+    }
+
+    /// Subsequence fuzzy score: every character of `query` must appear in `title`, in order, case/diacritic-folded.
+    /// Higher is better (unlike `AppLauncher.fuzzyMatch`, which this file does not share state or scale with).
+    /// Bonuses stack: a run of consecutive matched characters scores more per character than a scattered match: a
+    /// match starting right after a space (a new "word") scores extra; and a match starting at title's index 0
+    /// (the strongest signal — the user typed the start of the name) scores extra again. Returns nil when `query`
+    /// is not a subsequence of `title`; an empty query matches everything at score 0 (spec: "Query rỗng ⇒ 0").
+    static func score(query: String, candidate title: String) -> Int? {
+        if query.isEmpty { return 0 }
+        return scoreFolded(query: Array(fold(query)), candidate: Array(fold(title)))
     }
 
     /// Ranks `items` by `score(query:candidate:)` against `title`, dropping non-matches, highest first. `sorted`

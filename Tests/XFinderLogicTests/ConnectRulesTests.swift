@@ -108,4 +108,39 @@ final class ConnectRulesTests: XCTestCase {
         XCTAssertTrue(quiet.turnOff.contains(.quickShare), "Yên tĩnh must stop a forgotten LAN server")
         XCTAssertFalse(quiet.turnOff.contains(.remoteConnect))
     }
+
+    func testQuickShareStreamingParsesHttpRangeAndEmits206Or416() {
+        let size: UInt64 = 1_048_576
+        XCTAssertEqual(QuickShareRules.parseRange(fromRequest: "GET /ab HTTP/1.1\r\n\r\n", fileSize: size), .full)
+        XCTAssertEqual(
+            QuickShareRules.parseRange(fromRequest: "GET /ab HTTP/1.1\r\nRange: bytes=0-1023\r\n\r\n", fileSize: size),
+            .partial(start: 0, endInclusive: 1023)
+        )
+        XCTAssertEqual(
+            QuickShareRules.parseRange(fromRequest: "GET /ab HTTP/1.1\r\nrange: bytes=500000-\r\n\r\n", fileSize: size),
+            .partial(start: 500_000, endInclusive: size - 1)
+        )
+        XCTAssertEqual(
+            QuickShareRules.parseRange(fromRequest: "GET /ab HTTP/1.1\r\nRange: bytes=-512\r\n\r\n", fileSize: size),
+            .partial(start: size - 512, endInclusive: size - 1)
+        )
+        XCTAssertEqual(
+            QuickShareRules.parseRange(fromRequest: "GET /ab HTTP/1.1\r\nRange: bytes=2000000-2000100\r\n\r\n", fileSize: size),
+            .unsatisfiable
+        )
+
+        let p206 = QuickShareRules.fileResponseHeader(
+            filename: "movie.mp4",
+            fileSize: size,
+            range: .partial(start: 100, endInclusive: 299)
+        )
+        XCTAssertTrue(p206.header.hasPrefix("HTTP/1.1 206 Partial Content\r\n"))
+        XCTAssertTrue(p206.header.contains("Content-Range: bytes 100-299/1048576\r\n"))
+        XCTAssertEqual(p206.offset, 100)
+        XCTAssertEqual(p206.length, 200)
+
+        let p416 = QuickShareRules.fileResponseHeader(filename: "movie.mp4", fileSize: size, range: .unsatisfiable)
+        XCTAssertTrue(p416.header.hasPrefix("HTTP/1.1 416 Range Not Satisfiable\r\n"))
+        XCTAssertEqual(p416.length, 0)
+    }
 }

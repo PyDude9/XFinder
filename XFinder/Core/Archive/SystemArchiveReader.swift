@@ -542,4 +542,841 @@ struct SystemArchiveReader {
                           registerSymbols: registers)
         }
     }
+
+    // MARK: - XF-T42-W5a: Header-only TOC Browsing & Single-Entry Extraction
+
+    enum SingleExtractError: Error, Equatable, Sendable {
+        case unsafeEntryPath(String)
+        case entryNotFound(String)
+        case directoryNotAllowedForPreview(String)
+        case unsafeSymlink([String])
+        case entryTooLarge(declared: Int64, limit: Int64)
+        case insufficientSpace(required: Int64, available: Int64)
+        case archiveChanged
+        case stagingFailed(String)
+        case bsdtarFailed(status: Int32, stderr: String)
+        case destinationExists(String)
+        case inspectionFailed(Failure)
+    }
+
+    /// Reads an archive's table of contents for Browser folder navigation **without** inflating file payloads
+    /// (`archive_read_data_skip` seeks central-directory / header offsets directly on random-access containers).
+    ///
+    /// Keeps `inspect(at:bounds:)` untouched so full-extraction policy (`XF-MFGAP-03`) retains its strict zip+tar
+    /// byte-verification contract while Browser folder-browsing supports `.zip`, `.tar.*`, `.7z`, `.iso`, `.cpio`, `.xar`.
+    func browseTOC(
+        at url: URL,
+        maxEntries: Int = Bounds.proposed.maxEntries,
+        maxSeconds: TimeInterval = 30
+    ) throws -> (entries: [ArchiveTOCEntry], identity: Identity) {
+        guard let tables = BrowseTables.shared else { throw Failure.libraryUnavailable }
+
+        let path = url.path
+        var atPath = stat()
+        guard lstat(path, &atPath) == 0 else { throw Failure.openFailed(errno: errno) }
+        guard (atPath.st_mode & S_IFMT) == S_IFREG else { throw Failure.notRegularFile }
+        guard atPath.st_flags & UInt32(SF_DATALESS) == 0 else { throw Failure.notMaterialised }
+
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else {
+            throw errno == ELOOP || errno == EMLINK ? Failure.changedWhileOpening
+                                                    : Failure.openFailed(errno: errno)
+        }
+        defer { close(fd) }
+
+        var opened = stat()
+        guard fstat(fd, &opened) == 0 else { throw Failure.openFailed(errno: errno) }
+        guard (opened.st_mode & S_IFMT) == S_IFREG else { throw Failure.notRegularFile }
+        guard opened.st_flags & UInt32(SF_DATALESS) == 0 else { throw Failure.notMaterialised }
+        guard opened.st_dev == atPath.st_dev, opened.st_ino == atPath.st_ino else {
+            throw Failure.changedWhileOpening
+        }
+        guard opened.st_size >= 0 else { throw Failure.openFailed(errno: EINVAL) }
+
+        let identity = Identity(
+            device: UInt64(opened.st_dev),
+            inode: UInt64(opened.st_ino),
+            size: Int64(opened.st_size),
+            modifiedSeconds: Int64(opened.st_mtimespec.tv_sec),
+            modifiedNanos: Int64(opened.st_mtimespec.tv_nsec),
+            changedSeconds: Int64(opened.st_ctimespec.tv_sec),
+            changedNanos: Int64(opened.st_ctimespec.tv_nsec)
+        )
+
+        let defaultModified = Date(
+            timeIntervalSince1970: TimeInterval(opened.st_mtimespec.tv_sec)
+                + TimeInterval(opened.st_mtimespec.tv_nsec) / 1_000_000_000
+        )
+
+        #if !SWIFT_PACKAGE
+        // Fast random-access Rust Central Directory path (`xf-archive`) for `.zip`: reads only the tail
+        // EOCD + Central Directory via `pread` without advancing `fd` or scanning compressed payloads.
+        if path.lowercased().hasSuffix(".zip"),
+           let rustEntries = try Self.tryBrowseZipCentralDirectoryRust(
+               fd: fd,
+               fileSize: UInt64(opened.st_size),
+               defaultModified: defaultModified,
+               maxEntries: maxEntries
+           ) {
+            return (rustEntries, identity)
+        }
+        #endif
+
+        guard let archive = tables.readNew() else { throw Failure.libraryUnavailable }
+        defer { _ = tables.readFree(archive) }
+
+        for register in tables.requiredRegisters {
+            guard register(archive) == 0 else { throw Failure.formatRegistrationFailed(symbol: "required") }
+        }
+        for register in tables.optionalRegisters {
+            _ = register(archive)
+        }
+
+        guard tables.openFd(archive, fd, Bounds.proposed.blockSize) == 0 else {
+            throw Failure.unsupportedFormat(tables.message(archive) ?? "open refused")
+        }
+
+        let started = clock()
+        var entries: [ArchiveTOCEntry] = []
+        entries.reserveCapacity(128)
+
+        while true {
+            if maxSeconds > 0 {
+                let elapsed = clock() - started
+                if elapsed >= maxSeconds { throw Failure.timedOut(after: elapsed) }
+            }
+            var entry: OpaquePointer?
+            let status = tables.nextHeader(archive, &entry)
+            if status == Tables.eof { break }
+            if status < 0 { throw Failure.damaged(tables.message(archive) ?? "header status \(status)") }
+            guard let entry else { continue }
+
+            guard let rawName = tables.pathUtf8(entry).map({ String(cString: $0) }) else {
+                // Skip non-UTF-8 entry headers when browsing rather than failing the whole TOC, or refuse if encrypted.
+                _ = tables.dataSkip(archive)
+                continue
+            }
+            if tables.isEncrypted(entry) != 0 {
+                throw Failure.encrypted(rawName)
+            }
+
+            let filetype = tables.filetype(entry)
+            let kind = Self.kind(
+                filetype: filetype,
+                hardlink: tables.hardlink(entry),
+                symlink: tables.symlink(entry)
+            )
+            let declared = max(0, tables.size(entry))
+            let linkTarget = kind == .symlink
+                ? tables.symlink(entry).map { String(cString: $0) }
+                : tables.hardlink(entry).map { String(cString: $0) }
+
+            let mtime: Date
+            if let mtimeIsSet = tables.mtimeIsSet, let mtimeFn = tables.mtime, mtimeIsSet(entry) != 0 {
+                mtime = Date(timeIntervalSince1970: TimeInterval(mtimeFn(entry)))
+            } else {
+                mtime = defaultModified
+            }
+
+            entries.append(ArchiveTOCEntry(
+                rawPath: rawName,
+                size: declared,
+                modified: mtime,
+                kind: kind,
+                linkTarget: linkTarget
+            ))
+
+            if entries.count > maxEntries {
+                throw Failure.tooManyEntries(count: entries.count, limit: maxEntries)
+            }
+
+            let skipStatus = tables.dataSkip(archive)
+            if skipStatus < 0 {
+                throw Failure.damaged(tables.message(archive) ?? "skip status \(skipStatus)")
+            }
+        }
+
+        return (entries, identity)
+    }
+
+    #if !SWIFT_PACKAGE
+    private static func preadAll(fd: Int32, offset: off_t, length: Int) -> [UInt8]? {
+        if length == 0 { return [] }
+        guard length > 0 else { return nil }
+        var buf = [UInt8](repeating: 0, count: length)
+        var done = 0
+        while done < length {
+            let n = buf.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return Darwin.pread(fd, base.advanced(by: done), length - done, offset + off_t(done))
+            }
+            if n < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if n == 0 { return nil }
+            done += n
+        }
+        return buf
+    }
+
+    private static func tryBrowseZipCentralDirectoryRust(
+        fd: Int32,
+        fileSize: UInt64,
+        defaultModified: Date,
+        maxEntries: Int
+    ) throws -> [ArchiveTOCEntry]? {
+        guard fileSize >= 22 else { return nil }
+        let tailLen = Int(min(fileSize, 65_557))
+        let tailOffset = off_t(fileSize - UInt64(tailLen))
+        guard let tailBytes = preadAll(fd: fd, offset: tailOffset, length: tailLen) else {
+            return nil
+        }
+
+        var cdOffset: UInt64 = 0
+        var cdSize: UInt64 = 0
+        var z64Offset: UInt64 = 0
+        let locStatus = tailBytes.withUnsafeBufferPointer { ptr in
+            xf_archive_locate_zip_cd(ptr.baseAddress, ptr.count, fileSize, &cdOffset, &cdSize, &z64Offset)
+        }
+        if locStatus == 1 {
+            guard z64Offset + 56 <= fileSize,
+                  let rec56 = preadAll(fd: fd, offset: off_t(z64Offset), length: 56) else {
+                return nil
+            }
+            let ok = rec56.withUnsafeBufferPointer { ptr in
+                xf_archive_resolve_zip64_eocd(ptr.baseAddress, ptr.count, fileSize, &cdOffset, &cdSize)
+            }
+            guard ok else { return nil }
+        } else if locStatus != 0 {
+            return nil
+        }
+
+        // Cap Central Directory slice at 64 MiB; larger falls back to streaming libarchive.
+        guard cdSize <= 64 * 1024 * 1024, cdOffset + cdSize <= fileSize else {
+            return nil
+        }
+        guard let cdBytes = preadAll(fd: fd, offset: off_t(cdOffset), length: Int(cdSize)) else {
+            return nil
+        }
+
+        var outBuf = XfByteBuf(ptr: nil, len: 0, cap: 0)
+        var outCount: Int = 0
+        let status = cdBytes.withUnsafeBufferPointer { ptr in
+            xf_archive_parse_zip_cd(ptr.baseAddress, ptr.count, maxEntries, &outBuf, &outCount)
+        }
+        defer { xf_buf_free(outBuf) }
+
+        switch status {
+        case 0:
+            guard let base = outBuf.ptr, outBuf.len >= 4 else { return [] }
+            let data = UnsafeBufferPointer(start: base, count: outBuf.len)
+            func readU32(_ off: Int) -> UInt32 {
+                UInt32(data[off])
+                    | (UInt32(data[off + 1]) << 8)
+                    | (UInt32(data[off + 2]) << 16)
+                    | (UInt32(data[off + 3]) << 24)
+            }
+            func readU64(_ off: Int) -> UInt64 {
+                UInt64(readU32(off)) | (UInt64(readU32(off + 4)) << 32)
+            }
+            let total = Int(readU32(0))
+            var entries: [ArchiveTOCEntry] = []
+            entries.reserveCapacity(total)
+            var pos = 4
+            for _ in 0..<total {
+                guard pos + 22 <= data.count else { return nil }
+                let rawKind = data[pos]
+                let hasMtime = data[pos + 1] != 0
+                let mtimeSec = Int64(bitPattern: readU64(pos + 2))
+                let sizeU64 = readU64(pos + 10)
+                let pathLen = Int(readU32(pos + 18))
+                pos += 22
+                guard pos + pathLen <= data.count else { return nil }
+                let rawPath = String(decoding: data[pos..<(pos + pathLen)], as: UTF8.self)
+                pos += pathLen
+
+                let kind: ArchiveManifestEntry.Kind
+                switch rawKind {
+                case 0: kind = .regular
+                case 1: kind = .directory
+                case 2: kind = .symlink
+                case 3: kind = .hardlink
+                default: kind = .unsupported
+                }
+                let modified = hasMtime ? Date(timeIntervalSince1970: TimeInterval(mtimeSec)) : defaultModified
+                let clampedSize = Int64(min(sizeU64, UInt64(Int64.max)))
+                entries.append(ArchiveTOCEntry(
+                    rawPath: rawPath,
+                    size: clampedSize,
+                    modified: modified,
+                    kind: kind,
+                    linkTarget: nil
+                ))
+            }
+            return entries
+        case 2:
+            let name = outBuf.ptr.map {
+                String(decoding: UnsafeBufferPointer(start: $0, count: outBuf.len), as: UTF8.self)
+            } ?? "<encrypted>"
+            throw Failure.encrypted(name)
+        case 3:
+            throw Failure.tooManyEntries(count: outCount, limit: maxEntries)
+        default:
+            // Symlink-bearing or unusual zip: fall back to libarchive seamlessly.
+            return nil
+        }
+    }
+    #endif
+
+    /// Lazily extracts a single entry (or directory subtree when dragging a folder out) from `archivePath`
+    /// to `destinationURL` off the main thread using `/usr/bin/bsdtar` with `--` argument separation,
+    /// `ArchiveSafetyRules` path validation, `bsdtarGlobEscape`, and symlink-escape verification.
+    static func extractSingleEntry(
+        archivePath: String,
+        entryPath: String,
+        destinationURL: URL,
+        allowDirectory: Bool = true,
+        maxBytes: Int64 = ArchiveSafetyRules.Limits.proposed.maxBytesPerFile
+    ) async throws -> URL {
+        let cached = await ArchiveBrowseSession.shared.cachedTOCIfFresh(for: archivePath)
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.extractSingleEntrySync(
+                archivePath: archivePath,
+                entryPath: entryPath,
+                destinationURL: destinationURL,
+                allowDirectory: allowDirectory,
+                maxBytes: maxBytes,
+                preloadedTOC: cached
+            )
+        }.value
+    }
+
+    /// Synchronous worker invoked on a background thread/queue (used by both `extractSingleEntry` and
+    /// `NSFilePromiseProviderDelegate`'s background `OperationQueue`).
+    static func extractSingleEntrySync(
+        archivePath: String,
+        entryPath: String,
+        destinationURL: URL,
+        allowDirectory: Bool = true,
+        maxBytes: Int64 = ArchiveSafetyRules.Limits.proposed.maxBytesPerFile,
+        preloadedTOC: (entries: [ArchiveTOCEntry], identity: Identity)? = nil
+    ) throws -> URL {
+        guard let cleanInner = ArchiveTreeRules.normalizeInnerPath(entryPath), !cleanInner.isEmpty else {
+            throw SingleExtractError.unsafeEntryPath(entryPath)
+        }
+
+        let archiveURL = URL(fileURLWithPath: archivePath)
+        let toc: [ArchiveTOCEntry]
+        let identity: Identity
+        if let preloadedTOC, ArchiveRunner.identityStillMatches(preloadedTOC.identity, at: archiveURL) {
+            toc = preloadedTOC.entries
+            identity = preloadedTOC.identity
+        } else {
+            do {
+                let inspected = try SystemArchiveReader().browseTOC(at: archiveURL)
+                toc = inspected.entries
+                identity = inspected.identity
+            } catch let failure as Failure {
+                throw SingleExtractError.inspectionFailed(failure)
+            }
+        }
+
+        guard let match = ArchiveTreeRules.resolveExtractionMatch(in: toc, innerPath: cleanInner) else {
+            throw SingleExtractError.entryNotFound(cleanInner)
+        }
+        if match.isDirectory && !allowDirectory {
+            throw SingleExtractError.directoryNotAllowedForPreview(cleanInner)
+        }
+        if match.declaredBytes > maxBytes {
+            throw SingleExtractError.entryTooLarge(declared: match.declaredBytes, limit: maxBytes)
+        }
+
+        let destParent = destinationURL.deletingLastPathComponent()
+        if let link = ArchiveRunner.symlinkedComponent(of: destinationURL, under: destParent) {
+            throw SingleExtractError.stagingFailed("destination crosses symlink: \(link.path)")
+        }
+        if let available = ArchiveRunner.availableBytes(for: destParent) {
+            let required = match.declaredBytes + 64 * 1024
+            if available < required {
+                throw SingleExtractError.insufficientSpace(required: required, available: available)
+            }
+        }
+
+        let fm = FileManager.default
+        let stagingDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("xfinder-archive-stage-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw SingleExtractError.stagingFailed("\(error)")
+        }
+        guard let ownedStaging = ArchiveRunner.OwnedDirectory.adopt(stagingDir) else {
+            try? fm.removeItem(at: stagingDir)
+            throw SingleExtractError.stagingFailed("could not pin staging directory")
+        }
+        defer { ownedStaging.removeIfOwned() }
+
+        guard ArchiveRunner.isPrivateDirectory(stagingDir) else {
+            throw SingleExtractError.stagingFailed("staging directory is not 0700")
+        }
+        guard ArchiveRunner.identityStillMatches(identity, at: archiveURL) else {
+            throw SingleExtractError.archiveChanged
+        }
+
+        let escapedPattern = ArchiveTreeRules.bsdtarGlobEscape(match.pattern)
+        var arguments: [String] = ["-x"]
+        if !match.isDirectory {
+            // `-q` (`--fast-read`) stops scanning as soon as the single file is extracted (crucial on large tars).
+            arguments.append("-q")
+        }
+        arguments += [
+            "--no-same-owner",
+            "--no-same-permissions",
+            "-f", archivePath,
+            "-C", stagingDir.path,
+            "--", escapedPattern,
+        ]
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
+        proc.arguments = arguments
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        let errPipe = Pipe()
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+        } catch {
+            throw SingleExtractError.stagingFailed("\(error)")
+        }
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        if proc.terminationStatus != 0 {
+            throw SingleExtractError.bsdtarFailed(
+                status: proc.terminationStatus,
+                stderr: String(decoding: errData, as: UTF8.self)
+            )
+        }
+
+        guard ArchiveRunner.identityStillMatches(identity, at: archiveURL) else {
+            throw SingleExtractError.archiveChanged
+        }
+
+        let escaping = ArchiveRunner.escapingLinks(in: stagingDir)
+        if !escaping.isEmpty {
+            throw SingleExtractError.unsafeSymlink(escaping)
+        }
+
+        let stagedTarget = stagingDir.appendingPathComponent(match.stagedRelativePath)
+        var stagedInfo = stat()
+        guard lstat(stagedTarget.path, &stagedInfo) == 0 else {
+            throw SingleExtractError.entryNotFound(cleanInner)
+        }
+
+        if match.isDirectory {
+            guard (stagedInfo.st_mode & S_IFMT) == S_IFDIR else {
+                throw SingleExtractError.stagingFailed("expected directory, got mode \(stagedInfo.st_mode)")
+            }
+        } else {
+            // Do not allow an extracted symlink to be handed to Quick Look or opened as a standalone file when
+            // previewing (`!allowDirectory`); for drag-out (`allowDirectory == true`), `escapingLinks` already verified containment,
+            // though a single-file drag of a symlink without its target would dangle, so resolve internal regular target if needed.
+            let fileType = stagedInfo.st_mode & S_IFMT
+            if fileType == S_IFLNK {
+                throw SingleExtractError.unsafeSymlink([cleanInner])
+            }
+            guard fileType == S_IFREG else {
+                throw SingleExtractError.stagingFailed("unsupported extracted file mode \(fileType)")
+            }
+            if Int64(stagedInfo.st_size) > maxBytes {
+                throw SingleExtractError.entryTooLarge(declared: Int64(stagedInfo.st_size), limit: maxBytes)
+            }
+        }
+
+        do {
+            try fm.createDirectory(at: destParent, withIntermediateDirectories: true)
+            try ArchiveRunner.publishExclusively(from: stagedTarget, to: destinationURL)
+        } catch is ArchiveRunner.PlacementError {
+            throw SingleExtractError.destinationExists(destinationURL.path)
+        } catch {
+            throw SingleExtractError.stagingFailed("\(error)")
+        }
+
+        return destinationURL
+    }
+
+    // MARK: - Runtime binding for multi-format TOC browsing
+
+    private struct BrowseTables: Sendable {
+        static let shared: BrowseTables? = load()
+
+        private static let requiredFormatSymbols = [
+            "archive_read_support_format_zip",
+            "archive_read_support_format_tar",
+        ]
+        private static let optionalFormatSymbols = [
+            "archive_read_support_format_7zip",
+            "archive_read_support_format_iso9660",
+            "archive_read_support_format_cpio",
+            "archive_read_support_format_xar",
+        ]
+        private static let requiredFilterSymbols = [
+            "archive_read_support_filter_gzip",
+            "archive_read_support_filter_bzip2",
+            "archive_read_support_filter_xz",
+            "archive_read_support_filter_none",
+        ]
+        private static let optionalFilterSymbols = [
+            "archive_read_support_filter_zstd",
+            "archive_read_support_filter_lzma",
+        ]
+
+        let readNew: Tables.NewFn
+        let openFd: Tables.OpenFdFn
+        let nextHeader: Tables.NextFn
+        let readFree: Tables.IntFn
+        let dataSkip: Tables.IntFn
+        let errorString: Tables.StrFn
+        let pathUtf8: Tables.StrFn
+        let symlink: Tables.StrFn
+        let hardlink: Tables.StrFn
+        let size: Tables.SizeFn
+        let filetype: Tables.TypeFn
+        let isEncrypted: Tables.IntFn
+        let mtime: Tables.SizeFn?
+        let mtimeIsSet: Tables.IntFn?
+        let requiredRegisters: [Tables.IntFn]
+        let optionalRegisters: [Tables.IntFn]
+
+        func message(_ archive: OpaquePointer?) -> String? {
+            errorString(archive).map { String(cString: $0) }
+        }
+
+        static func load() -> BrowseTables? {
+            guard let handle = dlopen("/usr/lib/libarchive.2.dylib", RTLD_NOW) else { return nil }
+            func symbol<T>(_ name: String, _ type: T.Type) -> T? {
+                guard let pointer = dlsym(handle, name) else { return nil }
+                return unsafeBitCast(pointer, to: T.self)
+            }
+
+            var required: [Tables.IntFn] = []
+            for name in requiredFormatSymbols + requiredFilterSymbols {
+                guard let fn = symbol(name, Tables.IntFn.self) else {
+                    dlclose(handle)
+                    return nil
+                }
+                required.append(fn)
+            }
+
+            var optional: [Tables.IntFn] = []
+            for name in optionalFormatSymbols + optionalFilterSymbols {
+                if let fn = symbol(name, Tables.IntFn.self) {
+                    optional.append(fn)
+                }
+            }
+
+            guard let readNew = symbol("archive_read_new", Tables.NewFn.self),
+                  let openFd = symbol("archive_read_open_fd", Tables.OpenFdFn.self),
+                  let nextHeader = symbol("archive_read_next_header", Tables.NextFn.self),
+                  let readFree = symbol("archive_read_free", Tables.IntFn.self),
+                  let dataSkip = symbol("archive_read_data_skip", Tables.IntFn.self),
+                  let errorString = symbol("archive_error_string", Tables.StrFn.self),
+                  let pathUtf8 = symbol("archive_entry_pathname_utf8", Tables.StrFn.self),
+                  let symlink = symbol("archive_entry_symlink", Tables.StrFn.self),
+                  let hardlink = symbol("archive_entry_hardlink", Tables.StrFn.self),
+                  let size = symbol("archive_entry_size", Tables.SizeFn.self),
+                  let filetype = symbol("archive_entry_filetype", Tables.TypeFn.self),
+                  let isEncrypted = symbol("archive_entry_is_encrypted", Tables.IntFn.self)
+            else {
+                dlclose(handle)
+                return nil
+            }
+
+            return BrowseTables(
+                readNew: readNew,
+                openFd: openFd,
+                nextHeader: nextHeader,
+                readFree: readFree,
+                dataSkip: dataSkip,
+                errorString: errorString,
+                pathUtf8: pathUtf8,
+                symlink: symlink,
+                hardlink: hardlink,
+                size: size,
+                filetype: filetype,
+                isEncrypted: isEncrypted,
+                mtime: symbol("archive_entry_mtime", Tables.SizeFn.self),
+                mtimeIsSet: symbol("archive_entry_mtime_is_set", Tables.IntFn.self),
+                requiredRegisters: required,
+                optionalRegisters: optional
+            )
+        }
+    }
+}
+
+// MARK: - XF-T42-W5a: Archive TOC Session & Bounded Preview Cache
+
+/// Coordinates off-main archive TOC caching (keyed by `archivePath` + `stat` `Identity`) and per-tab lazy
+/// single-file Quick Look extraction under `NSTemporaryDirectory()/xfinder-archive-preview-<uuid>` with
+/// LRU eviction and deterministic cleanup on tab close.
+actor ArchiveBrowseSession {
+    static let shared = ArchiveBrowseSession()
+
+    private struct CachedArchive {
+        var identity: SystemArchiveReader.Identity
+        var entries: [ArchiveTOCEntry]
+        var tick: UInt64
+    }
+
+    private struct CachedPreviewFile {
+        var key: String
+        var scope: UUID
+        var archiveIdentity: SystemArchiveReader.Identity
+        var slotDirectory: ArchiveRunner.OwnedDirectory
+        var fileURL: URL
+        var bytes: Int64
+        var tick: UInt64
+    }
+
+    private var clock: UInt64 = 0
+    private var tocCache: [String: CachedArchive] = [:]
+    private let maxCachedArchives: Int
+    private let maxPreviewFiles: Int
+    private let maxPreviewBytes: Int64
+
+    private var scopeDirectories: [UUID: ArchiveRunner.OwnedDirectory] = [:]
+    private var previewFiles: [String: CachedPreviewFile] = [:]
+
+    init(
+        maxCachedArchives: Int = 16,
+        maxPreviewFiles: Int = 64,
+        maxPreviewBytes: Int64 = 256 * 1024 * 1024
+    ) {
+        self.maxCachedArchives = max(1, maxCachedArchives)
+        self.maxPreviewFiles = max(1, maxPreviewFiles)
+        self.maxPreviewBytes = max(1, maxPreviewBytes)
+    }
+
+    // MARK: - TOC Lookup & Directory Listing
+
+    func cachedTOCIfFresh(for archivePath: String) -> (entries: [ArchiveTOCEntry], identity: SystemArchiveReader.Identity)? {
+        let url = URL(fileURLWithPath: archivePath)
+        guard let cached = tocCache[archivePath],
+              ArchiveRunner.identityStillMatches(cached.identity, at: url)
+        else {
+            tocCache.removeValue(forKey: archivePath)
+            return nil
+        }
+        clock &+= 1
+        tocCache[archivePath]?.tick = clock
+        return (cached.entries, cached.identity)
+    }
+
+    func loadTOC(for archivePath: String) throws -> (entries: [ArchiveTOCEntry], identity: SystemArchiveReader.Identity) {
+        if let fresh = cachedTOCIfFresh(for: archivePath) {
+            return fresh
+        }
+        let inspected = try SystemArchiveReader().browseTOC(at: URL(fileURLWithPath: archivePath))
+        clock &+= 1
+        if tocCache.count >= maxCachedArchives,
+           let oldestKey = tocCache.min(by: { $0.value.tick < $1.value.tick })?.key {
+            tocCache.removeValue(forKey: oldestKey)
+        }
+        tocCache[archivePath] = CachedArchive(identity: inspected.identity, entries: inspected.entries, tick: clock)
+        return inspected
+    }
+
+    func listDirectory(archivePath: String, innerPath: String) -> Result<[DirectoryEntry], DirectoryReadError> {
+        do {
+            let loaded = try loadTOC(for: archivePath)
+            let defaultDate = Date(
+                timeIntervalSince1970: TimeInterval(loaded.identity.modifiedSeconds)
+                    + TimeInterval(loaded.identity.modifiedNanos) / 1_000_000_000
+            )
+            let nodes = ArchiveTreeRules.virtualChildren(
+                entries: loaded.entries,
+                atInnerPath: innerPath,
+                defaultDate: defaultDate
+            )
+            let entries = ArchiveTreeRules.directoryEntries(
+                from: nodes,
+                archivePath: archivePath,
+                innerPath: innerPath
+            )
+            return .success(entries)
+        } catch let failure as SystemArchiveReader.Failure {
+            return .failure(Self.mapToReadError(failure))
+        } catch {
+            return .failure(.other(EIO))
+        }
+    }
+
+    func listSubfolders(archivePath: String, innerPath: String, showHidden: Bool) -> Result<[String], DirectoryReadError> {
+        switch listDirectory(archivePath: archivePath, innerPath: innerPath) {
+        case .success(let entries):
+            let names = entries
+                .filter { $0.isFolderLike && (showHidden || !$0.isHidden) }
+                .map(\.name)
+            return .success(names)
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    private static func mapToReadError(_ failure: SystemArchiveReader.Failure) -> DirectoryReadError {
+        switch failure {
+        case .openFailed(let code):
+            switch code {
+            case EACCES, EPERM: return .notPermitted
+            case ENOENT: return .notFound
+            default: return .other(code)
+            }
+        case .notRegularFile:
+            return .notDirectory
+        case .timedOut:
+            return .timedOut
+        default:
+            return .other(EFTYPE)
+        }
+    }
+
+    // MARK: - Lazy Single-Entry Preview Cache & Tab-Close Cleanup
+
+    /// Lazily materializes `innerPath` (one regular file) into `NSTemporaryDirectory()/xfinder-archive-preview-<scope>`
+    /// and returns its file URL for Quick Look or external open. Subsequent requests for the same unchanged archive
+    /// entry reuse the cached temp file in O(1).
+    func previewFileURL(
+        archivePath: String,
+        innerPath: String,
+        scope: UUID
+    ) async throws -> URL {
+        guard let cleanInner = ArchiveTreeRules.normalizeInnerPath(innerPath), !cleanInner.isEmpty else {
+            throw SystemArchiveReader.SingleExtractError.unsafeEntryPath(innerPath)
+        }
+        let tocAndIdentity = try loadTOC(for: archivePath)
+        let cacheKey = "\(scope.uuidString)|\(archivePath)|\(cleanInner)"
+
+        if let hit = previewFiles[cacheKey],
+           hit.archiveIdentity == tocAndIdentity.identity,
+           hit.slotDirectory.isStillOwned,
+           FileManager.default.fileExists(atPath: hit.fileURL.path) {
+            clock &+= 1
+            previewFiles[cacheKey]?.tick = clock
+            return hit.fileURL
+        }
+
+        // Remove any stale slot for the same key first.
+        if let stale = previewFiles.removeValue(forKey: cacheKey) {
+            stale.slotDirectory.removeIfOwned()
+        }
+
+        let scopeOwned = try ensureScopeDirectory(for: scope)
+        let slotURL = scopeOwned.url.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: slotURL,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        guard let slotOwned = ArchiveRunner.OwnedDirectory.adopt(slotURL) else {
+            try? FileManager.default.removeItem(at: slotURL)
+            throw SystemArchiveReader.SingleExtractError.stagingFailed("could not pin preview slot")
+        }
+
+        let fileName = (cleanInner as NSString).lastPathComponent
+        let targetURL = slotURL.appendingPathComponent(fileName, isDirectory: false)
+        let preloaded = tocAndIdentity
+
+        do {
+            let extracted = try await Task.detached(priority: .userInitiated) {
+                try SystemArchiveReader.extractSingleEntrySync(
+                    archivePath: archivePath,
+                    entryPath: cleanInner,
+                    destinationURL: targetURL,
+                    allowDirectory: false,
+                    preloadedTOC: preloaded
+                )
+            }.value
+
+            var st = stat()
+            let actualBytes: Int64 = (lstat(extracted.path, &st) == 0) ? max(0, Int64(st.st_size)) : 0
+            clock &+= 1
+            previewFiles[cacheKey] = CachedPreviewFile(
+                key: cacheKey,
+                scope: scope,
+                archiveIdentity: tocAndIdentity.identity,
+                slotDirectory: slotOwned,
+                fileURL: extracted,
+                bytes: actualBytes,
+                tick: clock
+            )
+            evictPreviewsIfNeeded()
+            return extracted
+        } catch {
+            slotOwned.removeIfOwned()
+            throw error
+        }
+    }
+
+    /// Removes the temporary preview folder (`xfinder-archive-preview-<scope>`) and all extracted files owned by `scope`.
+    func cleanupPreviewScope(_ scope: UUID) {
+        let keysToDrop = previewFiles.values.filter { $0.scope == scope }.map(\.key)
+        for key in keysToDrop {
+            previewFiles.removeValue(forKey: key)?.slotDirectory.removeIfOwned()
+        }
+        if let owned = scopeDirectories.removeValue(forKey: scope) {
+            owned.removeIfOwned()
+        }
+    }
+
+    func cleanupAllPreviews() {
+        let allScopes = Set(scopeDirectories.keys).union(previewFiles.values.map(\.scope))
+        for scope in allScopes {
+            cleanupPreviewScope(scope)
+        }
+    }
+
+    func previewDirectoryURL(for scope: UUID) -> URL? {
+        scopeDirectories[scope]?.url
+    }
+
+    func cachedPreviewCount(for scope: UUID? = nil) -> Int {
+        guard let scope else { return previewFiles.count }
+        return previewFiles.values.filter { $0.scope == scope }.count
+    }
+
+    private func ensureScopeDirectory(for scope: UUID) throws -> ArchiveRunner.OwnedDirectory {
+        if let existing = scopeDirectories[scope], existing.isStillOwned {
+            return existing
+        }
+        let dirURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("xfinder-archive-preview-\(scope.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: dirURL,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        guard let owned = ArchiveRunner.OwnedDirectory.adopt(dirURL),
+              ArchiveRunner.isPrivateDirectory(dirURL)
+        else {
+            try? FileManager.default.removeItem(at: dirURL)
+            throw SystemArchiveReader.SingleExtractError.stagingFailed("could not create 0700 preview cache directory")
+        }
+        scopeDirectories[scope] = owned
+        return owned
+    }
+
+    private func evictPreviewsIfNeeded() {
+        let records = previewFiles.values.map {
+            ArchiveTreeRules.PreviewCacheRecord(key: $0.key, tick: $0.tick, bytes: $0.bytes)
+        }
+        let victims = ArchiveTreeRules.previewEvictionVictims(
+            records: records,
+            maxFiles: maxPreviewFiles,
+            maxBytes: maxPreviewBytes
+        )
+        for victimKey in victims {
+            previewFiles.removeValue(forKey: victimKey)?.slotDirectory.removeIfOwned()
+        }
+    }
 }

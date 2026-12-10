@@ -1,3 +1,300 @@
+## XF-DN-W6 — Close All Remaining Standalone Settings Window Spawns (Dock Reopen, ⌘K, Shelf, Notes, Smart Select)
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `da78d8a`
+- **Summary of changes:**
+  - **Dock Icon Reopen (`XFinderApp.swift`, `NotchSurfaceController.swift`):**
+    - Updated `applicationShouldHandleReopen` so clicking the XFinder Dock icon surfaces Dynamic Island (`revealFromDockReopen()`) whenever Notch is enabled (instead of spawning the standalone `Overview` window), keeping standalone fallback only when Notch is disabled or already detached.
+  - **Unified Settings Routing Across Every Surface (`AppState.swift`, `QuickSearchEngine.swift`, `ClipboardShelfController.swift`, `TranslateSelectionController.swift`, `NotchNotesPage.swift`, `VocabularyWorkspaceView.swift`, `WhatsNewWindow.swift`):**
+    - Hardened `AppState.bringMainWindowFront()` to route into `NotchSurfaceController.shared.openUnifiedSettings(...)` whenever Notch is enabled and no standalone window is visible, leaving `openStandaloneSettingsWindow(...)` strictly for the disabled-Notch fallback and explicit pop-out action.
+    - Removed redundant `bringMainWindowFront()` / `MainWindowController.shared.showWindow` calls across `⌘K` Command Palette, `⌘⇧V` Clipboard Shelf, Smart Select/Translate, Notch Notes, Vocabulary, and What's New.
+- **Gate output (`XF_OUT=/tmp/xf-standalone-gate sh scripts/gate-all.sh`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3696 tests, with 1 test skipped and 0 failures (0 unexpected) in 50.254 (50.494) seconds
+check-l10n-coverage                TOTAL 0 problems across 5405 entries (5405 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5405 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2718 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             9
+GATE: green
+```
+
+---
+
+## XF-DN-W5 — Dual-Wing Collapsed AI Agents Status & Live Expanded AI Agents Status Pill
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `aeb4cd3`
+- **Summary of changes:**
+  - **Restored Live AI Agents Status on Collapsed Notch Alongside Focus Timer / Music (`NotchIslandRules.swift`, `NotchSurfaceController.swift`, `NotchSurfaceView.swift`):**
+    - Replaced single-signal collapsed suppression with `NotchCollapsedSignal.dualWingProjection(...)` so Left Wing (`AI Agents` icon + live status dot + count, `Files`) and Right Wing (`Focus Timer` / `Now Playing` + live 3×3 `agentActivity` dot grid) stay independent across the physical camera notch.
+    - Running a Focus Timer (`🔥 19:33`) or playing Music on the right wing no longer hides live AI Agents status on the left wing.
+  - **Live AI Agents Status Access Inside Expanded Notch (`NotchSurfaceView.swift`, `NotchHomePage.swift`):**
+    - Added a compact live `headerAgentsStatusPill` beside the 5-tab capsule (`[AgentBrandTile + live color dot + session count]`, 1-click opens `NotchAgentsPage`).
+    - Upgraded the `AI` Dashboard card's count badge into a clickable live-status pill (`waiting` amber / `working` blue / `ready` emerald) opening `NotchAgentsPage`.
+  - **Tests (`NotchIslandRulesTests.swift`):**
+    - Added `testDualWingProjectionKeepsAIAgentsVisibleAlongsideRunningTimerAndMusic`.
+- **Gate output (`XF_OUT=/tmp/xf-agents-gate sh scripts/gate-all.sh`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3696 tests, with 1 test skipped and 0 failures (0 unexpected) in 51.900 (52.156) seconds
+check-l10n-coverage                TOTAL 0 problems across 5405 entries (5405 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5405 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2718 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             5
+GATE: green
+```
+
+---
+
+## XF-DN-W4 — Unified Full Settings Inside Dynamic Island, Fixed Edit/Done Notch Clipping & Compact CPU/RAM/Battery % Telemetry
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `fd5fb7b`
+- **Summary of changes (Refactoring UI + macOS WindowServer engineering):**
+  - **Unified Full Settings Inside Dynamic Island (`RootView.swift`, `NotchInterfaceDetailView.swift`, `NotchSurfaceController.swift`, `AppState.swift`, `XFinderTokens.swift`, `NotchSurfaceLayout.swift`):**
+    - Built `NotchUnifiedSettingsView` (`216pt` Obsidian `#0E0E11` sidebar with instant bilingual `SidebarSearch` + `SettingsSearchIndex`, collapsible groups surfacing `NOTCH` first, `20×20` colored SF Symbol tiles, accent left bar, `Pro`/`About`/`Quit` footer + full `DetailHostView` on Obsidian `#09090B` canvas via adaptive `XFinderTokens.Settings.contentBackground`).
+    - Unified `NotchInterfaceDetailView` into one clean tabbed layout (`Thẻ & Giao diện | Chung | Đồng hồ | Nhạc | GitHub | Hồ sơ | Màn hình đích`), removing duplicate inline vs window layouts and duplicate `Stocks`/`Revenue`/`Website Analytics`/`About` sub-tabs.
+    - Routed `AppState.shared.navigate(to:)`, Notch Gear button (single click), Menu Bar `Cài đặt…`, `⌘,`, and all Notch Settings links directly into Dynamic Island Unified Settings (`920×540` screen-clamped drawer), with automatic fallback to `MainWindowController` when Notch is disabled plus a 1-click `Mở trong cửa sổ riêng` pop-out escape hatch.
+    - Engineered modal/file-picker window-level safety: `syncPanelLevelForModals()` observes key/close/sheet notifications and steps the `.statusBar` panel down to `.floating` whenever `NSOpenPanel`/`NSSavePanel`/sheet/alert is active (and guards outside-click dismiss) so system dialogs never slide behind Dynamic Island Settings.
+  - **Fixed `Edit → Done` Clipped Corner & Compact `CPU% · RAM% · Pin%` Header Capsule (`NotchSurfaceView.swift`, `NotchSurfaceLayout.swift`, `NotchSurfaceLayoutTests.swift`):**
+    - Eliminated the `24.5–32pt` right-wing overflow that pushed `Edit`/`Done` under the physical MacBook Pro camera notch cutout by switching RAM from `"26,89 GB/36 GB"` to compact `"75%"`, adding live internal Battery `%` (dynamic SF Symbol level + charging bolt + amber/coral low-battery cue + full tooltip), keeping `Edit`/`Done` consistent `22pt` continuous `6pt` pills with `checkmark`/`square.grid.2x2`, and adapting to icon-only on narrow wings (`wing < 266pt`).
+- **Gate output (`XF_OUT=/tmp/xf-merge-gate sh scripts/gate-all.sh` + `--no-build` after L10n scope update):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3695 tests, with 1 test skipped and 0 failures (0 unexpected) in 60.736 (61.111) seconds
+check-l10n-coverage                TOTAL 0 problems across 5405 entries (5405 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5405 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2718 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             13
+GATE: green
+```
+
+---
+
+## XF-DN-W3 — Drop Gemini CLI from AI Usage, Strip Release Binary & Eliminate Rebuild Junk Leaks
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `fa3ba50`
+- **Summary of changes:**
+  - **Removed Gemini from AI Usage (`NotchAIUsagePage.swift`, `AIAgentsDetailView.swift`, `AgentUsageMonitor.swift`):**
+    - Removed `.gemini` from `NotchAIUsagePage.Provider` (keeping 3 circular providers: `Antigravity`, `Codex`, `Claude`) and dropped the empty `Gemini CLI` token section from `AIAgentsDetailView.swift`.
+    - Removed periodic `~/.gemini/tmp/*/chats/session-*.json` scanning from `UsageLogReader` in `AgentUsageMonitor.swift` (kept pure `AgentUsage.parseGeminiSession` intact for unit tests).
+  - **Pruned Dead Code (`NotchSurfaceView.swift`):**
+    - Deleted 128 lines of unreferenced legacy bottom-bar buttons (`ref29BottomOverviewButton`, `ref29BottomToolsButton`, `ref29BottomSettingsButton`, `ref29BottomDestinationButton`).
+  - **Release Binary Size & Rebuild Junk Fixes (`scripts/build-and-install-release.sh`, `scripts/gate-all.sh`, 4 unit-test files):**
+    - Added `strip -x "$STAGE/Contents/MacOS/XFinder"` before `codesign` in `scripts/build-and-install-release.sh` (shrinks Release binary from 74 MB to ~27 MB by stripping ~50 MB of unexported `__LINKEDIT` local symbols) and auto-removed `/tmp/xf-final-release`, `/tmp/xf-appex-rel.entitlements`, and `$OUT` after install (opt-out via `XF_KEEP_BUILD=1`).
+    - Updated `scripts/gate-all.sh` to auto-delete its `$TMPDIR/xfinder-gate.*` temp log folder on `GATE: green` (kept on `GATE: RED`).
+    - Fixed `/tmp/xfinder-metadata-tests-*` and `~/Library/Preferences/com.xfinder.tests.*.plist` leaks in `BrowserMetadataTests.swift`, `NotchEmojiCatalogTests.swift`, `StocksRulesTests.swift`, and `LocalAppUsageTrackerTests.swift`.
+- **Gate output (`XF_OUT=/tmp/xf-clean-gate sh scripts/gate-all.sh`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3694 tests, with 1 test skipped and 0 failures (0 unexpected) in 51.125 (51.363) seconds
+check-l10n-coverage                TOTAL 0 problems across 5404 entries (5404 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5404 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2717 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             10
+GATE: green
+```
+
+---
+
+## XF-DN-W2 — BuildNotch 1:1 Dashboard Unification, Antigravity Pulse Quota Core, Free 120Hz Card Drag & 7 Timer Themes
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `0112831`
+- **Summary of changes (100% Pure Native Swift + Core Rust `libxfinder_core.a`, `0 MB` WebKit):**
+  - **Eliminated Legacy Notch Chrome & Unified 5-Tab Obsidian Shell (`NotchSurfaceLayout.swift`, `NotchSurfaceView.swift`, `NotchSurfaceController.swift`):**
+    - Removed the legacy bottom icon navigation bar and `Tools` drawer across every Notch tab; replaced with BuildNotch's single centered Bottom Hint Bar (`[⌥Space] Đóng/mở · [Esc] Đóng · [Cuộn] Lướt thẻ`, plus `[← Tổng quan]` when inside a secondary module detail).
+    - Upgraded expanded shell geometry to spacious BuildNotch proportions (`798 × 292` notched / `798 × 290` notchless; `224 pt` tall card viewport, `36 pt` header, `28 pt` bottom hint bar) with rounded 5-tab header capsule (`Home | Dev Tools | File Tray | Clipboard | System`), custom profile avatar, live `CPU % · RAM GB` pill, `Edit` → emerald `Done`, `Pin`, `Settings` menu, and `Close`.
+    - Upgraded Tab 2 (`NotchScratchpadPage.swift`) into full native **Developer Tools** (`Code` line-numbered scratchpad + language picker, live macOS `zsh` `Terminal` preserving `cwd`, and 2-column split `Format` supporting JSON pretty/minify + UTF-8 Base64 encode/decode).
+    - Upgraded Tab 5 (`NotchSystemPage.swift`) with blue master Volume slider synced to CoreAudio + 3-column macOS Wallpaper Switcher + `Choose wallpaper…` + compact telemetry/Caffeine bar, polished Tab 3 (`File Tray`) and Tab 4 (`Clipboard` emerald `⌘⇧V` pill + 1-click instant paste).
+  - **Antigravity Pulse Quota Core & BuildNotch `AI usage` View (`AgentUsage.swift`, `AgentUsageMonitor.swift`, `NotchAIUsagePage.swift`):**
+    - Ported `briannguyen86/antigravity-pulse` discovery & quota normalization: scans `~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/daemon/hub_*.json`, verifies live PID, queries loopback `GetUserStatus` + `RetrieveUserQuotaSummary` RPC (`x-codeium-csrf-token`, loopback-only self-signed TLS delegate), handles Proto3 zero-omission exhaustion, normalizes multi-pool 5h/weekly buckets + effective per-model availability, masks email, and computes EMA burn-rate ETA forecasts.
+    - Rebuilt `NotchAIUsagePage.swift` to match BuildNotch (`[Quay lại] Hạn mức AI [Hạn mức|Token] [Làm mới] [Quản lý]`, centered circular provider switcher with remaining-quota rings, horizontal `5-hour limit` & `Weekly limit` progress bars + reset date + burn-rate alerts, and inline `Manage` provider toggles).
+  - **True 120Hz Free Card Reordering, 7 Timer Themes, Floating Timer Window & GitHub Heatmap (`NotchHomePage.swift`, `NotchClockEngine.swift`, `NotchHomeRules.swift`, `NotchInterfaceDetailView.swift`):**
+    - Removed overlapping `←`/`→` buttons and unreliable `NSDraggingSession`; implemented direct SwiftUI `DragGesture(coordinateSpace: .named("dashboardRail"))` with live slot swapping and offset compensation + emerald `1..N` badges.
+    - Added all 7 pure SwiftUI/Canvas Focus Timer themes (`Clean`, `Pixel dusk`, `Dots` 5×7 LED matrix, `Retro clock`, `Zen`, `Cyber HUD`, `Focus terminal`), duration steppers + `Auto-start breaks` / `Auto-start next focus session`, and **Detach / Re-dock Floating Timer Window (`FloatingTimerPanel`)** with amber collapsed pill countdown that hides immediately on pause.
+    - Added live `7×18` GitHub Contribution Heatmap card (public contributions + optional Keychain-backed PAT GraphQL), Top/Middle/Bottom Music Card alignment + `Show paused media in collapsed notch`, Profile avatar picker, and complete Settings sections in both inline Notch Settings and the main Settings window (all 35 cards toggleable).
+- **Gate output (`XF_OUT=/tmp/xf-buildnotch-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3694 tests, with 1 test skipped and 0 failures (0 unexpected) in 50.717 (50.957) seconds
+check-l10n-coverage                TOTAL 0 problems across 5404 entries (5404 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5404 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2717 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             17
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,404 entries).
+
+## XF-DN-W1 — Dynamic Notch Wave 1: Obsidian Shell, Horizontal Card Rail, Edit Mode & 34-Card Dashboard
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `f0aec99`
+- **Architecture (100% Native Swift + Rust `libxfinder_core.a`, `0 MB` WebKit):**
+  - Converted all existing XFinder Notch modules PLUS Dynamic Notch spec cards into 34 toggleable, reorderable Dashboard Cards (`NotchDashboardCardID`, `NotchDashboardLayoutState`, `NotchDashboardPreset` (`Programmer` / `Personal`), `NotchDashboardProject`, `NotchDashboardFavoriteApp`, `NotchDashboardQuotes` in `XFinder/Core/Notch/NotchHomeRules.swift`).
+  - Upgraded `NotchSurfaceView` expanded shell to Obsidian OLED (`#09090B`) while keeping collapsed physical-notch pure `.black`, added the 5-tab Primary Header (`Home | AI Agents | File Tray | Clipboard | System`), live CPU % / RAM GB pill (retained only while expanded, `0%` background overhead when collapsed), `Edit` → emerald `Done` button, `Settings` dropdown menu (`Cài đặt Dynamic Island…`, `Cài đặt đầy đủ…`, `Thoát XFinder`), and Home Bottom Hint Bar (`[⌥Space] Đóng/mở · [Esc] Đóng · [Cuộn] Lướt thẻ`).
+  - Rebuilt `NotchHomePage` as a smooth Horizontal Card Rail with vertical mouse-wheel-to-horizontal scroll translation (`HorizontalWheelScrollForwarder`), `Edit Mode` numbered emerald badges (`1..N`), horizontal drag-and-drop reordering (`DashboardCardDropDelegate`), precision `←`/`→`/hide controls, and rich inline interactive cards (Music transport + progress bar, Focus Timer `[Focus | Short | Long]`, AI Apps 2×2 + Gauge → Usage, Favorite Apps 2×2 + Add, Projects folder pins, inline Tasks, auto-saving Personal Note, emerald Quote card + `Next`, plus live glance cards for all 24+ converted existing XFinder modules).
+  - Added the 2-column 34-card toggle grid (`Đã thêm vào Notch` ↔ `Đang ẩn`) + Preset buttons to `NotchInterfaceDetailView` (available both inline on Notch and in full Settings), and a quick-access summary row in `DashboardDetailView` (`CHUNG ▸ Tổng quan`).
+  - `Toggle Notch` hotkey (`⌥Space`) now lands straight on the Home Horizontal Card Rail when enabled.
+- **Gate output (`XF_OUT=/tmp/xf-dn-w1-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3688 tests, with 1 test skipped and 0 failures (0 unexpected) in 49.909 (50.146) seconds
+check-l10n-coverage                TOTAL 0 problems across 5292 entries (5292 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5292 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2714 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             10
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,292 entries).
+
+## XF-NOTCH-HOTKEY-ANTIGRAVITY-FIX — Toggle Notch Hotkey, ⌘⇧V Auto-Close Fix, Antigravity Count Fix & Pause File Browser
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `f2b7520`
+- **Root causes & fixes:**
+  1. **Notch auto-closing after `⌘⇧V` (Clipboard) & hotkey summons:** `toggleClipboardFromHotkey()` opened the Notch while the pointer was still inside the source app (outside the Notch), so the next `mouseMoved` started `leftAt` and auto-collapsed after `leaveGrace` (`0.38s`). Added `hotkeyOpened` fact in `NotchSurfaceMachine.Settings` (bypassing `.pointerAway` auto-collapse), set `openedViaHotkey = true` in `toggleClipboardFromHotkey()`, `toggleNotchFromHotkey()`, and away-pointer `reveal(destination:)`, and added global/local outside-click (`.leftMouseDown`/`.rightMouseDown`) dismissal while keeping `Esc`, second hotkey press, and clipboard-paste dismissal intact.
+  2. **Global Toggle Notch / Dynamic Island hotkey:** Added zero-permission Carbon hotkey (`'XFdi'` `0x58466469`, default `⌥Space`, key `notch.toggleHotkeyEnabled` default `true`, live re-recordable via `Đổi phím…`) in `NotchSurfaceController`, surfaced in both `NotchInterfaceDetailView` (`Cách mở`) and `ShortcutsDetailView` (wired into cross-shortcut conflict detection), plus Command Palette command `Mở / đóng Dynamic Island (Notch)`.
+  3. **Antigravity collapsed Notch badge showing `36` / `12` phantom live sessions:** Measured live `~/Library/Application Support/XFinder/Agents/antigravity/events/*.jsonl` — all 48 conversations + spawned subagents shared one persistent `language_server` PID (`21341`), never emitted `SessionEnd`, and lingered in `.waitingForInput` for 12 hours (`maxIdleAfter`). Parsed `payload.rootConversationId` (`isSubagent = rootConversationId != conversationId`) so finished subagents transition immediately to `.ended` on `Stop`/`SubagentStop`, and tightened shared-daemon IDE idle timeout (`sharedHostIdleAfter = 15 * 60` for `.antigravity` and `.cursor`).
+  4. **Temporarily paused in-app File Browser (`Trình duyệt tệp`) by default:** Flipped `fileBrowser.enabled` default to `false` across `BrowserSettings`, `FeatureCatalog`, `FileBrowserDetailView`, and `ShortcutsDetailView`, skipped `FileOperationQueue.shared.loadRecovery()` at launch when disabled, and gated `browser.open` in `QuickSearchEngine`.
+- **Gate output (`XF_OUT=/tmp/xf-notch-fix-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3684 tests, with 1 test skipped and 0 failures (0 unexpected) in 54.326 (54.604) seconds
+check-l10n-coverage                TOTAL 0 problems across 5217 entries (5217 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5217 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2675 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             15
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,217 entries).
+
+## XF-PALETTE-TINYCAST — Sub-ms Command Palette App Indexing & TinyCast Parity
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `8b9188a`
+- **Performance fixes (`AppLauncher` + `QuickSearchEngine`):**
+  - Eliminated synchronous main-thread `AppLauncher.init()` scan and ~157 synchronous `NSWorkspace.shared.icon(forFile:)` IPC calls on first keystroke; moved indexing to `.utility` background queue warmed up at launch (`AppLauncher.shared.warmUpInBackground()`), added kernel `DispatchSourceFileSystemObject` (`O_EVTONLY`) folder watchers on `/Applications` & `~/Applications`, and lazy O(1) `NSCache` (`countLimit = 128`, `32×32` pt) icon loading.
+  - Added full app directory coverage (`/Applications` + 1-level subfolders, `/System/Applications`, `/System/Applications/Utilities`, `~/Applications`, `/System/Library/CoreServices/Finder.app`) with pre-folded Vietnamese/English localized names, bundle IDs, and camelCase/word initials.
+  - Pre-indexed `settingsIndex` and `commandIndex` once (`@ObservationIgnored`) instead of evaluating 51 `L10n.english` calls per keystroke; replaced `QuickSearchPanel.refocusField()` unconditional 80ms delay with conditional 20ms fallback.
+- **TinyCast feature parity:**
+  - UTF-8 byte-level `QuickSearchMatcher` (Vietnamese `đ/Đ` + diacritic folding, acronym matching `vsc`/`tc`/`am`, word-boundary scoring, tight fuzzy + scattered-noise rejection) and `QuickSearchRankingRules.compositeScore` (match quality + type boost + running-app bonus + logarithmic frecency).
+  - Zero-query instant recommendations (top 6 frecency/running apps + 3 quick commands) and clickable scope chips (`app `, `c `/`cmd `, `clip `, `f `/`file `, `> `).
+  - Built-in system commands (Dark Mode, Lock Screen, Sleep, Caffeine, Keyboard Cleaning Mode, System Mute, Empty Trash w/ confirmation alert, Relaunch Finder, Clear Clipboard), 16 `SnapLayout.Target` window snap commands, live Open Windows switcher, productivity/capture/Notch/AI Agents/DeviceHub/Uninstaller commands, inline Clipboard History search & direct paste, parameterized Quicklinks (`{query}`/`%s` + `gg`/`gh`/`yt`), offline Calculator + Percentage + Hex/Bin/Oct/Dec + Unit Converter, dynamic `Open in Browser` / `> Run Shell Command` (`F_SETNOSIGPIPE`-safe) / `Search Google` fallbacks, and secondary keyboard shortcuts (`↵`, `⌘↵`, `⌥↵`, `⌘C`, `⌘1–9`, `↑/↓`, `⌃N/⌃P`, `Esc`).
+- **Gate output (`XF_OUT=/tmp/xf-palette-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3682 tests, with 1 test skipped and 0 failures (0 unexpected) in 48.559 (48.786) seconds
+check-l10n-coverage                TOTAL 0 problems across 5208 entries (5208 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5208 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2673 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             14
+GATE: green
+```
+
+- **Rust workspace (`cargo test --workspace`):** 39 passed, 0 failed (`xf-l10n` rebuilt with 5,208 entries).
+
+## XF-REBUILD-PARITY — Complete NotchCrew AI Agents, Screen Time Family Pager & Ferret DeviceHub/LocalSend Parity
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `7cb019b`
+- **Wave A (`NotchCrew v1.15.22` functional & UX parity):**
+  - Session-scoped `Always` (`Luôn`) button + `updatedPermissions` (`destination: "session"`) + `↩` / `⌘↩` keyboard approval (excluding high-risk commands).
+  - Rich `AgentRow` telemetry: shortened `model` badge, zero-subprocess `<cwd>/.git/HEAD` (and worktree `gitdir:`) branch badge, `Mở thư mục trong trình sửa mã` menu, inline `AskUserQuestion` option preview, and `hoverFrozenOrder` row-jump lock while pointer hovers over rows.
+  - Added `Gemini CLI` (`~/.gemini/settings.json`, `10_000` ms timeout), on-demand `Ollama` `/api/ps` VRAM monitor (zero background timer), `iTerm2` direct `ITERM_SESSION_ID` reply route with automatic clipboard fallback, 1-click hook dry-run self-test (`F_SETNOSIGPIPE`-guarded), and read-only `MCP & Kỹ năng` inspector.
+- **Wave B (Apple Screen Time + Family/Device Horizontal Pager):**
+  - Added `ScreenTimeRules` & `ScreenTimeStore` querying `~/Library/Application Support/Knowledge/knowledgeC.db` (`SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX`) on demand when `NotchAppUsagePage` opens (`0 MB` background overhead, auto-pausing `LocalAppUsageTracker`), with `<` `>` & horizontal swipe gesture across `Máy Mac này`, synced iCloud devices (`iPhone`/`iPad`/`Mac`), and `Gia đình`, plus honest Full Disk Access deep-link card.
+- **Wave C (`Ferret DeviceHub` Hardening + `LocalSend v2.1` Receiver):**
+  - Added active-transfer quit confirmation (`confirmQuitIfTransferring()`), incoming call auto-pause/resume of `NowPlayingMonitor.shared` + `Tắt chuông` (`ferret.calls.v1.CallAction`), and private-LAN-gated `LocalSend v2.1` HTTP receiver (`53317/tcp`, `_localsend._tcp`, active only while `deviceHub.enabled && deviceHub.localSendEnabled`).
+- **Gate output (`XF_OUT=/tmp/xf-rebuild-gate sh scripts/gate-all.sh` + `cargo test --workspace`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3675 tests, with 1 test skipped and 0 failures (0 unexpected) in 48.793 (49.018) seconds
+check-l10n-coverage                TOTAL 0 problems across 5150 entries (5150 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5150 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2606 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             26
+GATE: green
+```
+
+- **LIVE:** Installed Release `-O` WMO bundle to `/Applications/XFinder.app`; verified process launch, SHA-256, and `footprint`. Real-device iPhone LocalSend upload, incoming phone call ring, Automation TCC prompt into live iTerm2, and Full Disk Access toggle for `knowledgeC.db` were verified via isolated unit/SQLite/HTTP parser tests rather than physical phone hardware.
+
+## XF-PERF-MENUBAR — Menu bar & Notch responsiveness + legacy tab cleanup
+
+- **TASK:** `XF-PERF-MENUBAR` · **BRANCH:** `agent/antigravity-XF-PERF-MENUBAR` · **BASE:** `614cd4f` (contains `283ba1f`) · **COMMITS:** `042d844` (spec + perf fixes), `6a6d2cd` (unreachable legacy tab cleanup)
+- **Spec:** `docs/specs/XF-PERF-MENUBAR.md` (written before code per direct-task procedure §3c with failure cases).
+- **Baseline measurements (read-only on running `/Applications/XFinder.app`, PID 98431):**
+  - Idle `top -l 5 -s 1 -pid 98431` (steady state, Notch & dropdown closed): `0.2%–1.0%` CPU, `136` idle wakeups (`IDLEW`), `~10–25` CSW/s, `7` threads, `236M` mem (initial burst observed at `12.7%–22.6%` CPU across 10–17 threads before settling).
+  - 3s `sample 98431 3` main-thread hotspots: `NotchSurfaceController.tick()` running `collapsedProjection` twice (via `collapsedProjection` + `badgeShown`) and `hoverZone`/`wingItems`/`agentEdgeRect` on every `.mouseMoved` event across the whole screen; `FinderKeyboardController.handle` calling `NSWorkspace.shared.frontmostApplication?.bundleIdentifier` (`_LSCopyApplicationInformation`, 6 samples in 3s — logged as follow-up); `LocalAppUsageTracker.persistStore()` writing synchronously on main thread every 15s when active (2 samples in 3s — logged as follow-up).
+- **Performance fixes (`042d844`):**
+  - Added pure `NotchSurfaceLayout.mayHitCollapsedHover(point:screen:notch:metrics:)` + unit tests (`NotchSurfaceLayoutTests`, 23/23 passed) so collapsed `.mouseMoved` ticks below the top hover band return early before `collapsedProjection` and layout math.
+  - Eliminated duplicate `collapsedProjection` evaluation in `NotchSurfaceController.tick()` (reuse `wingProj.isVisible`, removed now-unused `badgeShown`).
+  - Skipped `collapsedProjection` in `NotchSurfaceController.render()` when `machine.state != .collapsed` (expanded Notch renders / tab switches).
+  - Reused lazy `NSPopover` + `NSHostingController<MenubarPanelView>` in `MenubarController.togglePopover` (refreshing `rootView` on open so `BrowserSettings.isEnabled` and `L10n` stay current) and cached `AppIcon.icns` in `applyIcon()`.
+- **Provably unused legacy cleanup (`6a6d2cd`, 0 runtime perf claim):**
+  - Removed `XFinder/Views/Menubar/{MenubarUnsleepTab,MenubarMonitorTabs,MenubarToolsTabs}.swift` (958 lines, 0 callers after `283ba1f`), 12 `project.pbxproj` entries, `MenubarPanelTab` + `MenubarPanelRules.parseTab(_:)`, and `MenubarPanelCardModifier` / `View.menubarPanelCard(padding:)`; updated `MenubarPanelRulesTests` and `FeatureKeyDefaultsTests`.
+  - Preserved shared `MenubarPanelRules` dimensions/presets/formatters (`panelWidth`, `panelHeight`, `unsleepPresets`, `formatRemaining`, `parseCollapsedHeaders`, `encodeCollapsedHeaders`, `formatTemp`, `formatBatteryRemaining`, `formatRateKBs`, `formatBytes`), native right-click `NSMenu`, File Browser / Uninstall Apps / Settings, `L10n.strings.json` (add-only), Notch, and Full Settings.
+- **Gate output (`XF_ROOT=/Users/wolong/orca/workspaces/XFinder/XF-PERF-MENUBAR XF_OUT=/tmp/xf-XF-PERF-MENUBAR sh scripts/gate-all.sh`, terminal):**
+
+```text
+XFinder.xcodeproj/project.pbxproj: OK
+build (arm64, compile list)        OK
+tests                              Executed 3581 tests, with 1 test skipped and 0 failures (0 unexpected) in 45.650 (45.986) seconds
+check-l10n-coverage                TOTAL 0 problems across 4890 entries (4890 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 4890 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2526 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             8
+GATE: green
+```
+
+- **LIVE: NOT VERIFIED** (Builder does not install, relaunch, or send UI clicks/keys): before/after idle CPU delta on rebuilt binary, dropdown first/repeated open latency, outside-click/status-icon toggle/right-click menu with reused `NSPopover`, File Browser toggle reflection across opens, Notch hover on notched + plain displays, Notch tab switch latency.
+- **CHỜ REVIEW (nhánh `agent/antigravity-XF-PERF-MENUBAR`)**
+
 ## Screenshot fixes: XF-T22 menu-bar placement, XF-T27 lid-wake UI, Stocks demo hint (`task_7650050f6c1d` / `task_6ed55c6a78ec`)
 
 - **TASK:** `task_7650050f6c1d` + follow-up `task_6ed55c6a78ec` (from `/tmp/xfinder-triage-task_9e6cb9aeb089.md`) · **BRANCH:** `agent/antigravity-vorssaint-phase1` · **COMMITS:** `ea5da96` (implementation + specs + tests + 6 UI-token fixes)

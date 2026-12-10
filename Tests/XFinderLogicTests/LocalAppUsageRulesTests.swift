@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import XCTest
 
 final class LocalAppUsageRulesTests: XCTestCase {
@@ -242,5 +243,77 @@ final class LocalAppUsageRulesTests: XCTestCase {
         XCTAssertEqual(LocalAppUsageRules.durationParts(seconds: -5), .init(hours: 0, minutes: 0, seconds: 0))
         XCTAssertEqual(LocalAppUsageRules.durationParts(seconds: 45), .init(hours: 0, minutes: 0, seconds: 45))
         XCTAssertEqual(LocalAppUsageRules.durationParts(seconds: 3665), .init(hours: 1, minutes: 1, seconds: 5))
+    }
+
+    @MainActor
+    func testScreenTimeRulesAndReadOnlyKnowledgeDBQueryAcrossFamilyDevices() throws {
+        let cal = utcCalendar()
+        let now = makeDate(2026, 12, 4, 15, 0, 0, calendar: cal)
+        let nowRef = now.timeIntervalSinceReferenceDate
+
+        let rows: [ScreenTimeRules.RawUsageRow] = [
+            // Local Mac: Safari 600s today
+            .init(bundleID: "com.apple.Safari", startRefSeconds: nowRef - 1200, endRefSeconds: nowRef - 600, deviceID: nil, deviceModel: nil),
+            // Synced iPhone: YouTube 1800s today
+            .init(bundleID: "com.google.ios.youtube", startRefSeconds: nowRef - 2400, endRefSeconds: nowRef - 600, deviceID: "ABCD-1111-9988", deviceModel: "iPhone16,2"),
+            // Synced iPad: Notes 300s today
+            .init(bundleID: "com.apple.mobilenotes", startRefSeconds: nowRef - 500, endRefSeconds: nowRef - 200, deviceID: "EFGH-2222-7766", deviceModel: "iPad14,5"),
+        ]
+
+        let pages = ScreenTimeRules.buildDevicePages(from: rows, referenceDate: now, calendar: cal)
+        XCTAssertEqual(pages.count, 4, "Local Mac + iPhone + iPad + Family portal")
+        XCTAssertEqual(pages[0].id, "local")
+        XCTAssertEqual(pages[0].snapshot.todayTotalSeconds, 600)
+        XCTAssertEqual(pages[1].title, "iPhone · 9988")
+        XCTAssertEqual(pages[1].snapshot.todayTotalSeconds, 1800)
+        XCTAssertEqual(pages[1].snapshot.todayApps.first?.displayName, "YouTube")
+        XCTAssertEqual(pages[2].title, "iPad · 7766")
+        XCTAssertEqual(pages[3].isFamilyPortal, true)
+
+        XCTAssertEqual(ScreenTimeRules.stepPageIndex(0, delta: -1, pageCount: 4), 0)
+        XCTAssertEqual(ScreenTimeRules.stepPageIndex(0, delta: 1, pageCount: 4), 1)
+        XCTAssertEqual(ScreenTimeRules.stepPageIndex(3, delta: 1, pageCount: 4), 3)
+
+        // End-to-end read-only SQLite3 query on a fixture knowledgeC.db
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("xf-st-\(UUID().uuidString).db")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(tmp.path, &db), SQLITE_OK)
+        let ddl = """
+        CREATE TABLE ZSOURCE (Z_PK INTEGER PRIMARY KEY, ZDEVICEID VARCHAR);
+        CREATE TABLE ZSYNCPEER (Z_PK INTEGER PRIMARY KEY, ZDEVICEID VARCHAR, ZMODEL VARCHAR);
+        CREATE TABLE ZOBJECT (Z_PK INTEGER PRIMARY KEY, ZSTREAMNAME VARCHAR, ZVALUESTRING VARCHAR, ZSTARTDATE TIMESTAMP, ZENDDATE TIMESTAMP, ZSOURCE INTEGER);
+        INSERT INTO ZSOURCE VALUES (1, NULL), (2, 'DEV-IPHONE-4242');
+        INSERT INTO ZSYNCPEER VALUES (1, 'DEV-IPHONE-4242', 'iPhone16,1');
+        INSERT INTO ZOBJECT VALUES (1, '/app/usage', 'com.apple.Safari', \(nowRef - 300), \(nowRef - 100), 1);
+        INSERT INTO ZOBJECT VALUES (2, '/app/usage', 'com.burbn.instagram', \(nowRef - 900), \(nowRef - 300), 2);
+        """
+        XCTAssertEqual(sqlite3_exec(db, ddl, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+
+        let queryResult = ScreenTimeStore.queryKnowledgeDB(at: tmp, cutoffRefSeconds: nowRef - 86_400)
+        guard case .rows(let dbRows) = queryResult else { return XCTFail("expected rows") }
+        XCTAssertEqual(dbRows.count, 2)
+        // Verify via ScreenTimeStore against the fixture file with deterministic clock
+        let suite = "xf.screentime.test.\(UUID().uuidString)"
+        let ud = UserDefaults(suiteName: suite)!
+        defer { ud.removePersistentDomain(forName: suite) }
+        let store = awaitStoreRefresh(dbURL: tmp, defaults: ud, now: now)
+        XCTAssertEqual(store.accessState, .ready)
+        XCTAssertEqual(store.pages.count, 3)
+        XCTAssertEqual(store.pages[0].id, "local")
+        XCTAssertEqual(store.pages[1].title, "iPhone · 4242")
+        XCTAssertEqual(store.pages[2].isFamilyPortal, true)
+    }
+
+    @MainActor
+    private func awaitStoreRefresh(dbURL: URL, defaults: UserDefaults, now: Date) -> ScreenTimeStore {
+        let store = ScreenTimeStore(databaseURL: dbURL, defaults: defaults, nowProvider: { now })
+        store.refreshForDisplay()
+        let deadline = Date().addingTimeInterval(2.0)
+        while store.isLoading && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        return store
     }
 }

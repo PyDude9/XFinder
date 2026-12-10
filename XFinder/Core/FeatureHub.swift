@@ -120,6 +120,7 @@ final class FeatureHub {
         case .quickShare:      QuickShareController.shared.applySettings()   // XF-T21: off revokes links, stops the server
         // XF-T21: read at the point of use (test / upload); nothing runs between presses.
         case .remoteConnect:   break
+        case .deviceHub:       DeviceHubController.shared.applySettings()
         }
     }
 
