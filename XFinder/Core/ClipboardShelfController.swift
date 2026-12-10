@@ -435,11 +435,10 @@ final class ClipboardShelfController {
     /// Touch ID in a floating deck. Close the shelf and open the Library at its board instead.
     func openLibraryForLocked(_ record: ClipboardRecord) {
         close()
-        AppState.shared.navigate(to: .clipboard)
-        AppState.shared.bringMainWindowFront()
         if let boardID = record.lockedBoardID {
             ClipboardLibraryStore.shared.query.scope = .board(boardID)
         }
+        AppState.shared.navigate(to: .clipboard)
     }
 
     func quickLookSelected() {

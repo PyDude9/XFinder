@@ -447,7 +447,6 @@ struct NotchNotesPage: View {
     private func openNotesSettingsPage() {
         isSearchFocused = false
         onSearchFocusChanged?(false)
-        onWillOpenEditor?()
-        MainWindowController.shared.showWindow(destination: .notes)
+        NotchSurfaceController.shared.openUnifiedSettings(destination: .notes)
     }
 }

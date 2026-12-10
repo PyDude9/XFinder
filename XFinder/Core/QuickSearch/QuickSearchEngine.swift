@@ -359,7 +359,6 @@ final class QuickSearchEngine {
                 action: {
                     Task { @MainActor in
                         AppState.shared.navigate(to: dest)
-                        AppState.shared.bringMainWindowFront()
                     }
                 }
             )
@@ -662,7 +661,6 @@ final class QuickSearchEngine {
             aliases: ["uninstall apps", "app cleaner", "go ung dung"]
         ) {
             AppState.shared.navigate(to: .uninstaller)
-            AppState.shared.bringMainWindowFront()
         }
 
         add(
@@ -673,7 +671,6 @@ final class QuickSearchEngine {
             aliases: ["device hub", "ferret", "localsend", "airdrop"]
         ) {
             AppState.shared.navigate(to: .deviceHub)
-            AppState.shared.bringMainWindowFront()
         }
 
         add(
@@ -683,7 +680,7 @@ final class QuickSearchEngine {
             symbol: "gearshape.fill",
             aliases: ["xfinder settings", "preferences", "settings"]
         ) {
-            AppState.shared.bringMainWindowFront()
+            AppState.shared.navigate(to: .notchInterface)
         }
 
         // 2. Capture Modes (TinyCast / Raycast quick capture)

@@ -1,3 +1,30 @@
+## XF-DN-W6 — Close All Remaining Standalone Settings Window Spawns (Dock Reopen, ⌘K, Shelf, Notes, Smart Select)
+
+- **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `da78d8a`
+- **Summary of changes:**
+  - **Dock Icon Reopen (`XFinderApp.swift`, `NotchSurfaceController.swift`):**
+    - Updated `applicationShouldHandleReopen` so clicking the XFinder Dock icon surfaces Dynamic Island (`revealFromDockReopen()`) whenever Notch is enabled (instead of spawning the standalone `Overview` window), keeping standalone fallback only when Notch is disabled or already detached.
+  - **Unified Settings Routing Across Every Surface (`AppState.swift`, `QuickSearchEngine.swift`, `ClipboardShelfController.swift`, `TranslateSelectionController.swift`, `NotchNotesPage.swift`, `VocabularyWorkspaceView.swift`, `WhatsNewWindow.swift`):**
+    - Hardened `AppState.bringMainWindowFront()` to route into `NotchSurfaceController.shared.openUnifiedSettings(...)` whenever Notch is enabled and no standalone window is visible, leaving `openStandaloneSettingsWindow(...)` strictly for the disabled-Notch fallback and explicit pop-out action.
+    - Removed redundant `bringMainWindowFront()` / `MainWindowController.shared.showWindow` calls across `⌘K` Command Palette, `⌘⇧V` Clipboard Shelf, Smart Select/Translate, Notch Notes, Vocabulary, and What's New.
+- **Gate output (`XF_OUT=/tmp/xf-standalone-gate sh scripts/gate-all.sh`):**
+
+```text
+build (arm64, compile list)        OK
+tests                              Executed 3696 tests, with 1 test skipped and 0 failures (0 unexpected) in 50.254 (50.494) seconds
+check-l10n-coverage                TOTAL 0 problems across 5405 entries (5405 checked, 46 allowlisted)
+check-l10n-duplicates              TOTAL 0 duplicates across 5405 unique keys
+audit-l10n-literals                TOTAL 0 wrapped-but-untranslated, 2718 unwrapped
+check-sidebar-groups-l10n          TOTAL 0 problems across 7 sidebar group headers and 51 page titles
+audit-gesture-vocabulary-l10n      TOTAL 0 unresolved gesture strings
+audit-l10n-interpolations          TOTAL 0 interpolated strings with Vietnamese outside L10n.t
+audit-ui-tokens                    TOTAL 0 problems across 0 files
+modified tracked files             9
+GATE: green
+```
+
+---
+
 ## XF-DN-W5 — Dual-Wing Collapsed AI Agents Status & Live Expanded AI Agents Status Pill
 
 - **BRANCH:** `agent/xf-final-palette-island` · **BASE:** `aeb4cd3`

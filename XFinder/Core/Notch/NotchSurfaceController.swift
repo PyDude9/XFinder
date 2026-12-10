@@ -352,6 +352,25 @@ final class NotchSurfaceController {
         syncPanelLevelForModals()
     }
 
+    /// Surfaces Dynamic Island cleanly when clicking the Dock icon or reopening XFinder while running.
+    func revealFromDockReopen() {
+        guard enabled else {
+            AppState.shared.openStandaloneSettingsWindow()
+            return
+        }
+        if case .expanded = machine.state {
+            panel?.makeKeyAndOrderFront(nil)
+            return
+        }
+        openedViaHotkey = true
+        leftAt = nil; graceWork?.cancel(); graceWork = nil
+        if model.tabCatalog.isEnabled(.home) {
+            reveal(destination: .home)
+        } else {
+            reveal(destination: nil)
+        }
+    }
+
     /// Escape hatch: detaches the current Unified Settings page into the standalone resizable macOS window.
     func popOutSettingsToWindow() {
         let current = AppState.shared.selection

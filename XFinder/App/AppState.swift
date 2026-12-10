@@ -149,7 +149,7 @@ final class AppState {
     /// when Dynamic Island is turned off).
     func openStandaloneSettingsWindow(destination: SidebarDestination? = nil) {
         if let destination { select(destination) }
-        bringMainWindowFront()
+        MainWindowController.shared.showWindow(destination: selection)
     }
 
     /// The tab a tabbed row shows.
@@ -169,6 +169,11 @@ final class AppState {
     }
 
     func bringMainWindowFront() {
-        MainWindowController.shared.showWindow(destination: selection)
+        let standaloneVisible = MainWindowController.shared.window?.isVisible == true
+        if !standaloneVisible, NotchSurfaceController.shared.isNotchEnabled {
+            NotchSurfaceController.shared.openUnifiedSettings(destination: selection)
+        } else {
+            MainWindowController.shared.showWindow(destination: selection)
+        }
     }
 }

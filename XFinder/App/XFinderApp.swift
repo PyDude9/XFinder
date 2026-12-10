@@ -235,15 +235,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
 
-    /// Clicking the Dock icon must always surface the main window.
-    ///
-    /// The `flag` argument is NOT usable here: it reports true whenever *any*
-    /// window is on screen, and XFinder keeps floating panels (edge notes,
-    /// clipboard shelf) up permanently — so the old `if !flag` guard skipped
-    /// the work and the click did nothing. Always front the main window; it is
-    /// idempotent when it is already frontmost.
+    /// Clicking the Dock icon or reopening XFinder surfaces Dynamic Island directly whenever Notch is enabled
+    /// (unless the user explicitly detached the standalone Settings window and left it visible).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        Task { @MainActor in AppState.shared.bringMainWindowFront() }
+        Task { @MainActor in
+            if MainWindowController.shared.window?.isVisible == true {
+                MainWindowController.shared.showWindow()
+            } else if NotchSurfaceController.shared.isNotchEnabled {
+                NotchSurfaceController.shared.revealFromDockReopen()
+            } else {
+                AppState.shared.openStandaloneSettingsWindow()
+            }
+        }
         return true
     }
 
